@@ -4,11 +4,21 @@ Implements single-step Bayesian filtering: predict via transition model,
 then update with observation likelihood. Maintains joint posterior over
 hidden state x and static configuration theta.
 
+Supports theta-aware inference: observation channels marked as theta-independent
+(e.g., position) contribute to state inference but not to theta inference.
+
 Reference: MinigridMP-AIF-JAX/agents/frozen_lake_agent.py _infer_state()
 """
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 import jax.numpy as jnp
 from jax import nn
+
+if TYPE_CHECKING:
+    from learningpomdp.observations import ModalityRegistry
 
 EPSILON = 1e-12
 
@@ -21,12 +31,18 @@ def bayesian_state_update(
     obs: jnp.ndarray,
     action_onehot: jnp.ndarray,
     obs_channel_sizes: list[int] | None = None,
+    registry: ModalityRegistry | None = None,
 ) -> tuple[jnp.ndarray, jnp.ndarray]:
     """Single-step Bayesian state and theta update.
 
     1. Predict x_new from x_old via transition.
-    2. Compute observation likelihood.
+    2. Compute observation likelihood per channel.
     3. Form joint posterior and marginalize.
+
+    Theta-aware inference: when registry is provided, channels marked as
+    theta-INDEPENDENT contribute only to state inference, not theta inference.
+    This prevents uninformative channels (like position) from spuriously
+    affecting theta beliefs.
 
     Args:
         q_state: (n_states,) prior belief over hidden state.
@@ -37,13 +53,26 @@ def bayesian_state_update(
         action_onehot: (n_actions,) one-hot encoding of previous action.
         obs_channel_sizes: List of observation sizes per channel. If None,
             assumed to be [n_states, 2] (location + cue for T-Maze).
+            Ignored if registry is provided.
+        registry: Optional modality registry for theta-aware inference.
+            When provided, uses registry.channel_sizes and theta_dependent_mask.
 
     Returns:
         q_state_new: (n_states,) posterior over hidden state.
         q_static_new: (n_static,) posterior over theta.
     """
     n_states = q_state.shape[0]
+    n_static = q_static.shape[0]
     n_channels = B.shape[0]
+
+    # Extract channel metadata from registry or use legacy defaults
+    if registry is not None:
+        channel_sizes = registry.channel_sizes
+        theta_mask = registry.theta_dependent_mask
+    else:
+        channel_sizes = obs_channel_sizes if obs_channel_sizes is not None else [n_states, 2]
+        # Legacy: all channels contribute to theta (old behavior)
+        theta_mask = [True] * n_channels
 
     # 1. Predict: P(x_new) = sum_{x_old, theta, a} T * q(x_old) * q(theta) * a
     predicted = jnp.einsum(
@@ -53,27 +82,32 @@ def bayesian_state_update(
     predicted = predicted / (predicted.sum() + EPSILON)
 
     # 2. Observation log-likelihood per channel
-    # Parse observation vector into per-channel pieces
-    if obs_channel_sizes is None:
-        obs_channel_sizes = [n_states, 2]
-
-    log_likelihood = jnp.zeros((n_states, q_static.shape[0]))
+    # Split into: likelihood for joint (x, theta) vs state-only
+    log_lik_joint = jnp.zeros((n_states, n_static))
 
     offset = 0
     for c in range(n_channels):
-        size = obs_channel_sizes[c]
+        size = channel_sizes[c]
         obs_c = obs[offset:offset + size]
-        # B[c] has shape (n_obs_types, n_states, n_static)
-        # obs_c has shape (size,) — may be one-hot or probabilistic
         # log P(obs_c | x, theta) = sum_o obs_c[o] * log B[c, o, x, theta]
         log_B_c = jnp.log(B[c, :size, :, :] + EPSILON)  # (size, n_states, n_static)
-        log_lik_c = jnp.einsum("o,oxs->xs", obs_c, log_B_c)
-        log_likelihood = log_likelihood + log_lik_c
+        log_lik_c = jnp.einsum("o,oxs->xs", obs_c, log_B_c)  # (n_states, n_static)
+
+        if theta_mask[c]:
+            # Theta-dependent: full joint contribution
+            log_lik_joint = log_lik_joint + log_lik_c
+        else:
+            # Theta-independent: average over theta (uniform contribution)
+            # This ensures the channel contributes to state inference
+            # but doesn't affect relative theta probabilities
+            log_lik_x = jnp.logaddexp.reduce(log_lik_c, axis=1) - jnp.log(n_static)
+            log_lik_joint = log_lik_joint + log_lik_x[:, None]
+
         offset += size
 
     # 3. Joint posterior: P(x, theta | obs) proportional to lik * prior
     log_joint = (
-        log_likelihood
+        log_lik_joint
         + jnp.log(predicted + EPSILON)[:, None]
         + jnp.log(q_static + EPSILON)[None, :]
     )

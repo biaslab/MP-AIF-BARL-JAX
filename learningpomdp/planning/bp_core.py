@@ -192,15 +192,30 @@ def compute_obs_to_x_msgs(log_obs_kernels, log_cavity_obs):
 
 
 def compute_obs_to_theta_msgs(log_obs_kernels, log_fwd_msgs, log_bwd_msgs,
-                               log_obs_to_x, log_extra_to_x=None):
+                               log_obs_to_x, log_extra_to_x=None,
+                               theta_dependent_mask=None):
     """Compute per-channel messages from observation factors to theta (log-space).
 
     When log_extra_to_x is provided (e.g. pref_to_x), it is included in the
     x belief so that the cavity correctly includes all non-obs messages.
 
+    Theta-independent channels (where mask is False) return uniform messages,
+    since they carry no information about theta.
+
+    Args:
+        log_obs_kernels: (T+1, n_fov, n_obs_types, n_states, n_static)
+        log_fwd_msgs: (T+1, n_states)
+        log_bwd_msgs: (T+1, n_states)
+        log_obs_to_x: (T+1, n_states)
+        log_extra_to_x: Optional (T+1, n_states) extra messages
+        theta_dependent_mask: Optional (n_fov,) boolean mask. If None, all
+            channels are theta-dependent.
+
     Returns:
         log_obs_to_theta: (T+1, n_fov, n_static) per-channel log-space messages
     """
+    n_static = log_obs_kernels.shape[4]
+
     log_x_belief = log_fwd_msgs + log_bwd_msgs
     if log_extra_to_x is not None:
         log_x_belief = log_x_belief + log_extra_to_x
@@ -208,7 +223,51 @@ def compute_obs_to_theta_msgs(log_obs_kernels, log_fwd_msgs, log_bwd_msgs,
 
     terms = log_obs_kernels + log_x_msg
     log_per_k = logsumexp(terms, axis=(2, 3))  # (T+1, n_fov, n_static)
+
+    # Theta-independent channels get uniform (uninformative) messages
+    if theta_dependent_mask is not None:
+        uniform_msg = jnp.zeros(n_static)  # log(1/n_static) normalized = 0
+        # Broadcast mask to (1, n_fov, 1)
+        mask = jnp.array(theta_dependent_mask)[None, :, None]
+        log_per_k = jnp.where(mask, log_per_k, uniform_msg)
+
     return log_per_k  # NO aggregation — keep per-channel
+
+
+def compute_obs_pref_to_x_msgs(log_C_obs, log_B, log_theta_belief):
+    """Compute state-space message from observation preferences.
+
+    For observation preference C_obs(y) in channel k, the backward message is:
+        p(x) propto sum_{y,theta} C_obs(y) * B(y|x,theta) * q(theta)
+
+    This enables "prefer observing y_reward = positive" style goals.
+
+    Args:
+        log_C_obs: Dict mapping channel index to (n_obs,) log-preferences.
+        log_B: (n_fov, n_obs_types, n_states, n_static) log observation tensor.
+        log_theta_belief: (n_static,) log theta belief.
+
+    Returns:
+        log_msg: (n_states,) log-normalized message to state variable.
+    """
+    n_states = log_B.shape[2]
+    log_msg = jnp.zeros(n_states)
+
+    for ch, log_c in log_C_obs.items():
+        # log_c: (n_obs,)
+        # log_B[ch]: (n_obs_types, n_states, n_static)
+        n_obs = log_c.shape[0]
+        # Slice B to match observation cardinality
+        log_B_ch = log_B[ch, :n_obs, :, :]  # (n_obs, n_states, n_static)
+
+        # terms[o, x, theta] = log_c[o] + log_B[o, x, theta] + log_theta[theta]
+        terms = (log_c[:, None, None]
+                 + log_B_ch
+                 + log_theta_belief[None, None, :])
+        # Sum over obs types and theta
+        log_msg = log_msg + logsumexp(terms, axis=(0, 2))
+
+    return log_msg - logsumexp(log_msg)
 
 
 def compute_pref_to_x_msgs(log_C, log_cavity_pref):

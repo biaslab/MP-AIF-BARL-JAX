@@ -8,6 +8,9 @@ Combines three channel reparameterizations for explore+exploit behaviour:
 Theta uses prior directly (no cavity messages). Obs channels can be
 precomputed outside the planning loop for efficiency.
 
+Supports both state preferences C(x, theta) and observation preferences
+C_obs(y) via the Goal abstraction.
+
 Ported from MinigridMP-AIF-JAX/inference/active_inference.py (dense path only).
 """
 
@@ -17,12 +20,14 @@ from jax import lax
 from jax.scipy.special import logsumexp
 from functools import partial
 
+from .goal import Goal, is_goal_object
 from .messages import LOG_ZERO, safe_log, safe_log_div
 from .bp_core import (
     damp_log_channel,
     forward_pass,
     backward_pass,
     compute_obs_to_x_msgs,
+    compute_obs_pref_to_x_msgs,
 )
 
 
@@ -315,6 +320,9 @@ class AIFPlanner:
     Combines cross-entropy planning (VBP action channel) with epistemic
     corrections (dynamics channel + observation channels) for explore+exploit
     behaviour.
+
+    Supports both state preferences C(x, theta) and observation preferences
+    C_obs(y) via the Goal abstraction.
     """
 
     def __init__(self, n_iterations: int = 16, damping: float = 0.25,
@@ -329,16 +337,76 @@ class AIFPlanner:
         q_static: jnp.ndarray,
         T: jnp.ndarray,
         B: jnp.ndarray,
-        goal: jnp.ndarray,
+        goal: jnp.ndarray | Goal,
         horizon: int,
     ) -> jnp.ndarray:
+        """Plan action given current beliefs and goal.
+
+        Args:
+            q_state: (n_states,) current state belief.
+            q_static: (n_static,) current theta belief.
+            T: Transition tensor.
+            B: Observation tensor.
+            goal: Either a raw goal array (1D or 2D) or a Goal object
+                  with C_state and/or C_obs preferences.
+            horizon: Planning horizon.
+
+        Returns:
+            (n_actions,) action distribution.
+        """
+        # Convert Goal object to raw goal array
+        if is_goal_object(goal):
+            goal_array = self._resolve_goal(goal, B, q_static)
+        else:
+            goal_array = goal
+
         if self._precompute_obs:
             return _aif_planning_precomp(
-                q_state, q_static, T, B, goal,
+                q_state, q_static, T, B, goal_array,
                 horizon, self._n_iterations, self._damping,
             )
         else:
             return _aif_planning_dense(
-                q_state, q_static, T, B, goal,
+                q_state, q_static, T, B, goal_array,
                 horizon, self._n_iterations, self._damping,
             )
+
+    def _resolve_goal(
+        self,
+        goal: Goal,
+        B: jnp.ndarray,
+        q_static: jnp.ndarray,
+    ) -> jnp.ndarray:
+        """Convert Goal object to raw goal array for JIT-compiled planner.
+
+        Combines state preferences and observation preferences into a single
+        state-space goal tensor.
+        """
+        n_states = B.shape[2]
+        log_B = safe_log(B)
+        log_theta = safe_log(q_static)
+
+        # Start with zeros or C_state
+        if goal.C_state is not None:
+            goal_array = goal.C_state
+        else:
+            # Obs-only: start with uniform state preference
+            if goal.C_obs is not None:
+                goal_array = jnp.zeros(n_states)
+            else:
+                raise ValueError("Goal must have C_state or C_obs")
+
+        # Add observation preference contribution
+        if goal.C_obs is not None:
+            log_obs_pref = compute_obs_pref_to_x_msgs(goal.C_obs, log_B, log_theta)
+            if goal_array.ndim == 1:
+                # 1D state goal: add obs pref directly
+                goal_array = safe_log(goal_array) + log_obs_pref
+                goal_array = jnp.exp(goal_array - logsumexp(goal_array))
+            else:
+                # 2D state goal: broadcast obs pref across theta
+                log_C = safe_log(goal_array)
+                combined = log_C + log_obs_pref[:, None]
+                goal_array = jnp.exp(combined - logsumexp(combined, axis=0, keepdims=True))
+
+        return goal_array

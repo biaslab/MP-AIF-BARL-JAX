@@ -1,9 +1,12 @@
 """Base environment abstractions for POMDP experiments."""
 
-from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from learningpomdp.observations import ModalityRegistry
 
 
 @dataclass
@@ -12,14 +15,17 @@ class StepResult:
 
     Attributes:
         obs: Observation vector. Concatenation of all observation channels.
-        reward: Scalar reward.
+        reward: Scalar reward (kept for backward compatibility and logging).
         terminated: True if the episode ended (goal reached, failure, etc.).
         truncated: True if the episode was cut short by a step limit.
+        obs_per_channel: Optional dict mapping channel name -> observation.
+                         Provided when environment has a modality registry.
     """
     obs: np.ndarray
     reward: float
     terminated: bool
     truncated: bool
+    obs_per_channel: dict[str, np.ndarray] | None = field(default=None)
 
 
 @runtime_checkable
@@ -49,4 +55,11 @@ class Environment(Protocol):
 
     def get_goal(self) -> np.ndarray:
         """Return goal preferences with shape (n_states, n_static)."""
+        ...
+
+    def get_modality_registry(self) -> "ModalityRegistry | None":
+        """Return modality metadata, or None for legacy environments.
+
+        When provided, enables theta-aware inference and learning.
+        """
         ...
