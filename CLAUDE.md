@@ -37,11 +37,7 @@ Obs vector: [location_onehot(5), cue(2)]  (T-Maze specific)
 
 ## Roadmap status
 
-M1-M6 done (env, agent loop, state inference, metrics, trajectory + learning loop, Dirichlet batch learner). Next: **M7** (BP + EFE planners from MinigridMP), then M8 (learning diagnostics). See `roadmap.md` for details.
-
-## Skills
-
-See `.claude/skills/` for deep reference on gated variational tempering theory, Dirichlet batch learning implementation, upstream Julia/RxInfer code mapping, and BP-based planning (VBP, AIF-MP) from MinigridMP.
+M1-M4 done (env, agent loop, state inference, metrics). Next: **M5** (trajectory collection + ParameterLearner protocol + learning experiment loop), then M6 (Dirichlet batch learner), M7 (BP + EFE planners from MinigridMP), M8 (learning diagnostics). See `roadmap.md` for details.
 
 ## Constraints
 
@@ -49,6 +45,7 @@ See `.claude/skills/` for deep reference on gated variational tempering theory, 
 - Use `uv` for package management, never pip.
 - Roadmap requests mean write the doc, don't start coding unless asked.
 - Reference only the repos named in `roadmap.md`; don't substitute sibling repos.
+- Always use `uv run` to execute scripts, never `python` or `python3` directly.
 
 
-Any code changes you make in this repo will be reviewed by Codex.
+Any code changes you make in this repo will be reviewed by Codex, which prompts me to assess which product is more worth the subscription fee.
