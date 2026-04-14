@@ -32,9 +32,11 @@ class StepResult:
 class Environment(Protocol):
     """Protocol that all POMDP environments must satisfy.
 
-    Tensor conventions (matching MinigridMP-AIF-JAX):
+    Tensor conventions:
         T: (n_states_new, n_states_old, n_static, n_actions)
-        B: (n_channels, n_obs_types, n_states, n_static)
+        B_list: List of per-modality tensors with natural shapes:
+          - Theta-independent: (n_obs, n_states)
+          - Theta-dependent: (n_obs, n_states, n_static)
     """
 
     n_states: int
@@ -49,8 +51,13 @@ class Environment(Protocol):
         """Return T with shape (n_states, n_states, n_static, n_actions)."""
         ...
 
-    def get_observation_tensor(self) -> np.ndarray:
-        """Return B with shape (n_channels, n_obs_types, n_states, n_static)."""
+    def get_observation_tensors(self) -> list[np.ndarray]:
+        """Return list of B tensors, one per observation modality.
+
+        Each tensor has its natural shape:
+          - Theta-independent channels: (n_obs, n_states)
+          - Theta-dependent channels: (n_obs, n_states, n_static)
+        """
         ...
 
     def get_goal(self) -> np.ndarray:

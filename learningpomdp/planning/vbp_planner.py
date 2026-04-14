@@ -68,10 +68,21 @@ def _compute_terminal_goal(log_C, log_theta_posterior):
     return log_goal - logsumexp(log_goal)
 
 
-@partial(jax.jit, static_argnums=(5, 6))
+@partial(jax.jit, static_argnums=(5, 6, 7))
 def _vbp_planning(q_current_state, q_static_state, transition_tensor,
-                  observation_tensor, goal, horizon, n_iterations, damping=1.0):
+                  B_list, goal, horizon, n_iterations, theta_mask, damping=1.0):
     """Core VBP planning loop (JIT-compiled).
+
+    Args:
+        q_current_state: (n_states,) current state belief.
+        q_static_state: (n_static,) current theta belief.
+        transition_tensor: (n_states_new, n_states_old, n_static, n_actions).
+        B_list: List of per-channel observation tensors with natural shapes.
+        goal: Goal tensor (1D or 2D).
+        horizon: Planning horizon (static).
+        n_iterations: Number of BP iterations (static).
+        theta_mask: Per-channel flag indicating theta-dependence (static tuple).
+        damping: Damping factor for action channel updates.
 
     Returns:
         action_dist: (n_actions,) probability distribution over first action
@@ -79,15 +90,13 @@ def _vbp_planning(q_current_state, q_static_state, transition_tensor,
     n_states = q_current_state.shape[0]
     n_static = q_static_state.shape[0]
     n_actions = transition_tensor.shape[3]
-    n_fov = observation_tensor.shape[0]
-    n_obs_types = observation_tensor.shape[1]
+    n_channels = len(B_list)
     has_pref = goal.ndim == 2
 
     log_action_prior = jnp.full(n_actions, -jnp.log(n_actions))
 
     log_T = safe_log(transition_tensor)            # (x_new, x_old, theta, u)
     log_T_kernel = log_T.transpose(1, 0, 2, 3)    # (x_old, x_new, theta, u)
-    log_B_flat = safe_log(observation_tensor)
     log_q0 = safe_log(q_current_state)
     log_prior_theta = safe_log(q_static_state)
 
@@ -96,115 +105,72 @@ def _vbp_planning(q_current_state, q_static_state, transition_tensor,
     else:
         log_C = None
 
-    # Tile obs tensor over time (raw B, no obs channels)
-    log_B_tiled = jnp.broadcast_to(
-        log_B_flat[None], (horizon + 1, n_fov, n_obs_types, n_states, n_static)
-    )
+    # Build per-channel log B tensors tiled over time
+    log_B_tiled_list = []
+    for c, B_c in enumerate(B_list):
+        log_B_c = safe_log(B_c)
+        if theta_mask[c]:
+            # Theta-dependent: (n_obs, n_states, n_static) -> (T+1, n_obs, n_states, n_static)
+            log_B_tiled = jnp.broadcast_to(log_B_c[None], (horizon + 1,) + log_B_c.shape)
+        else:
+            # Theta-independent: (n_obs, n_states) -> (T+1, n_obs, n_states)
+            log_B_tiled = jnp.broadcast_to(log_B_c[None], (horizon + 1,) + log_B_c.shape)
+        log_B_tiled_list.append(log_B_tiled)
 
     # Initialize messages
     log_dyn_to_theta = jnp.zeros((horizon, n_static))
-    log_obs_to_theta = jnp.zeros((horizon + 1, n_fov, n_static))  # per-channel
-    q_u_init = jnp.zeros((horizon, n_actions))
-    log_r_ux_init = jnp.full((horizon, n_states, n_actions), -jnp.log(n_actions))
+    log_obs_to_theta = jnp.zeros((horizon + 1, n_channels, n_static))
+    q_u = jnp.zeros((horizon, n_actions))
+    log_r_ux = jnp.full((horizon, n_states, n_actions), -jnp.log(n_actions))
 
-    if has_pref:
-        def body_fn(i, carry):
-            log_dyn_to_theta, log_obs_to_theta, _, log_r_ux = carry
+    def body_fn(_, carry):
+        log_dyn_to_theta, log_obs_to_theta, q_u, log_r_ux = carry
+        # 2-way theta cavities
+        log_cavity_dyn, log_cavity_obs = compute_theta_cavities_extended(
+            log_prior_theta, log_dyn_to_theta, log_obs_to_theta
+        )
 
-            # 2-way theta cavities (no pref factors in the graph)
-            log_cavity_dyn, log_cavity_obs = compute_theta_cavities_extended(
-                log_prior_theta, log_dyn_to_theta, log_obs_to_theta
-            )
+        log_dyn_kernels = _compute_dyn_kernels_vbp(log_T_kernel, log_r_ux)
+        log_reduced_per_t = compute_log_reduced(log_dyn_kernels, log_cavity_dyn)
 
-            log_dyn_kernels = _compute_dyn_kernels_vbp(log_T_kernel, log_r_ux)
-            log_reduced_per_t = compute_log_reduced(log_dyn_kernels, log_cavity_dyn)
+        log_obs_to_x = compute_obs_to_x_msgs(log_B_tiled_list, log_cavity_obs, theta_mask)
 
-            # obs->x only (no pref at intermediate timesteps)
-            log_obs_to_x = compute_obs_to_x_msgs(log_B_tiled, log_cavity_obs)
-
-            # Terminal goal from C marginalized over current theta posterior
-            # Sum over both time and channels for obs messages
+        # Compute goal for this iteration
+        if has_pref:
             log_theta_post = log_prior_theta + log_dyn_to_theta.sum(0) + log_obs_to_theta.sum((0, 1))
             log_theta_post = log_theta_post - logsumexp(log_theta_post)
             log_goal = _compute_terminal_goal(log_C, log_theta_post)
+        else:
+            log_goal = safe_log(goal)
 
-            log_fwd_msgs = forward_pass(
-                log_reduced_per_t, log_q0, log_action_prior, log_obs_to_x, horizon
-            )
-            log_bwd_msgs, q_u = backward_pass(
-                log_reduced_per_t, log_fwd_msgs, log_goal, log_action_prior,
-                log_obs_to_x, horizon
-            )
-
-            new_log_dyn_to_theta = compute_dyn_to_theta_msgs(
-                log_dyn_kernels, log_fwd_msgs, log_bwd_msgs, log_obs_to_x,
-                log_action_prior, horizon)
-
-            new_log_obs_to_theta = compute_obs_to_theta_msgs(
-                log_B_tiled, log_fwd_msgs, log_bwd_msgs, log_obs_to_x
-            )
-
-            log_dyn_regions = compute_dyn_region_beliefs(
-                log_dyn_kernels, log_fwd_msgs, log_bwd_msgs, log_obs_to_x,
-                log_cavity_dyn, log_action_prior)
-            log_pair = _compute_pair_marginal(log_dyn_regions)
-            raw_log_r_ux = _compute_action_channel(log_pair)
-            new_log_r_ux = damp_log_channel(
-                log_r_ux, raw_log_r_ux, damping, cond_axis=2)
-
-            return (new_log_dyn_to_theta, new_log_obs_to_theta, q_u, new_log_r_ux)
-
-        result = lax.fori_loop(
-            0, n_iterations, body_fn,
-            (log_dyn_to_theta, log_obs_to_theta, q_u_init, log_r_ux_init)
+        log_fwd_msgs = forward_pass(
+            log_reduced_per_t, log_q0, log_action_prior, log_obs_to_x, horizon
         )
-        _, _, q_u, _ = result
-    else:
-        log_goal = safe_log(goal)
-
-        def body_fn(i, carry):
-            log_dyn_to_theta, log_obs_to_theta, _, log_r_ux = carry
-
-            log_cavity_dyn, log_cavity_obs = compute_theta_cavities_extended(
-                log_prior_theta, log_dyn_to_theta, log_obs_to_theta
-            )
-
-            log_dyn_kernels = _compute_dyn_kernels_vbp(log_T_kernel, log_r_ux)
-            log_reduced_per_t = compute_log_reduced(log_dyn_kernels, log_cavity_dyn)
-
-            log_obs_to_x = compute_obs_to_x_msgs(log_B_tiled, log_cavity_obs)
-
-            log_fwd_msgs = forward_pass(
-                log_reduced_per_t, log_q0, log_action_prior, log_obs_to_x, horizon
-            )
-            log_bwd_msgs, q_u = backward_pass(
-                log_reduced_per_t, log_fwd_msgs, log_goal, log_action_prior,
-                log_obs_to_x, horizon
-            )
-
-            new_log_dyn_to_theta = compute_dyn_to_theta_msgs(
-                log_dyn_kernels, log_fwd_msgs, log_bwd_msgs, log_obs_to_x,
-                log_action_prior, horizon)
-
-            new_log_obs_to_theta = compute_obs_to_theta_msgs(
-                log_B_tiled, log_fwd_msgs, log_bwd_msgs, log_obs_to_x
-            )
-
-            log_dyn_regions = compute_dyn_region_beliefs(
-                log_dyn_kernels, log_fwd_msgs, log_bwd_msgs, log_obs_to_x,
-                log_cavity_dyn, log_action_prior)
-            log_pair = _compute_pair_marginal(log_dyn_regions)
-            raw_log_r_ux = _compute_action_channel(log_pair)
-            new_log_r_ux = damp_log_channel(
-                log_r_ux, raw_log_r_ux, damping, cond_axis=2)
-
-            return (new_log_dyn_to_theta, new_log_obs_to_theta, q_u, new_log_r_ux)
-
-        result = lax.fori_loop(
-            0, n_iterations, body_fn,
-            (log_dyn_to_theta, log_obs_to_theta, q_u_init, log_r_ux_init)
+        log_bwd_msgs, q_u = backward_pass(
+            log_reduced_per_t, log_fwd_msgs, log_goal, log_action_prior,
+            log_obs_to_x, horizon
         )
-        _, _, q_u, _ = result
+
+        log_dyn_to_theta = compute_dyn_to_theta_msgs(
+            log_dyn_kernels, log_fwd_msgs, log_bwd_msgs, log_obs_to_x,
+            log_action_prior, horizon)
+
+        log_obs_to_theta = compute_obs_to_theta_msgs(
+            log_B_tiled_list, log_fwd_msgs, log_bwd_msgs, log_obs_to_x,
+            theta_dependent_mask=theta_mask, n_static=n_static
+        )
+
+        log_dyn_regions = compute_dyn_region_beliefs(
+            log_dyn_kernels, log_fwd_msgs, log_bwd_msgs, log_obs_to_x,
+            log_cavity_dyn, log_action_prior)
+        log_pair = _compute_pair_marginal(log_dyn_regions)
+        raw_log_r_ux = _compute_action_channel(log_pair)
+        new_log_r_ux = damp_log_channel(log_r_ux, raw_log_r_ux, damping, cond_axis=2)
+
+        return (log_dyn_to_theta, log_obs_to_theta, q_u, new_log_r_ux)
+
+    init_carry = (log_dyn_to_theta, log_obs_to_theta, q_u, log_r_ux)
+    _, _, q_u, _ = lax.fori_loop(0, n_iterations, body_fn, init_carry)
 
     action_dist = q_u[0]
     action_dist = action_dist / (action_dist.sum() + 1e-10)
@@ -230,9 +196,10 @@ class VBPPlanner:
         q_state: jnp.ndarray,
         q_static: jnp.ndarray,
         T: jnp.ndarray,
-        B: jnp.ndarray,
+        B_list: list[jnp.ndarray],
         goal: jnp.ndarray | Goal,
         horizon: int,
+        theta_mask: list[bool] | None = None,
     ) -> jnp.ndarray:
         """Plan action given current beliefs and goal.
 
@@ -240,38 +207,46 @@ class VBPPlanner:
             q_state: (n_states,) current state belief.
             q_static: (n_static,) current theta belief.
             T: Transition tensor.
-            B: Observation tensor.
+            B_list: List of per-channel observation tensors.
             goal: Either a raw goal array (1D or 2D) or a Goal object
                   with C_state and/or C_obs preferences.
             horizon: Planning horizon.
+            theta_mask: Per-channel flag indicating theta-dependence.
+                If None, inferred from tensor dimensions.
 
         Returns:
             (n_actions,) action distribution.
         """
+        if theta_mask is None:
+            theta_mask = tuple(B_c.ndim == 3 for B_c in B_list)
+        else:
+            theta_mask = tuple(theta_mask)
+
         # Convert Goal object to raw goal array
         if is_goal_object(goal):
-            goal_array = self._resolve_goal(goal, B, q_static)
+            goal_array = self._resolve_goal(goal, B_list, q_static, theta_mask)
         else:
             goal_array = goal
 
         return _vbp_planning(
-            q_state, q_static, T, B, goal_array,
-            horizon, self._n_iterations, self._damping,
+            q_state, q_static, T, B_list, goal_array,
+            horizon, self._n_iterations, theta_mask, self._damping,
         )
 
     def _resolve_goal(
         self,
         goal: Goal,
-        B: jnp.ndarray,
+        B_list: list[jnp.ndarray],
         q_static: jnp.ndarray,
+        theta_mask: list[bool],
     ) -> jnp.ndarray:
-        """Convert Goal object to raw goal array for JIT-compiled planner.
+        """Convert Goal object to raw goal array.
 
         Combines state preferences and observation preferences into a single
         state-space goal tensor.
         """
-        n_states = B.shape[2]
-        log_B = safe_log(B)
+        n_states = B_list[0].shape[1]
+        log_B_list = [safe_log(B_c) for B_c in B_list]
         log_theta = safe_log(q_static)
 
         # Start with zeros or C_state
@@ -286,7 +261,7 @@ class VBPPlanner:
 
         # Add observation preference contribution
         if goal.C_obs is not None:
-            log_obs_pref = compute_obs_pref_to_x_msgs(goal.C_obs, log_B, log_theta)
+            log_obs_pref = compute_obs_pref_to_x_msgs(goal.C_obs, log_B_list, log_theta, theta_mask)
             if goal_array.ndim == 1:
                 # 1D state goal: add obs pref directly
                 goal_array = safe_log(goal_array) + log_obs_pref
