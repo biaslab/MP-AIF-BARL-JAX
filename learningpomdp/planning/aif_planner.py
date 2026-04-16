@@ -20,14 +20,12 @@ from jax import lax
 from jax.scipy.special import logsumexp
 from functools import partial
 
-from .goal import Goal, is_goal_object
+from .goal import Goal, is_goal_object, compute_terminal_goal, resolve_goal
 from .messages import LOG_ZERO, safe_log, safe_log_div
 from .bp_core import (
     damp_log_channel,
     forward_pass,
     backward_pass,
-    compute_obs_to_x_msgs,
-    compute_obs_pref_to_x_msgs,
 )
 
 
@@ -103,13 +101,6 @@ def _precompute_obs_channels(log_B_list, log_prior_theta, theta_mask, n_iteratio
     return log_obs_to_x
 
 
-def _compute_terminal_goal(log_C, log_theta):
-    """Compute terminal backward init by marginalizing C(x, theta) over theta."""
-    terms = log_C + log_theta[None, :]
-    log_goal = logsumexp(terms, axis=1)
-    return log_goal - logsumexp(log_goal)
-
-
 @partial(jax.jit, static_argnums=(5, 6, 7))
 def _aif_planning_precomp(q_current_state, q_static_state, transition_tensor,
                            B_list, goal, horizon, n_iterations, theta_mask,
@@ -131,7 +122,7 @@ def _aif_planning_precomp(q_current_state, q_static_state, transition_tensor,
 
     if has_pref:
         log_C = safe_log(goal)
-        log_goal = _compute_terminal_goal(log_C, log_prior_theta)
+        log_goal = compute_terminal_goal(log_C, log_prior_theta)
     else:
         log_goal = safe_log(goal)
 
@@ -202,24 +193,6 @@ def _aif_planning_precomp(q_current_state, q_static_state, transition_tensor,
     return action_dist
 
 
-def _aif_planning_dense(q_current_state, q_static_state, transition_tensor,
-                         B_list, goal, horizon, n_iterations, theta_mask,
-                         damping=0.25):
-    """AIF planning with obs channels in carry.
-
-    Note: This is currently implemented identically to precomp for simplicity.
-    A full implementation would maintain per-channel obs channels.
-
-    Returns:
-        action_dist: (n_actions,) probability distribution over first action
-    """
-    # For now, delegate to precomp version
-    return _aif_planning_precomp(
-        q_current_state, q_static_state, transition_tensor,
-        B_list, goal, horizon, n_iterations, theta_mask, damping
-    )
-
-
 class AIFPlanner:
     """Active Inference planner with four channel reparameterizations.
 
@@ -231,11 +204,9 @@ class AIFPlanner:
     C_obs(y) via the Goal abstraction.
     """
 
-    def __init__(self, n_iterations: int = 16, damping: float = 0.25,
-                 precompute_obs: bool = True) -> None:
+    def __init__(self, n_iterations: int = 150, damping: float = 0.9) -> None:
         self._n_iterations = n_iterations
         self._damping = damping
-        self._precompute_obs = precompute_obs
 
     def plan(
         self,
@@ -270,58 +241,11 @@ class AIFPlanner:
 
         # Convert Goal object to raw goal array
         if is_goal_object(goal):
-            goal_array = self._resolve_goal(goal, B_list, q_static, theta_mask)
+            goal_array = resolve_goal(goal, B_list, q_static, theta_mask)
         else:
             goal_array = goal
 
-        if self._precompute_obs:
-            return _aif_planning_precomp(
-                q_state, q_static, T, B_list, goal_array,
-                horizon, self._n_iterations, theta_mask, self._damping,
-            )
-        else:
-            return _aif_planning_dense(
-                q_state, q_static, T, B_list, goal_array,
-                horizon, self._n_iterations, theta_mask, self._damping,
-            )
-
-    def _resolve_goal(
-        self,
-        goal: Goal,
-        B_list: list[jnp.ndarray],
-        q_static: jnp.ndarray,
-        theta_mask: list[bool],
-    ) -> jnp.ndarray:
-        """Convert Goal object to raw goal array.
-
-        Combines state preferences and observation preferences into a single
-        state-space goal tensor.
-        """
-        n_states = B_list[0].shape[1]
-        log_B_list = [safe_log(B_c) for B_c in B_list]
-        log_theta = safe_log(q_static)
-
-        # Start with zeros or C_state
-        if goal.C_state is not None:
-            goal_array = goal.C_state
-        else:
-            # Obs-only: start with uniform state preference
-            if goal.C_obs is not None:
-                goal_array = jnp.zeros(n_states)
-            else:
-                raise ValueError("Goal must have C_state or C_obs")
-
-        # Add observation preference contribution
-        if goal.C_obs is not None:
-            log_obs_pref = compute_obs_pref_to_x_msgs(goal.C_obs, log_B_list, log_theta, theta_mask)
-            if goal_array.ndim == 1:
-                # 1D state goal: add obs pref directly
-                goal_array = safe_log(goal_array) + log_obs_pref
-                goal_array = jnp.exp(goal_array - logsumexp(goal_array))
-            else:
-                # 2D state goal: broadcast obs pref across theta
-                log_C = safe_log(goal_array)
-                combined = log_C + log_obs_pref[:, None]
-                goal_array = jnp.exp(combined - logsumexp(combined, axis=0, keepdims=True))
-
-        return goal_array
+        return _aif_planning_precomp(
+            q_state, q_static, T, B_list, goal_array,
+            horizon, self._n_iterations, theta_mask, self._damping,
+        )

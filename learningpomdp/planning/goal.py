@@ -12,6 +12,10 @@ from dataclasses import dataclass
 from enum import Enum, auto
 
 import jax.numpy as jnp
+from jax.scipy.special import logsumexp
+
+from .messages import safe_log
+from .bp_core import compute_obs_pref_to_x_msgs
 
 
 class GoalType(Enum):
@@ -122,12 +126,57 @@ def is_goal_object(goal: jnp.ndarray | Goal) -> bool:
     return isinstance(goal, Goal)
 
 
-def unwrap_legacy_goal(goal: jnp.ndarray | Goal) -> jnp.ndarray | None:
-    """Extract C_state from goal, handling both legacy arrays and Goal objects.
+def compute_terminal_goal(log_C: jnp.ndarray, log_theta: jnp.ndarray) -> jnp.ndarray:
+    """Compute terminal backward init by marginalizing C(x, theta) over theta.
+
+    Args:
+        log_C: (n_states, n_static) log preference.
+        log_theta: (n_static,) log theta belief.
 
     Returns:
-        State preference array, or None if goal is obs-only Goal.
+        (n_states,) log-normalized terminal goal.
     """
-    if isinstance(goal, Goal):
-        return goal.C_state
-    return goal  # Legacy array
+    terms = log_C + log_theta[None, :]
+    log_goal = logsumexp(terms, axis=1)
+    return log_goal - logsumexp(log_goal)
+
+
+def resolve_goal(
+    goal: Goal,
+    B_list: list[jnp.ndarray],
+    q_static: jnp.ndarray,
+    theta_mask: list[bool] | tuple[bool, ...],
+) -> jnp.ndarray:
+    """Convert Goal object to raw goal array.
+
+    Combines state preferences and observation preferences into a single
+    state-space goal tensor.
+    """
+    n_states = B_list[0].shape[1]
+    log_B_list = [safe_log(B_c) for B_c in B_list]
+    log_theta = safe_log(q_static)
+
+    # Start with zeros or C_state
+    if goal.C_state is not None:
+        goal_array = goal.C_state
+    else:
+        # Obs-only: start with uniform state preference
+        if goal.C_obs is not None:
+            goal_array = jnp.zeros(n_states)
+        else:
+            raise ValueError("Goal must have C_state or C_obs")
+
+    # Add observation preference contribution
+    if goal.C_obs is not None:
+        log_obs_pref = compute_obs_pref_to_x_msgs(goal.C_obs, log_B_list, log_theta, theta_mask)
+        if goal_array.ndim == 1:
+            # 1D state goal: add obs pref directly
+            goal_array = safe_log(goal_array) + log_obs_pref
+            goal_array = jnp.exp(goal_array - logsumexp(goal_array))
+        else:
+            # 2D state goal: broadcast obs pref across theta
+            log_C = safe_log(goal_array)
+            combined = log_C + log_obs_pref[:, None]
+            goal_array = jnp.exp(combined - logsumexp(combined, axis=0, keepdims=True))
+
+    return goal_array

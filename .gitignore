@@ -45,3 +45,6 @@ pip-wheel-metadata/
 
 # Logs and runtime files
 *.log
+
+# Experiment output
+output/

@@ -5,7 +5,6 @@ All computation is in log-space.
 """
 
 import jax.numpy as jnp
-from jax.scipy.special import logsumexp
 
 LOG_ZERO = -1e12
 EPSILON = 1e-10
@@ -22,14 +21,3 @@ def safe_log_div(log_num, log_den):
     return jnp.where(valid, log_num - log_den, LOG_ZERO)
 
 
-def marginalize_static(log_T, log_q_static):
-    """Marginalize out static_state from log transition tensor.
-
-    Args:
-        log_T: (n_states, n_states, n_static, n_actions) log-space
-        log_q_static: (n_static,) log-space
-
-    Returns:
-        (n_states, n_states, n_actions) log-space reduced tensor
-    """
-    return logsumexp(log_T + log_q_static[None, None, :, None], axis=2)

@@ -1,0 +1,19 @@
+experiment:
+  episodes: 100
+  max_steps: 5
+  seed: 42
+  update_every: 1
+
+learner:
+  prior_strength: 1.0
+  # informative_prior: toggle --informative-prior flag in dvc.yaml if needed
+
+bethe:
+  n_iters: 200
+  lr_latent: 0.1
+  lr_param: 0.005
+
+gated:
+  alpha: 2.0
+  beta: 1.0
+  n_inner: 10

@@ -19,7 +19,7 @@ from jax import lax
 from jax.scipy.special import logsumexp
 from functools import partial
 
-from .goal import Goal, is_goal_object
+from .goal import Goal, is_goal_object, compute_terminal_goal, resolve_goal
 from .messages import safe_log
 from .bp_core import (
     damp_log_channel,
@@ -29,7 +29,6 @@ from .bp_core import (
     compute_theta_cavities_extended,
     compute_obs_to_x_msgs,
     compute_obs_to_theta_msgs,
-    compute_obs_pref_to_x_msgs,
     compute_dyn_to_theta_msgs,
     compute_dyn_region_beliefs,
 )
@@ -51,21 +50,6 @@ def _compute_pair_marginal(log_dyn_regions):
 def _compute_action_channel(log_pair_marginal):
     """Action channel r(u|x) = q_pair(x, u) / q(x)."""
     return log_pair_marginal - logsumexp(log_pair_marginal, axis=2, keepdims=True)
-
-
-def _compute_terminal_goal(log_C, log_theta_posterior):
-    """Compute terminal backward init by marginalizing C(x, theta) over theta.
-
-    Args:
-        log_C: (n_states, n_static) log preference
-        log_theta_posterior: (n_static,) log theta belief
-
-    Returns:
-        (n_states,) log-normalized terminal goal
-    """
-    terms = log_C + log_theta_posterior[None, :]
-    log_goal = logsumexp(terms, axis=1)
-    return log_goal - logsumexp(log_goal)
 
 
 @partial(jax.jit, static_argnums=(5, 6, 7))
@@ -139,7 +123,7 @@ def _vbp_planning(q_current_state, q_static_state, transition_tensor,
         if has_pref:
             log_theta_post = log_prior_theta + log_dyn_to_theta.sum(0) + log_obs_to_theta.sum((0, 1))
             log_theta_post = log_theta_post - logsumexp(log_theta_post)
-            log_goal = _compute_terminal_goal(log_C, log_theta_post)
+            log_goal = compute_terminal_goal(log_C, log_theta_post)
         else:
             log_goal = safe_log(goal)
 
@@ -187,7 +171,7 @@ class VBPPlanner:
     C_obs(y) via the Goal abstraction.
     """
 
-    def __init__(self, n_iterations: int = 16, damping: float = 1.0) -> None:
+    def __init__(self, n_iterations: int = 150, damping: float = 1.0) -> None:
         self._n_iterations = n_iterations
         self._damping = damping
 
@@ -224,7 +208,7 @@ class VBPPlanner:
 
         # Convert Goal object to raw goal array
         if is_goal_object(goal):
-            goal_array = self._resolve_goal(goal, B_list, q_static, theta_mask)
+            goal_array = resolve_goal(goal, B_list, q_static, theta_mask)
         else:
             goal_array = goal
 
@@ -232,44 +216,3 @@ class VBPPlanner:
             q_state, q_static, T, B_list, goal_array,
             horizon, self._n_iterations, theta_mask, self._damping,
         )
-
-    def _resolve_goal(
-        self,
-        goal: Goal,
-        B_list: list[jnp.ndarray],
-        q_static: jnp.ndarray,
-        theta_mask: list[bool],
-    ) -> jnp.ndarray:
-        """Convert Goal object to raw goal array.
-
-        Combines state preferences and observation preferences into a single
-        state-space goal tensor.
-        """
-        n_states = B_list[0].shape[1]
-        log_B_list = [safe_log(B_c) for B_c in B_list]
-        log_theta = safe_log(q_static)
-
-        # Start with zeros or C_state
-        if goal.C_state is not None:
-            goal_array = goal.C_state
-        else:
-            # Obs-only: start with uniform state preference
-            if goal.C_obs is not None:
-                goal_array = jnp.zeros(n_states)
-            else:
-                raise ValueError("Goal must have C_state or C_obs")
-
-        # Add observation preference contribution
-        if goal.C_obs is not None:
-            log_obs_pref = compute_obs_pref_to_x_msgs(goal.C_obs, log_B_list, log_theta, theta_mask)
-            if goal_array.ndim == 1:
-                # 1D state goal: add obs pref directly
-                goal_array = safe_log(goal_array) + log_obs_pref
-                goal_array = jnp.exp(goal_array - logsumexp(goal_array))
-            else:
-                # 2D state goal: broadcast obs pref across theta
-                log_C = safe_log(goal_array)
-                combined = log_C + log_obs_pref[:, None]
-                goal_array = jnp.exp(combined - logsumexp(combined, axis=0, keepdims=True))
-
-        return goal_array

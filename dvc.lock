@@ -1,0 +1,31 @@
+schema: '2.0'
+stages:
+  train@oracle_vbp:
+    cmd: uv run python scripts/run_tmaze.py --mode oracle --planner vbp 
+      --episodes 100 --max-steps 5 --seed 42 --update-every 1 --prior-strength 
+      1.0 --output-dir output/oracle_vbp
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: dfc646cb67a0a6ad7bc86af6c9b84f0c.dir
+      size: 309162
+      nfiles: 62
+    - path: scripts/run_tmaze.py
+      hash: md5
+      md5: b5f614b38cd771c6984f6e8205dce8fd
+      size: 17430
+    params:
+      params.yaml:
+        experiment:
+          episodes: 100
+          max_steps: 5
+          seed: 42
+          update_every: 1
+        learner:
+          prior_strength: 1.0
+    outs:
+    - path: output/oracle_vbp
+      hash: md5
+      md5: d902f9a4ddf21e6c8f384276c4578d66.dir
+      size: 156778
+      nfiles: 8

@@ -314,35 +314,6 @@ def compute_obs_pref_to_x_msgs(log_C_obs, log_B_list, log_theta_belief, theta_ma
     return log_msg - logsumexp(log_msg)
 
 
-def compute_pref_to_x_msgs(log_C, log_cavity_pref):
-    """Compute messages from preference factors to x variables (log-space).
-
-    Args:
-        log_C: (n_states, n_static) log preference factor C(x, theta)
-        log_cavity_pref: (T+1, n_static) log cavity beliefs for pref factors
-
-    Returns:
-        log_pref_to_x: (T+1, n_states) log-normalized messages
-    """
-    terms = log_C[None, :, :] + log_cavity_pref[:, None, :]  # (T+1, n_states, n_static)
-    log_pref_to_x = logsumexp(terms, axis=2)  # (T+1, n_states)
-    return log_pref_to_x - logsumexp(log_pref_to_x, axis=1, keepdims=True)
-
-
-def compute_pref_to_theta_msgs(log_C, log_fwd_msgs, log_bwd_msgs, log_obs_to_x):
-    """Compute messages from preference factors to theta (log-space).
-
-    The x belief for pref->theta at time t is fwd[t]*bwd[t]*obs_to_x[t],
-    which excludes pref_to_x[t] (correct cavity).
-
-    Returns:
-        log_pref_to_theta: (T+1, n_static) log-space messages
-    """
-    log_x_belief = log_fwd_msgs + log_bwd_msgs + log_obs_to_x  # (T+1, n_states)
-    terms = log_C[None, :, :] + log_x_belief[:, :, None]  # (T+1, n_states, n_static)
-    return logsumexp(terms, axis=1)  # (T+1, n_static)
-
-
 # =============================================================================
 # Theta cavities
 # =============================================================================
