@@ -26,6 +26,8 @@ Agent = **StateInference** + **ParameterLearning** + **Planner** — three plugg
 
 All agent state is a **frozen dataclass** mutated via `replace()`. Environments use numpy; agent internals use JAX.
 
+**Learning structure.** AIF planning, state inference, and world model learning are three distinct procedures on three different timescales: episode experiences are gathered with AIF planning (`q(θ) = p(θ)` held fixed — no theta cavity messages during planning), θ is inferred during state inference from the observation likelihood at each observed y_t, and every ~N episodes the replay buffer is re-smoothed to train a consistent world model — smoothing can revise the agent's internal representations of past beliefs.
+
 ## Tensor conventions (4D, from MinigridMP)
 
 ```
