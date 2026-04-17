@@ -5,10 +5,12 @@ description = "Online learning of POMDP transition and observation matrices for 
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
+    "flax>=0.10.7",
     "jax>=0.4.20",
     "jaxlib>=0.4.20",
     "matplotlib>=3.10.8",
     "numpy>=1.24.0",
+    "optax>=0.2.8",
     "tqdm>=4.65.0",
 ]
 
