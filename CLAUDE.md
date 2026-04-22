@@ -45,11 +45,13 @@ Obs vector: [location_onehot(5), cue(2)]  (T-Maze specific)
 
 ## Roadmap status
 
-Two roadmaps. See `roadmap.md` for the discrete track (T-Maze, Dirichlet
-learner, BP+EFE planner) and `neural.md` for the continuous neural-factor
-track (point-mass, ELBO-trained `NeuralWorldModel`, `ContinuousAIFPlanner`).
+Three roadmaps. See `roadmap.md` for the discrete track (T-Maze, Dirichlet
+learner, BP+EFE planner), `neural.md` for the continuous neural-factor
+track (point-mass, ELBO-trained `NeuralWorldModel`, `ContinuousAIFPlanner`,
+latent `LatentWorldModel`), and `hierarchy.md` for the M_H multi-layer
+hierarchy track (design substrate for M_H0–M_H3+ milestones; not yet coded).
 
-Current headlines (verify against `roadmap.md` / `neural.md` before claiming):
+Current headlines (verify against `roadmap.md` / `neural.md` / `hierarchy.md` before claiming):
 - Discrete track is mature (T-Maze + CP-decomposition learner + Dirichlet + BP/AIF planners in place).
 - Continuous track: **M_N7 landed** — closed online loop gate passes 100% eval on point-mass with `buffer_capacity=500` + `gradient_steps_per_episode=20`. M_N7.5 / M_N8 / M_N9 are next.
 
