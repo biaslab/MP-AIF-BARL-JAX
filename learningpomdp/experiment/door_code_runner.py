@@ -373,6 +373,11 @@ def run_outer_loop(
             theta_true = int(theta_seeds[s])
         else:
             theta_true = int(rng.integers(0, env.n_static))
+        # New trial (new theta_true / new task): reset trial-level
+        # planner state. RL² uses this to clear its hidden state between
+        # trials; AIF/VBP/PSRL/BeliefQ don't implement it.
+        if hasattr(planner, "prepare_trial"):
+            planner.prepare_trial(rng)
         block = run_block(
             env, planner, theta_true=theta_true, n_episodes=n_episodes,
             horizon=horizon, max_steps=max_steps, deterministic=deterministic,

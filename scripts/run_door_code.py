@@ -29,6 +29,7 @@ from learningpomdp.experiment.door_code_runner import run_outer_loop
 from learningpomdp.planning.aif_planner import AIFPlanner
 from learningpomdp.planning.belief_state_q import BeliefStateQLearner
 from learningpomdp.planning.psrl_planner import PSRLPlanner
+from learningpomdp.planning.rl2_agent import RL2Agent
 from learningpomdp.planning.vbp_planner import VBPPlanner
 
 
@@ -53,6 +54,10 @@ def _build_planner(args, K: int, M: int, L: int):
             lr=args.q_lr, epsilon=args.q_epsilon, gamma=args.q_gamma,
             rng_seed=args.seed,
         )
+    if args.planner == "rl2":
+        if args.rl2_checkpoint is None:
+            raise ValueError("--rl2-checkpoint is required when --planner rl2")
+        return RL2Agent.from_checkpoint(args.rl2_checkpoint, rng_seed=args.seed)
     raise ValueError(f"unknown planner: {args.planner}")
 
 
@@ -62,9 +67,13 @@ def main() -> None:
     )
     # ---- Planner ----
     parser.add_argument(
-        "--planner", choices=["aif", "vbp", "psrl", "belief_q"],
+        "--planner", choices=["aif", "vbp", "psrl", "belief_q", "rl2"],
         required=True,
         help="which planner / RL agent to evaluate",
+    )
+    parser.add_argument(
+        "--rl2-checkpoint", type=Path, default=None,
+        help="path to a trained RL² pickle (required when --planner rl2)",
     )
     parser.add_argument(
         "--planner-iterations", type=int, default=150,
