@@ -134,12 +134,35 @@ max_steps=4, learn_on_failure=False, 12 seeds × 30 eps):
   BeliefQ  cum_succ= 0.0  catastrophes=9
 AIF is the only catastrophe-free planner.
 
+## Why RL² is in the repo but not in the canonical figure
+
+`learningpomdp/planning/rl2_*.py`, `learningpomdp/training/rl2_trainer.py`,
+and `scripts/train_rl2.py` implement an RL² (recurrent PPO meta-RL)
+baseline. It is intentionally NOT a `dvc.yaml` stage and not in the
+canonical paper figure. The reason:
+
+The four canonical baselines (AIF, VBP, PSRL, BeliefQ) all deploy with
+the same generative model (T, B, prior over θ) and zero pre-training.
+RL² is an **amortized meta-RL** method — it pre-trains a recurrent
+policy across ~100k task-trials before deployment. It is solving a
+different problem (learn a policy distribution, not infer θ online),
+and head-to-head comparison on "first-block performance" is a category
+mismatch: RL² either wins because it had a 100k-trial head start (the
+"AIF beats undertrained baselines" critique) or loses to bad
+hyperparameters (the "your RL² is weak" critique). Neither story is
+clean.
+
+The code is kept for the future-work bullet "amortized vs online
+identification" — running RL² as an explicit appendix experiment with
+compute-budget framing is a reasonable extension. Do not promote it to
+the canonical figure without that framing.
+
 ## Constraints
 
 - **Only inference-based or RL planners** — no greedy / heuristic
   stubs. AIF, VBP, model-based RL (PSRL), or tabular Bayes-adaptive
-  RL (BeliefQ) — RL² / VariBAD are tracked as future-work in
-  `door_code_system_id.md` §"Phase 4 RL baselines".
+  RL (BeliefQ) — RL² / VariBAD are kept as future-work scaffolding
+  (see above).
 - Use `uv` for package management, never pip.
 - Use `dvc repro` to run experiments; do not write one-off
   `python -c` sweep scripts. Add new ablations as DVC stages.

@@ -1,35 +1,4 @@
 stages:
-  train_rl2:
-    cmd: >-
-      uv run python scripts/train_rl2.py
-      --K ${env.K}
-      --lock-length ${env.lock_length}
-      --probe-noise ${env.probe_noise}
-      --max-steps ${runner.max_steps}
-      --n-iterations ${rl2.n_iterations}
-      --trials-per-iter ${rl2.trials_per_iter}
-      --episodes-per-trial ${rl2.episodes_per_trial}
-      --hidden-dim ${rl2.hidden_dim}
-      --learning-rate ${rl2.learning_rate}
-      --n-ppo-epochs ${rl2.n_ppo_epochs}
-      --minibatch-size ${rl2.minibatch_size}
-      --clip-eps ${rl2.clip_eps}
-      --value-coef ${rl2.value_coef}
-      --entropy-coef ${rl2.entropy_coef}
-      --gamma ${rl2.gamma}
-      --gae-lambda ${rl2.gae_lambda}
-      --seed ${rl2.seed}
-      --output output/rl2/checkpoint.pkl
-    deps:
-      - scripts/train_rl2.py
-      - learningpomdp/
-    params:
-      - env
-      - runner.max_steps
-      - rl2
-    outs:
-      - output/rl2/checkpoint.pkl
-
   door_code:
     foreach:
       aif:
@@ -70,38 +39,6 @@ stages:
       outs:
         - output/door_code/${item.planner}.json
 
-  eval_rl2:
-    cmd: >-
-      uv run python scripts/run_door_code.py
-      --planner rl2
-      --rl2-checkpoint output/rl2/checkpoint.pkl
-      --K ${env.K}
-      --lock-length ${env.lock_length}
-      --probe-noise ${env.probe_noise}
-      --n-seeds ${runner.n_seeds}
-      --n-episodes ${runner.n_episodes}
-      --max-steps ${runner.max_steps}
-      --horizon ${runner.horizon}
-      --seed ${runner.seed}
-      --planner-iterations ${planner.iterations}
-      --planner-damping ${planner.damping}
-      --q-lr ${planner.q_lr}
-      --q-epsilon ${planner.q_epsilon}
-      --q-gamma ${planner.q_gamma}
-      --learn-on-failure ${runner.learn_on_failure}
-      --clip-horizon ${runner.clip_horizon}
-      --output output/door_code/rl2.json
-    deps:
-      - scripts/run_door_code.py
-      - learningpomdp/
-      - output/rl2/checkpoint.pkl
-    params:
-      - env
-      - runner
-      - planner
-    outs:
-      - output/door_code/rl2.json
-
   plot:
     cmd: >-
       uv run python scripts/plot_door_code.py
@@ -113,6 +50,5 @@ stages:
       - output/door_code/vbp.json
       - output/door_code/psrl.json
       - output/door_code/belief_q.json
-      - output/door_code/rl2.json
     outs:
       - output/door_code/figure.pdf
