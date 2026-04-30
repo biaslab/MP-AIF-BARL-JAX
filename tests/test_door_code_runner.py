@@ -193,6 +193,50 @@ def test_run_episode_with_pinned_q_static_misleads_agent(
     assert result.terminal_reward == -1.0
 
 
+def test_learn_on_failure_false_freezes_q_static_on_death(
+    planner: AIFPlanner,
+) -> None:
+    """With learn_on_failure=False, a failed door commit must not move
+    q(theta) — the agent is dead and cannot update.
+
+    Setup: pin q_static sharp on the wrong theta so the agent commits
+    the wrong door (failure). Compare q_static after the episode under
+    learn_on_failure True vs False:
+    - True: q_static updates (the FAILURE transition is theta-dependent
+      and rules out perms with that pi(0)).
+    - False: q_static is unchanged from q_static_init.
+    """
+    import jax.numpy as jnp
+    env = DoorCodeEnv(K=3, probe_noise=0.0)
+    theta_true = 0      # perm = (0,1,2), correct door = 0
+    theta_decoy = 4     # perm = (2,0,1), correct door = 2
+    q_static_decoy = jnp.zeros(env.n_static, dtype=jnp.float32).at[theta_decoy].set(1.0)
+
+    res_learn = run_episode(
+        env=env, planner=planner, q_static_init=q_static_decoy,
+        theta_true=theta_true, horizon=3, max_steps=2,
+        deterministic=True, rng=np.random.default_rng(0),
+        learn_on_failure=True,
+    )
+    res_die = run_episode(
+        env=env, planner=planner, q_static_init=q_static_decoy,
+        theta_true=theta_true, horizon=3, max_steps=2,
+        deterministic=True, rng=np.random.default_rng(0),
+        learn_on_failure=False,
+    )
+
+    # Both fail.
+    assert not res_learn.success
+    assert not res_die.success
+
+    # learn_on_failure=False: q_static must equal q_static_init.
+    np.testing.assert_allclose(
+        res_die.final_q_static, np.asarray(q_static_decoy), atol=1e-6
+    )
+    # learn_on_failure=True: q_static moved.
+    assert not np.allclose(res_learn.final_q_static, np.asarray(q_static_decoy))
+
+
 def test_episode_result_serializable(planner: AIFPlanner) -> None:
     env = DoorCodeEnv(K=3, probe_noise=0.0)
     block = run_block(

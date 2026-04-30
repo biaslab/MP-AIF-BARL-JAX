@@ -57,6 +57,13 @@ def main() -> None:
     parser.add_argument("--stochastic", action="store_true",
                         help="sample actions from AIF distribution instead of argmax")
     parser.add_argument(
+        "--no-learn-on-failure", action="store_true",
+        help="skip the Bayesian update on the failure transition: the agent "
+             "is 'dead' and cannot extract information from a transition it "
+             "didn't survive to observe. Probe-derived q(theta) updates from "
+             "earlier in the episode are retained.",
+    )
+    parser.add_argument(
         "--planner-iterations", type=int, default=150,
         help="AIFPlanner iteration count")
     parser.add_argument(
@@ -90,6 +97,7 @@ def main() -> None:
         max_steps=args.max_steps,
         deterministic=not args.stochastic,
         seed=args.seed,
+        learn_on_failure=not args.no_learn_on_failure,
     )
 
     args.output.parent.mkdir(parents=True, exist_ok=True)

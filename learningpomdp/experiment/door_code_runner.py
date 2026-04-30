@@ -83,6 +83,7 @@ def run_episode(
     max_steps: int,
     deterministic: bool,
     rng: np.random.Generator,
+    learn_on_failure: bool = True,
 ) -> EpisodeResult:
     """Run a single episode with theta pinned and q(theta) initialized.
 
@@ -93,6 +94,14 @@ def run_episode(
     so no t=0 filter call is needed; doing one with action=uniform
     would propagate q_static through T's theta-dependence as if some
     averaged action had been taken, which destroys a sharp q_static.
+
+    Args:
+        learn_on_failure: if False, skip the state-inference call on
+            steps where the agent ends up in FAILURE (terminal_reward
+            negative). The agent is "dead" and cannot extract Bayesian
+            information from a transition it didn't survive to observe.
+            Probe-derived q(theta) updates from earlier steps are
+            retained. Default True (the standard Bayesian filter).
     """
     env.reset(theta=theta_true)
     M = env.M
@@ -137,10 +146,13 @@ def run_episode(
         terminal_reward = env_step.reward
         obs = jnp.asarray(env_step.obs, dtype=jnp.float32)
 
-        action_onehot = jnp.zeros(n_actions, dtype=jnp.float32).at[action].set(1.0)
-        q_state, q_static = bayesian_state_update(
-            q_state, q_static, T, B_list, obs, action_onehot, registry=registry,
-        )
+        # Skip the state update if the agent died and learn_on_failure=False.
+        # Probe-derived updates from earlier steps in this episode remain.
+        if learn_on_failure or env_step.reward >= 0:
+            action_onehot = jnp.zeros(n_actions, dtype=jnp.float32).at[action].set(1.0)
+            q_state, q_static = bayesian_state_update(
+                q_state, q_static, T, B_list, obs, action_onehot, registry=registry,
+            )
 
         if env_step.terminated:
             terminated = True
@@ -170,8 +182,12 @@ def run_block(
     deterministic: bool = True,
     seed: int = 0,
     initial_q_static: jnp.ndarray | None = None,
+    learn_on_failure: bool = True,
 ) -> BlockResult:
-    """Run n_episodes with theta pinned and q(theta) carried across resets."""
+    """Run n_episodes with theta pinned and q(theta) carried across resets.
+
+    See run_episode for `learn_on_failure` semantics.
+    """
     rng = np.random.default_rng(seed)
     if initial_q_static is None:
         q_static = jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static
@@ -189,6 +205,7 @@ def run_block(
             max_steps=max_steps,
             deterministic=deterministic,
             rng=rng,
+            learn_on_failure=learn_on_failure,
         )
         episodes.append(result)
         q_static = jnp.asarray(result.final_q_static, dtype=jnp.float32)
@@ -279,6 +296,7 @@ def run_outer_loop(
     deterministic: bool = True,
     seed: int = 0,
     theta_seeds: list[int] | None = None,
+    learn_on_failure: bool = True,
 ) -> OuterLoopResult:
     """Run m = n_seeds blocks, each with a sampled theta_true and a
     fresh env (independent obs RNG per seed).
@@ -291,6 +309,7 @@ def run_outer_loop(
         theta_seeds: Optional explicit list of theta_true values
             (length must match n_seeds). If None, sampled uniformly
             using `seed`.
+        learn_on_failure: see run_episode docstring. Default True.
 
     Returns:
         OuterLoopResult with stacked per-episode metrics.
@@ -315,6 +334,7 @@ def run_outer_loop(
             env, planner, theta_true=theta_true, n_episodes=n_episodes,
             horizon=horizon, max_steps=max_steps, deterministic=deterministic,
             seed=seed * 10_000 + s,
+            learn_on_failure=learn_on_failure,
         )
         blocks.append(block)
         theta_trues.append(theta_true)
@@ -327,6 +347,7 @@ def run_outer_loop(
         "max_steps": max_steps,
         "deterministic": deterministic,
         "seed": seed,
+        "learn_on_failure": learn_on_failure,
     }
     return OuterLoopResult(
         config=config,
