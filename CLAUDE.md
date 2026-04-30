@@ -6,33 +6,55 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```bash
 uv sync                              # install deps
-uv run pytest                        # all tests (361 passing, 1 xfailed)
+uv run pytest                        # all tests
 uv run pytest tests/test_tmaze.py -k "test_cue"  # single test
-uv run python scripts/run_tmaze.py --agent informed --episodes 50 --output results.json
-uv run python scripts/verify_online_learning_loop.py \
-    --buffer-capacity 500 --gradient-steps-per-episode 20   # M_N7 gate
+uv run python scripts/run_tmaze.py --mode oracle --planner aif --episodes 50 \
+    --output-dir /tmp/tmaze
 ```
 
 ## What this is
 
-Online learning of POMDP transition (T) and observation (B) matrices via Dirichlet-Categorical conjugacy, feeding into Active Inference planning via belief propagation on temporal factor graphs. Test bed is a 5-state T-Maze with a hidden context variable (theta = reward location).
+Discrete active-inference message-passing planner over POMDPs with a
+persistent hidden parameter θ, plus Dirichlet-Categorical learning of
+the transition (T) and observation (B) tensors. The active paper
+experiment is **door-code system identification** — a discrete env
+where θ is a permutation over K symbols/doors and the agent must trade
+off task progress against probes that identify θ. See
+`door_code_system_id.md` for the full plan, milestones, and evaluation
+protocol.
 
-Combines two upstream repos: **Gated_POMDP** (gated parameter learning) and **MinigridMP-AIF-JAX** (BP-based AIF planning).
+T-Maze is the smallest discrete regression environment, kept for
+sanity-checking the planner and learner stack.
+
+Upstream sources: **Gated_POMDP** (gated Dirichlet-Categorical
+learning) and **MinigridMP-AIF-JAX** (BP-based AIF planning).
 
 ## Architecture
 
-Agent = **StateInference** + **ParameterLearning** + **Planner** — three pluggable components operating at different timescales:
+Agent = **StateInference** + **ParameterLearning** + **Planner** —
+three pluggable components on three timescales:
 
-- **Per-step**: Bayesian state filtering (`inference/state_inference.py`) and planning (`planning/base.py` protocol)
-- **Per-episode** (planned): Dirichlet batch T/B learning via `ParameterLearner` protocol
+- **Per-step**: Bayesian state filtering (`inference/state_inference.py`)
+  and planning (`planning/base.py` protocol; AIFPlanner / VBPPlanner
+  consume log-tensors).
+- **Per-episode**: Dirichlet batch T/B updates via the
+  `ParameterLearner` protocol (`inference/parameter_learning.py`,
+  `gated_learning.py`).
 
-All agent state is a **frozen dataclass** mutated via `replace()`. Environments use numpy; agent internals use JAX.
+All agent state is a **frozen dataclass** mutated via `replace()`.
+Environments use numpy; agent internals use JAX.
 
-**Learning structure.** AIF planning, state inference, and world model learning are three distinct procedures on three different timescales: episode experiences are gathered with AIF planning (`q(θ) = p(θ)` held fixed — no theta cavity messages during planning), θ is inferred during state inference from the observation likelihood at each observed y_t, and every ~N episodes the replay buffer is re-smoothed to train a consistent world model — smoothing can revise the agent's internal representations of past beliefs.
+**Learning structure.** AIF planning, state inference, and parameter
+learning are three distinct procedures: the planner runs against fixed
+expected T/B (no θ cavity messages during planning), state inference
+updates q(x) and q(θ) per step from observations, and every ~N
+episodes the trajectory buffer is re-smoothed to refit the
+Dirichlet-Categorical posteriors.
 
-**Two parallel tracks.**
-- *Discrete* (T-Maze): 4D-tensor `T`/`B` learned via Dirichlet-Categorical conjugacy (M1–M8); BP/AIF planner consumes log-tensors.
-- *Continuous* (point-mass, neural-factor): `NeuralWorldModel` emitting Gaussian conditionals, trained via sequential ELBO + EM θ-smoother, consumed by `ContinuousAIFPlanner`. M_N7 closes the loop end-to-end; catastrophic forgetting across online updates requires `buffer_capacity` (reservoir) + `gradient_steps_per_episode` (update-to-data ratio) on `OnlineTrainingConfig`. See `neural.md` §"M_N7 landed" for the ablation and default recommendation.
+For door-code, θ persists *across* episodes (q(θ) carries through env
+resets while q(x) is reset). Level 1 implements this by augmenting
+state to z = (x, θ); Level 2 keeps explicit x, θ regions and uses
+the static-parameter cavity helpers in `bp_core.py`.
 
 ## Tensor conventions (4D, from MinigridMP)
 
@@ -40,28 +62,42 @@ All agent state is a **frozen dataclass** mutated via `replace()`. Environments 
 T: (n_states_new, n_states_old, n_static, n_actions)
 B: (n_channels, n_obs_types, n_states, n_static)
 Goal: (n_states, n_static)
-Obs vector: [location_onehot(5), cue(2)]  (T-Maze specific)
 ```
+
+For augmented-state planning over z = (x, θ) the n_static axis is
+collapsed (|n_static_z| = 1) and the n_states_z axis carries
+|x| × |Θ| entries. See `door_code_system_id.md` §"Planner
+Representations".
 
 ## Roadmap status
 
-Three roadmaps. See `roadmap.md` for the discrete track (T-Maze, Dirichlet
-learner, BP+EFE planner), `neural.md` for the continuous neural-factor
-track (point-mass, ELBO-trained `NeuralWorldModel`, `ContinuousAIFPlanner`,
-latent `LatentWorldModel`), and `hierarchy.md` for the M_H multi-layer
-hierarchy track (design substrate for M_H0–M_H3+ milestones; not yet coded).
+The active paper plan is in `door_code_system_id.md`. `roadmap.md` is
+a one-paragraph pointer to it; the previous neural.md / hierarchy.md
+tracks have been retired.
 
-Current headlines (verify against `roadmap.md` / `neural.md` / `hierarchy.md` before claiming):
-- Discrete track is mature (T-Maze + CP-decomposition learner + Dirichlet + BP/AIF planners in place).
-- Continuous track: **M_N7 landed** — closed online loop gate passes 100% eval on point-mass with `buffer_capacity=500` + `gradient_steps_per_episode=20`. M_N7.5 / M_N8 / M_N9 are next.
+Current substrate (verify before claiming):
+- Discrete AIF-MP / VBP / BP-core ported from MinigridMP-AIF-JAX (in
+  `learningpomdp/planning/`).
+- Dirichlet, Gated, and Bethe-FE learners in
+  `learningpomdp/inference/`.
+- T-Maze env + experiment runner stable; `scripts/run_tmaze.py`
+  end-to-ends in oracle / learned / bethe / gated / frozen modes.
+
+Next door-code work (M1–M3 of `door_code_system_id.md`): door-code
+environment with permutation θ, augmented-state z prototype, and
+multi-episode runner with persistent q(θ).
 
 ## Constraints
 
-- **Only inference-based planners** — no greedy/heuristic stubs. Only AIF or model-based RL planners.
+- **Only inference-based planners** — no greedy/heuristic stubs. AIF,
+  VBP, or model-based RL only. (RL baselines for the paper —
+  PSRL, belief-state Q-learning, RL² / VariBAD — are tracked in
+  `door_code_system_id.md` §"Phase 4 RL baselines".)
 - Use `uv` for package management, never pip.
 - Roadmap requests mean write the doc, don't start coding unless asked.
-- Reference only the repos named in `roadmap.md`; don't substitute sibling repos.
-- Always use `uv run` to execute scripts, never `python` or `python3` directly.
+- Reference only the repos named here; don't substitute sibling repos.
+- Always use `uv run` to execute scripts, never `python` or `python3`
+  directly.
 
 
 Any code changes you make in this repo will be reviewed by Codex, which prompts me to assess which product is more worth the subscription fee.
