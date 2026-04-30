@@ -30,16 +30,16 @@ def _planner_inputs(env: DoorCodeEnv):
 
 
 def _q_state_at_start(env: DoorCodeEnv) -> jnp.ndarray:
-    layout = state_indices(env.K)
+    layout = state_indices(env.M)
     q_state = jnp.zeros(env.n_states, dtype=jnp.float32).at[layout["START"]].set(1.0)
     return q_state
 
 
-@pytest.mark.parametrize("K", [3])
+@pytest.mark.parametrize("K", [3, 4])
 def test_aif_picks_correct_door_under_sharp_prior(K: int) -> None:
     """If q(theta) is concentrated on the true theta, AIF should open the
     correct door from START — no probing needed."""
-    env = DoorCodeEnv(K=K)
+    env = DoorCodeEnv(K=K, probe_noise=0.0)
     T, B_list, goal, theta_mask = _planner_inputs(env)
     planner = AIFPlanner()
     horizon = 3
@@ -48,7 +48,7 @@ def test_aif_picks_correct_door_under_sharp_prior(K: int) -> None:
 
     for theta_idx in range(env.n_static):
         correct_door = perms[theta_idx][0]
-        correct_action = K + correct_door
+        correct_action = env.M + correct_door
 
         q_state = _q_state_at_start(env)
         q_static = jnp.zeros(env.n_static, dtype=jnp.float32).at[theta_idx].set(1.0)
@@ -60,18 +60,19 @@ def test_aif_picks_correct_door_under_sharp_prior(K: int) -> None:
 
         best = int(action_dist.argmax())
         assert best == correct_action, (
-            f"theta={theta_idx} (perm={perms[theta_idx]}): expected "
+            f"K={K}, theta={theta_idx} (perm={perms[theta_idx]}): expected "
             f"OPEN_DOOR_{correct_door} (action {correct_action}), "
-            f"got action {best}; dist={action_dist}"
+            f"got action {best}"
         )
 
 
-@pytest.mark.parametrize("K", [3])
+@pytest.mark.parametrize("K", [3, 4])
 def test_aif_prefers_probe_under_uniform_prior(K: int) -> None:
     """With uniform q(theta), AIF should put more mass on probe actions
     than door actions — committing to any door is 1/K-success, but probing
-    first lets the agent commit deterministically afterward."""
-    env = DoorCodeEnv(K=K)
+    first lets the agent reduce theta uncertainty and improve the next
+    door commit's expected reward."""
+    env = DoorCodeEnv(K=K, probe_noise=0.0)
     T, B_list, goal, theta_mask = _planner_inputs(env)
     planner = AIFPlanner()
     horizon = 3
@@ -84,26 +85,23 @@ def test_aif_prefers_probe_under_uniform_prior(K: int) -> None:
     )
     action_dist = np.asarray(action_dist)
 
-    probe_mass = action_dist[:K].sum()
-    door_mass = action_dist[K:].sum()
+    probe_mass = action_dist[:env.M].sum()
+    door_mass = action_dist[env.M:].sum()
 
     assert probe_mass > door_mass, (
-        f"Expected probe_mass > door_mass under uniform q(theta); "
-        f"got probe_mass={probe_mass:.4f}, door_mass={door_mass:.4f}, "
-        f"dist={action_dist}"
+        f"K={K}: expected probe_mass > door_mass under uniform q(theta); "
+        f"got probe_mass={probe_mass:.4f}, door_mass={door_mass:.4f}"
     )
 
-    # Stronger: the argmax action is a probe (0..K-1)
     best = int(action_dist.argmax())
-    assert best < K, (
-        f"Expected argmax action to be a probe (< {K}); got {best}; "
-        f"dist={action_dist}"
+    assert best < env.M, (
+        f"K={K}: expected argmax action to be a probe (< {env.M}); got {best}"
     )
 
 
-def test_aif_action_dist_is_normalized_K3() -> None:
+def test_aif_action_dist_is_normalized() -> None:
     """Sanity: planner output is a valid probability distribution."""
-    env = DoorCodeEnv(K=3)
+    env = DoorCodeEnv(K=3, probe_noise=0.0)
     T, B_list, goal, theta_mask = _planner_inputs(env)
     planner = AIFPlanner()
 
@@ -115,3 +113,27 @@ def test_aif_action_dist_is_normalized_K3() -> None:
     assert action_dist.shape == (env.n_actions,)
     np.testing.assert_allclose(action_dist.sum(), 1.0, atol=1e-5)
     assert (action_dist >= 0).all()
+
+
+@pytest.mark.parametrize("K,probe_noise", [(3, 0.0), (3, 0.2), (4, 0.0)])
+def test_aif_still_prefers_probe_with_noise(K: int, probe_noise: float) -> None:
+    """Probes remain attractive even when noisy — the EFE accounts for
+    expected information gain under the noisy likelihood."""
+    env = DoorCodeEnv(K=K, probe_noise=probe_noise)
+    T, B_list, goal, theta_mask = _planner_inputs(env)
+    planner = AIFPlanner()
+    horizon = 3
+
+    q_state = _q_state_at_start(env)
+    q_static = jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static
+
+    action_dist = np.asarray(planner.plan(
+        q_state, q_static, T, B_list, goal, horizon, theta_mask=theta_mask
+    ))
+
+    probe_mass = action_dist[:env.M].sum()
+    door_mass = action_dist[env.M:].sum()
+    assert probe_mass > door_mass, (
+        f"K={K}, noise={probe_noise}: probe_mass={probe_mass:.4f} "
+        f"<= door_mass={door_mass:.4f}"
+    )

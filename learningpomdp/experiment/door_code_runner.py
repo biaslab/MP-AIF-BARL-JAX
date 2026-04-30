@@ -47,9 +47,9 @@ class BlockResult:
     episodes: tuple[EpisodeResult, ...]
 
 
-def _start_q_state(K: int) -> jnp.ndarray:
-    layout = state_indices(K)
-    return jnp.zeros(K + 3, dtype=jnp.float32).at[layout["START"]].set(1.0)
+def _start_q_state(M: int) -> jnp.ndarray:
+    layout = state_indices(M)
+    return jnp.zeros(M + 3, dtype=jnp.float32).at[layout["START"]].set(1.0)
 
 
 def _entropy(p: np.ndarray) -> float:
@@ -86,8 +86,8 @@ def run_episode(
     (position is theta-independent).
     """
     env_step = env.reset(theta=theta_true)
-    K = env.K
-    layout = state_indices(K)
+    M = env.M
+    layout = state_indices(M)
     SUCCESS = layout["SUCCESS"]
 
     T = jnp.asarray(env.get_transition_tensor(), dtype=jnp.float32)
@@ -99,7 +99,7 @@ def run_episode(
     theta_mask = registry.theta_dependent_mask
     n_actions = env.n_actions
 
-    q_state = _start_q_state(K)
+    q_state = _start_q_state(M)
     q_static = q_static_init
     obs = jnp.asarray(env_step.obs, dtype=jnp.float32)
     last_action = -1
@@ -128,7 +128,7 @@ def run_episode(
         env_step = env.step(action)
         actions.append(action)
         states_visited.append(env.agent_state)
-        if 1 <= env.agent_state <= K:
+        if 1 <= env.agent_state <= M:
             probes_visited.add(env.agent_state)
         terminal_reward = env_step.reward
         obs = jnp.asarray(env_step.obs, dtype=jnp.float32)
