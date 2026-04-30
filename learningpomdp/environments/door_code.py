@@ -198,7 +198,20 @@ def action_indices(M: int, K: int) -> dict[str, int]:
 
 # --- Tensor builders --------------------------------------------------------
 
-def create_transition_tensor(K: int, M: int) -> np.ndarray:
+def default_correct_door(perm: tuple[int, ...]) -> int:
+    """Default 'correct door' rule for the door-code task: pi(0).
+
+    Open knob (see DoorCodeEnv docstring): swap this for any function
+    of the permutation to make different cells of pi action-relevant.
+    """
+    return perm[0]
+
+
+def create_transition_tensor(
+    K: int,
+    M: int,
+    correct_door_fn=default_correct_door,
+) -> np.ndarray:
     """T with shape (n_states, n_states, K!, M+K)."""
     n_states = n_states_for(M)
     n_actions = n_actions_for(M, K)
@@ -215,7 +228,12 @@ def create_transition_tensor(K: int, M: int) -> np.ndarray:
     T = np.zeros((n_states, n_states, n_static, n_actions))
 
     for theta_idx, perm in enumerate(perms):
-        correct_door = perm[0]
+        correct_door = correct_door_fn(perm)
+        if not 0 <= correct_door < K:
+            raise ValueError(
+                f"correct_door_fn({perm}) returned {correct_door}; "
+                f"must be in [0, {K})."
+            )
 
         for s_old in non_terminal:
             for i in range(M):
@@ -336,12 +354,39 @@ class DoorCodeEnv:
     """Discrete door-code POMDP with a persistent permutation theta and
     binary-partition probes (optionally noisy).
 
+    Open knobs (see `door_code_system_id.md` "M5: Focused Experiment
+    Suite" and the per-paper ablation list):
+    - `partitions`: which predicates the probe stations report. The
+      default for K in {3, 4, 5} uniquely identifies S_K. Custom
+      predicates can spread information about pi(0) across more (or
+      fewer) probe bits.
+    - `correct_door_fn`: which cell of pi the agent must open (default
+      pi(0)). Swap to e.g. `lambda p: p[K-1]` to make a different cell
+      action-relevant, or to a more complex function so multiple probes
+      must agree before the door choice is determined.
+    - `goal`: the (n_states, n_static) preference. Default prefers
+      SUCCESS uniformly across theta. Override to make goals theta-
+      dependent (e.g., a richer reward depending on more cells of pi)
+      so full identification — not just identifying pi(0) — is
+      necessary for optimal action.
+
+    Future variants kept open by these knobs include "open the doors in
+    pi-order" tasks (multi-step success) and "preparation states"
+    (so even with full theta knowledge the optimal trajectory is not
+    one step). They are NOT implemented in the env class itself; build
+    them by composing the existing layout with extended state/action
+    spaces.
+
     Args:
         K: number of doors / symbols (>= 2).
         M: number of probe stations. Defaults to len(default_partitions(K)).
         probe_noise: per-probe bit-flip probability in [0, 0.5].
         partitions: optional list of M predicates, one per probe.
             If None, uses default_partitions(K).
+        correct_door_fn: optional callable (perm) -> int specifying the
+            "correct door" for each permutation. Default: pi(0).
+        goal: optional override for the goal preference tensor with
+            shape (n_states, n_static). If None, uses create_goal.
         obs_seed: seed for the env's stochastic-emission RNG. None means
             non-reproducible; an int makes emissions reproducible across
             runs with the same actions.
@@ -353,6 +398,8 @@ class DoorCodeEnv:
         M: int | None = None,
         probe_noise: float = 0.0,
         partitions: list[Callable[[tuple[int, ...]], int]] | None = None,
+        correct_door_fn: Callable[[tuple[int, ...]], int] | None = None,
+        goal: np.ndarray | None = None,
         obs_seed: int | None = 0,
     ) -> None:
         if K < 2:
@@ -366,6 +413,8 @@ class DoorCodeEnv:
             raise ValueError(
                 f"partitions has {len(partitions)} entries but M={M}."
             )
+        if correct_door_fn is None:
+            correct_door_fn = default_correct_door
 
         self.K = K
         self.M = M
@@ -373,6 +422,7 @@ class DoorCodeEnv:
         self.n_states = n_states_for(M)
         self.n_actions = n_actions_for(M, K)
         self.n_static = n_static_for_K(K)
+        self._correct_door_fn = correct_door_fn
 
         self._layout = state_indices(M)
         self._START = self._layout["START"]
@@ -385,11 +435,19 @@ class DoorCodeEnv:
         self._partition_table = build_partition_table(K, partitions)
         self._unique_codewords = partitions_uniquely_identify(self._partition_table)
 
-        self._T = create_transition_tensor(K, M)
+        self._T = create_transition_tensor(K, M, correct_door_fn=correct_door_fn)
         self._B_list = create_observation_tensors(
             K, self._partition_table, probe_noise=probe_noise,
         )
-        self._goal = create_goal(K, M)
+        if goal is None:
+            self._goal = create_goal(K, M)
+        else:
+            expected_shape = (self.n_states, self.n_static)
+            if goal.shape != expected_shape:
+                raise ValueError(
+                    f"goal shape {goal.shape} != expected {expected_shape}"
+                )
+            self._goal = np.asarray(goal)
         self._registry = create_modality_registry(K, M)
 
         self._rng = np.random.default_rng(obs_seed)
@@ -467,7 +525,7 @@ class DoorCodeEnv:
 
     @property
     def correct_door(self) -> int:
-        return self._perms[self._theta][0]
+        return self._correct_door_fn(self._perms[self._theta])
 
     @property
     def agent_state(self) -> int:

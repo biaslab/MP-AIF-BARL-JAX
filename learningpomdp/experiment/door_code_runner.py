@@ -1,19 +1,24 @@
 """Persistent-theta multi-episode runner for the door-code env.
 
 Implements the cross-episode identification protocol from M3 of
-`door_code_system_id.md`:
+`door_code_system_id.md` and the m x n evaluation protocol from
+"Evaluation Protocol":
 
-- q(theta) is carried across episode resets within a block.
-- q(x) resets to a START-prior one-hot at each episode (since the env
-  deterministically starts at START).
-- The outer loop over m theta_true seeds is the caller's responsibility;
-  this module provides per-block (n episodes, fixed theta) execution and
-  per-episode metric capture.
+- `run_episode`     : single episode with q(theta) initialized from a prior.
+- `run_block`       : n episodes with theta pinned, q(theta) carried.
+- `run_outer_loop`  : m blocks, each with a fresh theta_true sampled
+                      uniformly. Returns aggregated per-episode metrics
+                      suitable for paper plots.
+
+q(x) resets to a START-prior one-hot at each episode (the env always
+starts at START); q(theta) resets to uniform at the start of each
+outer-loop seed.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 import jax.numpy as jnp
 import numpy as np
@@ -194,4 +199,146 @@ def run_block(
         theta_true=theta_true,
         n_episodes=n_episodes,
         episodes=tuple(episodes),
+    )
+
+
+@dataclass(frozen=True)
+class OuterLoopResult:
+    """Aggregated outcome of m blocks, each with a sampled theta_true.
+
+    Per-episode metric arrays have shape (n_seeds, n_episodes); the
+    outer axis is the seed (theta_true) index, the inner axis is
+    episode index within the block. These are the arrays the paper
+    plots: mean +/- 90% CI across seeds, per episode.
+
+    `blocks` retains the full BlockResult per seed for ad-hoc analysis.
+    """
+
+    config: dict[str, Any]
+    n_seeds: int
+    n_episodes: int
+    theta_trues: tuple[int, ...]
+    blocks: tuple[BlockResult, ...]
+    success: np.ndarray            # (n_seeds, n_episodes) int
+    n_steps: np.ndarray            # (n_seeds, n_episodes) int
+    probe_visits: np.ndarray       # (n_seeds, n_episodes) int
+    posterior_mass_true: np.ndarray  # (n_seeds, n_episodes) float
+    posterior_entropy: np.ndarray  # (n_seeds, n_episodes) float
+
+    def to_summary_dict(self) -> dict[str, Any]:
+        """Return a JSON-friendly summary (config + per-episode arrays as
+        nested lists, plus aggregate curves with mean and 5/95 percentiles).
+
+        Excludes full final_q_static vectors and per-step state histories
+        — those grow O(K! * n_episodes * n_seeds) and are unwieldy for
+        paper-scale runs. Re-run the block if you need them.
+        """
+        per_episode = {
+            "success": self.success.tolist(),
+            "n_steps": self.n_steps.tolist(),
+            "probe_visits": self.probe_visits.tolist(),
+            "posterior_mass_on_true_theta": self.posterior_mass_true.tolist(),
+            "posterior_entropy": self.posterior_entropy.tolist(),
+        }
+        curves = {}
+        for name, arr in [
+            ("success", self.success.astype(float)),
+            ("n_steps", self.n_steps.astype(float)),
+            ("probe_visits", self.probe_visits.astype(float)),
+            ("posterior_mass_on_true_theta", self.posterior_mass_true),
+            ("posterior_entropy", self.posterior_entropy),
+        ]:
+            curves[name] = {
+                "mean": arr.mean(axis=0).tolist(),
+                "p05": np.percentile(arr, 5, axis=0).tolist(),
+                "p95": np.percentile(arr, 95, axis=0).tolist(),
+            }
+        return {
+            "config": self.config,
+            "n_seeds": self.n_seeds,
+            "n_episodes": self.n_episodes,
+            "theta_trues": list(self.theta_trues),
+            "per_episode": per_episode,
+            "curves": curves,
+        }
+
+
+def _stack_metric(blocks: list[BlockResult], attr: str, dtype) -> np.ndarray:
+    return np.array(
+        [[getattr(ep, attr) for ep in b.episodes] for b in blocks],
+        dtype=dtype,
+    )
+
+
+def run_outer_loop(
+    env_kwargs: dict[str, Any],
+    planner: Planner,
+    n_seeds: int,
+    n_episodes: int,
+    horizon: int = 3,
+    max_steps: int = 2,
+    deterministic: bool = True,
+    seed: int = 0,
+    theta_seeds: list[int] | None = None,
+) -> OuterLoopResult:
+    """Run m = n_seeds blocks, each with a sampled theta_true and a
+    fresh env (independent obs RNG per seed).
+
+    Args:
+        env_kwargs: Keyword args for DoorCodeEnv (K, M, probe_noise,
+            partitions, ...). `obs_seed` is overridden per outer-seed.
+        n_seeds: Number of outer-loop seeds (m).
+        n_episodes: Episodes per block (n).
+        theta_seeds: Optional explicit list of theta_true values
+            (length must match n_seeds). If None, sampled uniformly
+            using `seed`.
+
+    Returns:
+        OuterLoopResult with stacked per-episode metrics.
+    """
+    rng = np.random.default_rng(seed)
+    blocks: list[BlockResult] = []
+    theta_trues: list[int] = []
+
+    for s in range(n_seeds):
+        kwargs = dict(env_kwargs)
+        kwargs["obs_seed"] = seed * 10_000 + s
+        env = DoorCodeEnv(**kwargs)
+        if theta_seeds is not None:
+            if len(theta_seeds) != n_seeds:
+                raise ValueError(
+                    f"theta_seeds length {len(theta_seeds)} != n_seeds {n_seeds}"
+                )
+            theta_true = int(theta_seeds[s])
+        else:
+            theta_true = int(rng.integers(0, env.n_static))
+        block = run_block(
+            env, planner, theta_true=theta_true, n_episodes=n_episodes,
+            horizon=horizon, max_steps=max_steps, deterministic=deterministic,
+            seed=seed * 10_000 + s,
+        )
+        blocks.append(block)
+        theta_trues.append(theta_true)
+
+    config = {
+        "env": env_kwargs,
+        "n_seeds": n_seeds,
+        "n_episodes": n_episodes,
+        "horizon": horizon,
+        "max_steps": max_steps,
+        "deterministic": deterministic,
+        "seed": seed,
+    }
+    return OuterLoopResult(
+        config=config,
+        n_seeds=n_seeds,
+        n_episodes=n_episodes,
+        theta_trues=tuple(theta_trues),
+        blocks=tuple(blocks),
+        success=_stack_metric(blocks, "success", int),
+        n_steps=_stack_metric(blocks, "n_steps", int),
+        probe_visits=_stack_metric(blocks, "probe_visits", int),
+        posterior_mass_true=_stack_metric(
+            blocks, "posterior_mass_on_true_theta", float),
+        posterior_entropy=_stack_metric(blocks, "posterior_entropy", float),
     )
