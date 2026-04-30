@@ -28,6 +28,8 @@ from pathlib import Path
 from learningpomdp.experiment.door_code_runner import run_outer_loop
 from learningpomdp.planning.aif_planner import AIFPlanner
 from learningpomdp.planning.belief_state_q import BeliefStateQLearner
+from learningpomdp.planning.boss_planner import BOSSPlanner
+from learningpomdp.planning.pomcp_planner import POMCPPlanner
 from learningpomdp.planning.psrl_planner import PSRLPlanner
 from learningpomdp.planning.rl2_agent import RL2Agent
 from learningpomdp.planning.vbp_planner import VBPPlanner
@@ -58,6 +60,21 @@ def _build_planner(args, K: int, M: int, L: int):
         if args.rl2_checkpoint is None:
             raise ValueError("--rl2-checkpoint is required when --planner rl2")
         return RL2Agent.from_checkpoint(args.rl2_checkpoint, rng_seed=args.seed)
+    if args.planner == "boss":
+        return BOSSPlanner(
+            base_planner=AIFPlanner(
+                n_iterations=args.planner_iterations, damping=args.planner_damping,
+            ),
+            n_samples=args.boss_n_samples,
+        )
+    if args.planner == "pomcp":
+        return POMCPPlanner(
+            n_simulations=args.pomcp_n_simulations,
+            depth=args.pomcp_depth,
+            ucb_c=args.pomcp_ucb_c,
+            gamma=args.pomcp_gamma,
+            rollout_seed=args.seed,
+        )
     raise ValueError(f"unknown planner: {args.planner}")
 
 
@@ -67,13 +84,36 @@ def main() -> None:
     )
     # ---- Planner ----
     parser.add_argument(
-        "--planner", choices=["aif", "vbp", "psrl", "belief_q", "rl2"],
+        "--planner",
+        choices=["aif", "vbp", "psrl", "belief_q", "rl2", "boss", "pomcp"],
         required=True,
         help="which planner / RL agent to evaluate",
     )
     parser.add_argument(
         "--rl2-checkpoint", type=Path, default=None,
         help="path to a trained RL² pickle (required when --planner rl2)",
+    )
+    # BOSS hyperparams
+    parser.add_argument(
+        "--boss-n-samples", type=int, default=4,
+        help="BOSS theta samples per episode (default 4); n=1 reduces to PSRL",
+    )
+    # POMCP hyperparams
+    parser.add_argument(
+        "--pomcp-n-simulations", type=int, default=256,
+        help="POMCP MCTS rollouts per plan() call",
+    )
+    parser.add_argument(
+        "--pomcp-depth", type=int, default=6,
+        help="POMCP max tree+rollout depth",
+    )
+    parser.add_argument(
+        "--pomcp-ucb-c", type=float, default=1.0,
+        help="POMCP UCB1 exploration constant",
+    )
+    parser.add_argument(
+        "--pomcp-gamma", type=float, default=0.99,
+        help="POMCP return discount factor",
     )
     parser.add_argument(
         "--planner-iterations", type=int, default=150,

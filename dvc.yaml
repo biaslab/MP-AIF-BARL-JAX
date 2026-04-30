@@ -9,6 +9,10 @@ stages:
         planner: psrl
       belief_q:
         planner: belief_q
+      boss:
+        planner: boss
+      pomcp:
+        planner: pomcp
     do:
       cmd: >-
         uv run python scripts/run_door_code.py
@@ -26,6 +30,11 @@ stages:
         --q-lr ${planner.q_lr}
         --q-epsilon ${planner.q_epsilon}
         --q-gamma ${planner.q_gamma}
+        --boss-n-samples ${planner.boss_n_samples}
+        --pomcp-n-simulations ${planner.pomcp_n_simulations}
+        --pomcp-depth ${planner.pomcp_depth}
+        --pomcp-ucb-c ${planner.pomcp_ucb_c}
+        --pomcp-gamma ${planner.pomcp_gamma}
         --learn-on-failure ${runner.learn_on_failure}
         --clip-horizon ${runner.clip_horizon}
         --output output/door_code/${item.planner}.json
@@ -50,5 +59,7 @@ stages:
       - output/door_code/vbp.json
       - output/door_code/psrl.json
       - output/door_code/belief_q.json
+      - output/door_code/boss.json
+      - output/door_code/pomcp.json
     outs:
       - output/door_code/figure.pdf

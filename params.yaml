@@ -19,13 +19,20 @@ runner:
                            # transition (the agent died and can't observe it)
 
 planner:
-  # Model-based planners (AIF, VBP, PSRL):
+  # Model-based planners (AIF, VBP, PSRL, BOSS use AIF as base):
   iterations: 150
   damping: 0.9
   # Tabular Bayes-adaptive Q (BeliefQ):
   q_lr: 0.2
   q_epsilon: 0.2
   q_gamma: 0.99
+  # BOSS — sample K thetas / episode, optimistic combination
+  boss_n_samples: 4
+  # POMCP — Monte-Carlo tree search over belief
+  pomcp_n_simulations: 256
+  pomcp_depth: 6
+  pomcp_ucb_c: 1.0
+  pomcp_gamma: 0.99
 
 rl2:
   # PPO meta-training for the RL² baseline. The training stage produces

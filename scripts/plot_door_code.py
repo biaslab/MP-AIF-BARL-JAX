@@ -31,14 +31,18 @@ PLANNER_LABELS = {
     "vbp": "VBP",
     "psrl": "PSRL",
     "belief_q": "Belief-Q",
+    "boss": "BOSS",
+    "pomcp": "POMCP",
 }
 PLANNER_COLORS = {
     "aif": "#1f77b4",
     "vbp": "#ff7f0e",
     "psrl": "#2ca02c",
     "belief_q": "#d62728",
+    "boss": "#9467bd",
+    "pomcp": "#8c564b",
 }
-PLANNER_ORDER = ("aif", "vbp", "psrl", "belief_q")
+PLANNER_ORDER = ("aif", "vbp", "psrl", "belief_q", "boss", "pomcp")
 
 
 def _load(input_dir: Path) -> dict[str, dict]:
