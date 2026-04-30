@@ -9,8 +9,8 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: 2c92777d650cd12be814c1d674437414.dir
-      size: 531156
+      md5: f3690d5e3911e4ac5effe064305575d8.dir
+      size: 531557
       nfiles: 70
     - path: scripts/run_door_code.py
       hash: md5
@@ -38,8 +38,8 @@ stages:
     outs:
     - path: output/door_code/aif.json
       hash: md5
-      md5: a4791a996c8882177f61fe14a30b5b1f
-      size: 43215
+      md5: 6f075ee26d8684b0065044ff659285b6
+      size: 48118
   door_code@vbp:
     cmd: uv run python scripts/run_door_code.py --planner vbp --K 4 
       --lock-length 2 --probe-noise 0.2 --n-seeds 12 --n-episodes 30 --max-steps
@@ -49,8 +49,8 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: 2c92777d650cd12be814c1d674437414.dir
-      size: 531156
+      md5: f3690d5e3911e4ac5effe064305575d8.dir
+      size: 531557
       nfiles: 70
     - path: scripts/run_door_code.py
       hash: md5
@@ -78,8 +78,8 @@ stages:
     outs:
     - path: output/door_code/vbp.json
       hash: md5
-      md5: 55c260e705ea7f0ce00ffd0bf390983b
-      size: 41080
+      md5: 39666fdad52341d5fdeeebf7183ebfbb
+      size: 46253
   door_code@psrl:
     cmd: uv run python scripts/run_door_code.py --planner psrl --K 4 
       --lock-length 2 --probe-noise 0.2 --n-seeds 12 --n-episodes 30 --max-steps
@@ -89,8 +89,8 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: 2c92777d650cd12be814c1d674437414.dir
-      size: 531156
+      md5: f3690d5e3911e4ac5effe064305575d8.dir
+      size: 531557
       nfiles: 70
     - path: scripts/run_door_code.py
       hash: md5
@@ -118,8 +118,8 @@ stages:
     outs:
     - path: output/door_code/psrl.json
       hash: md5
-      md5: 824b02613a8ce1a560168a9762bf25a8
-      size: 37885
+      md5: b9707110eea9f8b8c69fcfd94e85b912
+      size: 42869
   door_code@belief_q:
     cmd: uv run python scripts/run_door_code.py --planner belief_q --K 4 
       --lock-length 2 --probe-noise 0.2 --n-seeds 12 --n-episodes 30 --max-steps
@@ -129,8 +129,8 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: 2c92777d650cd12be814c1d674437414.dir
-      size: 531156
+      md5: f3690d5e3911e4ac5effe064305575d8.dir
+      size: 531557
       nfiles: 70
     - path: scripts/run_door_code.py
       hash: md5
@@ -158,5 +158,34 @@ stages:
     outs:
     - path: output/door_code/belief_q.json
       hash: md5
-      md5: e98cb4b72bd899d3eb84bf5103da2e88
-      size: 43566
+      md5: 83927b1e29f5f26637afa8ec43307d6e
+      size: 48579
+  plot:
+    cmd: uv run python scripts/plot_door_code.py --input-dir output/door_code 
+      --output output/door_code/figure.pdf
+    deps:
+    - path: output/door_code/aif.json
+      hash: md5
+      md5: 6f075ee26d8684b0065044ff659285b6
+      size: 48118
+    - path: output/door_code/belief_q.json
+      hash: md5
+      md5: 83927b1e29f5f26637afa8ec43307d6e
+      size: 48579
+    - path: output/door_code/psrl.json
+      hash: md5
+      md5: b9707110eea9f8b8c69fcfd94e85b912
+      size: 42869
+    - path: output/door_code/vbp.json
+      hash: md5
+      md5: 39666fdad52341d5fdeeebf7183ebfbb
+      size: 46253
+    - path: scripts/plot_door_code.py
+      hash: md5
+      md5: 9645541f70941a21f4d72743d6cfffa7
+      size: 6056
+    outs:
+    - path: output/door_code/figure.pdf
+      hash: md5
+      md5: d7a567da88764e3d58c97d060cb7a801
+      size: 27012

@@ -253,6 +253,9 @@ class OuterLoopResult:
     probe_visits: np.ndarray       # (n_seeds, n_episodes) int
     posterior_mass_true: np.ndarray  # (n_seeds, n_episodes) float
     posterior_entropy: np.ndarray  # (n_seeds, n_episodes) float
+    terminal_reward: np.ndarray    # (n_seeds, n_episodes) float
+                                   # +1 success, -1 catastrophic failure,
+                                   #  0 truncation (ran out of steps)
 
     def to_summary_dict(self) -> dict[str, Any]:
         """Return a JSON-friendly summary (config + per-episode arrays as
@@ -268,6 +271,7 @@ class OuterLoopResult:
             "probe_visits": self.probe_visits.tolist(),
             "posterior_mass_on_true_theta": self.posterior_mass_true.tolist(),
             "posterior_entropy": self.posterior_entropy.tolist(),
+            "terminal_reward": self.terminal_reward.tolist(),
         }
         curves = {}
         for name, arr in [
@@ -393,4 +397,5 @@ def run_outer_loop(
         posterior_mass_true=_stack_metric(
             blocks, "posterior_mass_on_true_theta", float),
         posterior_entropy=_stack_metric(blocks, "posterior_entropy", float),
+        terminal_reward=_stack_metric(blocks, "terminal_reward", float),
     )

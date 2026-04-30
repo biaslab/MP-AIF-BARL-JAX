@@ -37,3 +37,17 @@ stages:
         - planner
       outs:
         - output/door_code/${item.planner}.json
+
+  plot:
+    cmd: >-
+      uv run python scripts/plot_door_code.py
+      --input-dir output/door_code
+      --output output/door_code/figure.pdf
+    deps:
+      - scripts/plot_door_code.py
+      - output/door_code/aif.json
+      - output/door_code/vbp.json
+      - output/door_code/psrl.json
+      - output/door_code/belief_q.json
+    outs:
+      - output/door_code/figure.pdf
