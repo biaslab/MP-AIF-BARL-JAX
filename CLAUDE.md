@@ -5,29 +5,32 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```bash
-uv sync                              # install deps
-uv run pytest                        # all tests
-uv run pytest tests/test_tmaze.py -k "test_cue"  # single test
-uv run python scripts/run_tmaze.py --mode oracle --planner aif --episodes 50 \
-    --output-dir /tmp/tmaze
+uv sync                                                     # install deps
+uv run pytest                                               # all tests (270 passing)
+uv run pytest tests/test_door_code_runner.py -v             # M3 identification gate
+uv run python scripts/run_tmaze.py --mode oracle --planner aif \
+    --episodes 50 --output-dir /tmp/tmaze
 ```
 
 ## What this is
 
 Discrete active-inference message-passing planner over POMDPs with a
-persistent hidden parameter θ, plus Dirichlet-Categorical learning of
-the transition (T) and observation (B) tensors. The active paper
-experiment is **door-code system identification** — a discrete env
-where θ is a permutation over K symbols/doors and the agent must trade
-off task progress against probes that identify θ. See
-`door_code_system_id.md` for the full plan, milestones, and evaluation
-protocol.
+persistent hidden parameter θ. The active paper experiment is
+**door-code system identification**: a discrete env where θ is a
+permutation in S_K (|Θ| = K!) that persists across episodes, and the
+agent must trade off task progress against probe stations that emit
+binary partition bits about θ. See `door_code_system_id.md` for the
+full plan, milestones, and m × n evaluation protocol.
 
 T-Maze is the smallest discrete regression environment, kept for
-sanity-checking the planner and learner stack.
+sanity-checking the planner and learner stack — not the experimental
+target.
 
 Upstream sources: **Gated_POMDP** (gated Dirichlet-Categorical
-learning) and **MinigridMP-AIF-JAX** (BP-based AIF planning).
+learning) and **MinigridMP-AIF-JAX** (BP-based AIF planning). The
+existing port already factorizes x and θ via the 4D tensor convention
+and computes θ-cavity messages natively in `bp_core.py`. There is no
+augmented-state z = (x, θ) step.
 
 ## Architecture
 
@@ -39,35 +42,30 @@ three pluggable components on three timescales:
   consume log-tensors).
 - **Per-episode**: Dirichlet batch T/B updates via the
   `ParameterLearner` protocol (`inference/parameter_learning.py`,
-  `gated_learning.py`).
+  `gated_learning.py`). Door-code uses `FixedLearner` with the env's
+  true T and B — the paper studies θ inference, not full POMDP
+  learning.
 
 All agent state is a **frozen dataclass** mutated via `replace()`.
 Environments use numpy; agent internals use JAX.
 
-**Learning structure.** AIF planning, state inference, and parameter
-learning are three distinct procedures: the planner runs against fixed
-expected T/B (no θ cavity messages during planning), state inference
-updates q(x) and q(θ) per step from observations, and every ~N
-episodes the trajectory buffer is re-smoothed to refit the
-Dirichlet-Categorical posteriors.
-
-For door-code, θ persists *across* episodes (q(θ) carries through env
-resets while q(x) is reset). Level 1 implements this by augmenting
-state to z = (x, θ); Level 2 keeps explicit x, θ regions and uses
-the static-parameter cavity helpers in `bp_core.py`.
+For door-code, θ persists *across* episodes: `run_block` in
+`learningpomdp/experiment/door_code_runner.py` carries q(θ) through
+env resets while resetting q(x) to a START-prior one-hot. The outer
+loop over m θ_true seeds is the caller's responsibility, kept out of
+the runner so the same primitive serves later RL-baseline harnesses.
 
 ## Tensor conventions (4D, from MinigridMP)
 
 ```
 T: (n_states_new, n_states_old, n_static, n_actions)
-B: (n_channels, n_obs_types, n_states, n_static)
+B_list: per-channel tensors with natural shapes
+  - θ-INDEPENDENT          : (n_obs, n_states)
+  - θ-DEPENDENT/CONDITIONAL : (n_obs, n_states, n_static)
 Goal: (n_states, n_static)
 ```
 
-For augmented-state planning over z = (x, θ) the n_static axis is
-collapsed (|n_static_z| = 1) and the n_states_z axis carries
-|x| × |Θ| entries. See `door_code_system_id.md` §"Planner
-Representations".
+The planner consumes the factored form directly via `theta_mask`.
 
 ## Roadmap status
 
@@ -75,17 +73,25 @@ The active paper plan is in `door_code_system_id.md`. `roadmap.md` is
 a one-paragraph pointer to it; the previous neural.md / hierarchy.md
 tracks have been retired.
 
-Current substrate (verify before claiming):
+Current substrate:
 - Discrete AIF-MP / VBP / BP-core ported from MinigridMP-AIF-JAX (in
   `learningpomdp/planning/`).
 - Dirichlet, Gated, and Bethe-FE learners in
   `learningpomdp/inference/`.
-- T-Maze env + experiment runner stable; `scripts/run_tmaze.py`
-  end-to-ends in oracle / learned / bethe / gated / frozen modes.
+- Door-code env (`learningpomdp/environments/door_code.py`) — M
+  binary-partition probe stations (M ∈ {3, 5, 7} for K ∈ {3, 4, 5}),
+  configurable `probe_noise` ∈ [0, 0.5], default partitions verified
+  to uniquely identify S_K.
+- Multi-episode runner with persistent q(θ)
+  (`learningpomdp/experiment/door_code_runner.py`).
+- M2 and M3 gates pass: under uniform prior the planner prefers
+  probes; under sharp prior it commits directly; across a block the
+  agent identifies and converges. Paper-default config (K=4,
+  probe_noise=0.2, max_steps=2) produces a ~20-episode identification
+  curve.
 
-Next door-code work (M1–M3 of `door_code_system_id.md`): door-code
-environment with permutation θ, augmented-state z prototype, and
-multi-episode runner with persistent q(θ).
+Next: M4 RL baselines (PSRL, belief-state tabular Q-learning,
+RL²/VariBAD).
 
 ## Constraints
 
