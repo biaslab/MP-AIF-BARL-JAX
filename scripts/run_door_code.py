@@ -64,6 +64,13 @@ def main() -> None:
              "earlier in the episode are retained.",
     )
     parser.add_argument(
+        "--reset-q-on-failure", action="store_true",
+        help="lineage-death framing: after a failed episode, q(theta) resets "
+             "to uniform for the next episode. The dead agent's knowledge "
+             "doesn't pass on. Combined with --no-learn-on-failure this is "
+             "the full evolutionary regime.",
+    )
+    parser.add_argument(
         "--planner-iterations", type=int, default=150,
         help="AIFPlanner iteration count")
     parser.add_argument(
@@ -98,6 +105,7 @@ def main() -> None:
         deterministic=not args.stochastic,
         seed=args.seed,
         learn_on_failure=not args.no_learn_on_failure,
+        reset_q_on_failure=args.reset_q_on_failure,
     )
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
