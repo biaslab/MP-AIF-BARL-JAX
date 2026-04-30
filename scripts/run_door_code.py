@@ -112,6 +112,13 @@ def main() -> None:
              "transition it didn't survive to observe. Probe-derived "
              "q(theta) updates from earlier in the episode are retained.",
     )
+    parser.add_argument(
+        "--clip-horizon", type=str, choices=["true", "false"], default="false",
+        help="if true, cap the per-step planning horizon at the number of "
+             "steps remaining in the episode (max_steps - step). "
+             "Receding-horizon control: the planner can't pick a first-action "
+             "choice that only pays off across an unrealizable later commit.",
+    )
 
     # ---- Output ----
     parser.add_argument("--output", type=Path, required=True,
@@ -131,12 +138,13 @@ def main() -> None:
     planner = _build_planner(args, K=args.K, M=M, L=args.lock_length)
 
     learn_on_failure = args.learn_on_failure == "true"
+    clip_horizon = args.clip_horizon == "true"
     print(
         f"planner={args.planner}  K={args.K}  M={M}  L={args.lock_length}  "
         f"probe_noise={args.probe_noise}  max_steps={args.max_steps}  "
         f"horizon={args.horizon}  n_episodes={args.n_episodes}  "
         f"n_seeds={args.n_seeds}  deterministic={not args.stochastic}  "
-        f"learn_on_failure={learn_on_failure}",
+        f"learn_on_failure={learn_on_failure}  clip_horizon={clip_horizon}",
         flush=True,
     )
 
@@ -150,6 +158,7 @@ def main() -> None:
         deterministic=not args.stochastic,
         seed=args.seed,
         learn_on_failure=learn_on_failure,
+        clip_horizon=clip_horizon,
         progress_desc=args.planner,
     )
 

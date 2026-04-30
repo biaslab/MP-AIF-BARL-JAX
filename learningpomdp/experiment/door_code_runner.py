@@ -86,6 +86,7 @@ def run_episode(
     deterministic: bool,
     rng: np.random.Generator,
     learn_on_failure: bool = True,
+    clip_horizon: bool = False,
 ) -> EpisodeResult:
     """Run a single episode with theta pinned and q(theta) initialized.
 
@@ -104,6 +105,13 @@ def run_episode(
             information from a transition it didn't survive to observe.
             Probe-derived q(theta) updates from earlier steps are
             retained. Default True (the standard Bayesian filter).
+        clip_horizon: if True, the per-step planning horizon is capped
+            at the number of steps remaining in the episode
+            (max_steps - step). Receding-horizon control: the planner
+            never plans past the actual budget, so it can't pick a
+            first-action choice that only pays off across an imagined-
+            but-unrealizable later commit. Default False (preserves
+            backward-compat with prior runs).
     """
     env.reset(theta=theta_true)
     M = env.M
@@ -125,6 +133,7 @@ def run_episode(
     registry = env.get_modality_registry()
     theta_mask = registry.theta_dependent_mask
     n_actions = env.n_actions
+    probe_state_set = registry.get_modality_by_name("probe").informative_states or frozenset()
 
     q_state = _start_q_state(M, L)
     q_static = q_static_init
@@ -135,18 +144,21 @@ def run_episode(
     terminal_reward = 0.0
     terminated = False
 
-    for _ in range(max_steps):
+    for step in range(max_steps):
+        if clip_horizon:
+            effective_horizon = min(horizon, max_steps - step)
+        else:
+            effective_horizon = horizon
         action_dist = planner.plan(
-            q_state, q_static, T, B_list, goal, horizon, theta_mask=theta_mask,
+            q_state, q_static, T, B_list, goal, effective_horizon,
+            theta_mask=theta_mask,
         )
         action = _select_action(action_dist, deterministic, rng)
 
         env_step = env.step(action)
         actions.append(action)
         states_visited.append(env.agent_state)
-        # PROBE_i lives at indices L .. L+M-1 in the new layout
-        # (L=1 layout still has PROBE_i at indices 1..M, matching).
-        if L <= env.agent_state < L + M:
+        if env.agent_state in probe_state_set:
             probes_visited.add(env.agent_state)
         terminal_reward = env_step.reward
         obs = jnp.asarray(env_step.obs, dtype=jnp.float32)
@@ -195,11 +207,13 @@ def run_block(
     seed: int = 0,
     initial_q_static: jnp.ndarray | None = None,
     learn_on_failure: bool = True,
+    clip_horizon: bool = False,
 ) -> BlockResult:
     """Run n_episodes with theta pinned and q(theta) carried across resets.
 
     Args:
         learn_on_failure: see run_episode docstring (default True).
+        clip_horizon: see run_episode docstring (default False).
     """
     rng = np.random.default_rng(seed)
     if initial_q_static is None:
@@ -219,6 +233,7 @@ def run_block(
             deterministic=deterministic,
             rng=rng,
             learn_on_failure=learn_on_failure,
+            clip_horizon=clip_horizon,
         )
         episodes.append(result)
         q_static = jnp.asarray(result.final_q_static, dtype=jnp.float32)
@@ -314,6 +329,7 @@ def run_outer_loop(
     seed: int = 0,
     theta_seeds: list[int] | None = None,
     learn_on_failure: bool = True,
+    clip_horizon: bool = False,
     show_progress: bool = True,
     progress_desc: str = "outer-loop",
 ) -> OuterLoopResult:
@@ -362,6 +378,7 @@ def run_outer_loop(
             horizon=horizon, max_steps=max_steps, deterministic=deterministic,
             seed=seed * 10_000 + s,
             learn_on_failure=learn_on_failure,
+            clip_horizon=clip_horizon,
         )
         blocks.append(block)
         theta_trues.append(theta_true)
@@ -384,6 +401,7 @@ def run_outer_loop(
         "deterministic": deterministic,
         "seed": seed,
         "learn_on_failure": learn_on_failure,
+        "clip_horizon": clip_horizon,
     }
     return OuterLoopResult(
         config=config,

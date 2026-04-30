@@ -7,12 +7,15 @@ env:
   probe_noise: 0.2  # per-probe bit-flip probability in [0, 0.5]
 
 runner:
-  n_seeds: 12       # outer-loop theta_true samples (m)
+  n_seeds: 20       # outer-loop theta_true samples (m)
   n_episodes: 30    # episodes per block (n)
   max_steps: 4      # max env steps per episode
   horizon: 4        # model-based planning horizon
+  clip_horizon: true  # cap the per-step planning horizon to remaining
+                      # max_steps so the planner never plans past the
+                      # episode budget. Recommended ON.
   seed: 0
-  learn_on_failure: false  # if false, no Bayesian update on the failure
+  learn_on_failure: false # if false, no Bayesian update on the failure
                            # transition (the agent died and can't observe it)
 
 planner:

@@ -237,6 +237,63 @@ def test_learn_on_failure_false_freezes_q_static_on_death(
     assert not np.allclose(res_learn.final_q_static, np.asarray(q_static_decoy))
 
 
+def test_clip_horizon_passes_decreasing_horizon_to_planner() -> None:
+    """When clip_horizon=True, run_episode should call planner.plan with
+    a horizon that decreases each step toward 1 at the final step."""
+    import jax.numpy as jnp
+    env = DoorCodeEnv(K=3, probe_noise=0.0)
+
+    seen_horizons: list[int] = []
+
+    class HorizonRecorder:
+        """Stand-in planner that records the horizon arg and returns a
+        valid one-hot action distribution."""
+        def plan(self, q_state, q_static, T, B_list, goal, horizon, theta_mask=None):
+            seen_horizons.append(int(horizon))
+            n_actions = T.shape[3]
+            d = np.zeros(n_actions, dtype=np.float32)
+            d[0] = 1.0  # always VISIT_PROBE_0 (safe, non-terminal)
+            return jnp.asarray(d)
+
+    rng = np.random.default_rng(0)
+    run_episode(
+        env=env, planner=HorizonRecorder(),
+        q_static_init=jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static,
+        theta_true=0, horizon=4, max_steps=4,
+        deterministic=True, rng=rng,
+        clip_horizon=True,
+    )
+    # Should have planned 4 times with horizons [4, 3, 2, 1].
+    assert seen_horizons == [4, 3, 2, 1], f"got {seen_horizons}"
+
+
+def test_clip_horizon_off_keeps_horizon_constant() -> None:
+    """Without clip_horizon, the planner is called with the same horizon
+    at every step regardless of remaining max_steps."""
+    import jax.numpy as jnp
+    env = DoorCodeEnv(K=3, probe_noise=0.0)
+
+    seen_horizons: list[int] = []
+
+    class HorizonRecorder:
+        def plan(self, q_state, q_static, T, B_list, goal, horizon, theta_mask=None):
+            seen_horizons.append(int(horizon))
+            n_actions = T.shape[3]
+            d = np.zeros(n_actions, dtype=np.float32)
+            d[0] = 1.0
+            return jnp.asarray(d)
+
+    rng = np.random.default_rng(0)
+    run_episode(
+        env=env, planner=HorizonRecorder(),
+        q_static_init=jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static,
+        theta_true=0, horizon=4, max_steps=4,
+        deterministic=True, rng=rng,
+        clip_horizon=False,
+    )
+    assert seen_horizons == [4, 4, 4, 4], f"got {seen_horizons}"
+
+
 def test_episode_result_serializable(planner: AIFPlanner) -> None:
     env = DoorCodeEnv(K=3, probe_noise=0.0)
     block = run_block(

@@ -27,6 +27,7 @@ stages:
         --q-epsilon ${planner.q_epsilon}
         --q-gamma ${planner.q_gamma}
         --learn-on-failure ${runner.learn_on_failure}
+        --clip-horizon ${runner.clip_horizon}
         --output output/door_code/${item.planner}.json
       deps:
         - scripts/run_door_code.py
