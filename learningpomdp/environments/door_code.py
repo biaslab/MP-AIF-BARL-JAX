@@ -120,15 +120,15 @@ def default_partitions(K: int) -> list[Callable[[tuple[int, ...]], int]]:
             lambda p: int(p[1] % 2 == 0),
             permutation_parity,
         ]
-    if K == 5:
-        # M=7, 120 perms, 128 codewords. Human-readable partitions on
-        # individual cells don't suffice (knowing pi(0), pi(1) leaves 6
-        # candidates; parity narrows to 3 — still not unique). Fall back
-        # to bits of the lexicographic rank, which is unique by
-        # construction.
+    # K >= 5: lex-rank bits. Human-readable cell-based predicates don't
+    # generally suffice to uniquely encode S_K; bits of the lexicographic
+    # rank are unique by construction for any K.
+    if K >= 5:
+        n_perms = math.factorial(K)
+        M = math.ceil(math.log2(n_perms))
         rank_lookup = {p: i for i, p in enumerate(enumerate_permutations(K))}
         return [
-            (lambda p, b=b: (rank_lookup[p] >> b) & 1) for b in range(7)
+            (lambda p, b=b: (rank_lookup[p] >> b) & 1) for b in range(M)
         ]
     raise NotImplementedError(
         f"No default partitions for K={K}; supply partitions explicitly."

@@ -190,26 +190,16 @@ def run_block(
     seed: int = 0,
     initial_q_static: jnp.ndarray | None = None,
     learn_on_failure: bool = True,
-    reset_q_on_failure: bool = False,
 ) -> BlockResult:
     """Run n_episodes with theta pinned and q(theta) carried across resets.
 
     Args:
         learn_on_failure: see run_episode docstring (default True).
-        reset_q_on_failure: lineage-death framing. When True, a failed
-            episode resets q(theta) to uniform for the next episode —
-            the dead agent's knowledge does not pass on to its
-            successor. AIF rarely dies (it probes first), so its
-            identification curve barely shifts; risk-taking baselines
-            (PSRL, VBP) lose accumulated probe info every time they
-            guess wrong. Default False.
     """
     rng = np.random.default_rng(seed)
     if initial_q_static is None:
-        uniform_q = jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static
-        q_static = uniform_q
+        q_static = jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static
     else:
-        uniform_q = jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static
         q_static = jnp.asarray(initial_q_static, dtype=jnp.float32)
 
     episodes: list[EpisodeResult] = []
@@ -226,15 +216,7 @@ def run_block(
             learn_on_failure=learn_on_failure,
         )
         episodes.append(result)
-        # "Death" = actually reaching FAILURE (terminal_reward < 0). A
-        # truncated episode (agent ran out of steps mid-probe) is not a
-        # death and does not reset q(theta) — partial probe-derived
-        # info accumulates across truncated episodes.
-        died = result.terminal_reward < 0
-        if reset_q_on_failure and died:
-            q_static = uniform_q
-        else:
-            q_static = jnp.asarray(result.final_q_static, dtype=jnp.float32)
+        q_static = jnp.asarray(result.final_q_static, dtype=jnp.float32)
 
     return BlockResult(
         K=env.K,
@@ -323,7 +305,6 @@ def run_outer_loop(
     seed: int = 0,
     theta_seeds: list[int] | None = None,
     learn_on_failure: bool = True,
-    reset_q_on_failure: bool = False,
 ) -> OuterLoopResult:
     """Run m = n_seeds blocks, each with a sampled theta_true and a
     fresh env (independent obs RNG per seed).
@@ -337,7 +318,6 @@ def run_outer_loop(
             (length must match n_seeds). If None, sampled uniformly
             using `seed`.
         learn_on_failure: see run_episode docstring. Default True.
-        reset_q_on_failure: see run_block docstring. Default False.
 
     Returns:
         OuterLoopResult with stacked per-episode metrics.
@@ -363,7 +343,6 @@ def run_outer_loop(
             horizon=horizon, max_steps=max_steps, deterministic=deterministic,
             seed=seed * 10_000 + s,
             learn_on_failure=learn_on_failure,
-            reset_q_on_failure=reset_q_on_failure,
         )
         blocks.append(block)
         theta_trues.append(theta_true)
@@ -377,7 +356,6 @@ def run_outer_loop(
         "deterministic": deterministic,
         "seed": seed,
         "learn_on_failure": learn_on_failure,
-        "reset_q_on_failure": reset_q_on_failure,
     }
     return OuterLoopResult(
         config=config,
