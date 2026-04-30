@@ -57,6 +57,7 @@ class BeliefStateQLearner:
         self,
         K: int,
         M: int,
+        L: int = 1,
         lr: float = 0.1,
         epsilon: float = 0.2,
         gamma: float = 0.99,
@@ -64,7 +65,8 @@ class BeliefStateQLearner:
     ) -> None:
         self.K = K
         self.M = M
-        self.n_states = M + 3
+        self.L = L
+        self.n_states = L + M + 2
         self.n_actions = M + K
         self.n_static = math.factorial(K)
         self.lr = lr

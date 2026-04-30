@@ -52,9 +52,10 @@ class BlockResult:
     episodes: tuple[EpisodeResult, ...]
 
 
-def _start_q_state(M: int) -> jnp.ndarray:
-    layout = state_indices(M)
-    return jnp.zeros(M + 3, dtype=jnp.float32).at[layout["START"]].set(1.0)
+def _start_q_state(M: int, L: int = 1) -> jnp.ndarray:
+    n_states = L + M + 2
+    layout = state_indices(M, L)
+    return jnp.zeros(n_states, dtype=jnp.float32).at[layout["START"]].set(1.0)
 
 
 def _entropy(p: np.ndarray) -> float:
@@ -105,7 +106,8 @@ def run_episode(
     """
     env.reset(theta=theta_true)
     M = env.M
-    layout = state_indices(M)
+    L = env.L
+    layout = state_indices(M, L)
     SUCCESS = layout["SUCCESS"]
 
     # Episode-level planner setup (PSRL samples theta from q_static here;
@@ -123,7 +125,7 @@ def run_episode(
     theta_mask = registry.theta_dependent_mask
     n_actions = env.n_actions
 
-    q_state = _start_q_state(M)
+    q_state = _start_q_state(M, L)
     q_static = q_static_init
 
     actions: list[int] = []
@@ -141,7 +143,9 @@ def run_episode(
         env_step = env.step(action)
         actions.append(action)
         states_visited.append(env.agent_state)
-        if 1 <= env.agent_state <= M:
+        # PROBE_i lives at indices L .. L+M-1 in the new layout
+        # (L=1 layout still has PROBE_i at indices 1..M, matching).
+        if L <= env.agent_state < L + M:
             probes_visited.add(env.agent_state)
         terminal_reward = env_step.reward
         obs = jnp.asarray(env_step.obs, dtype=jnp.float32)
