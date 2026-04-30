@@ -70,12 +70,18 @@ def bayesian_state_update(
         # Infer from tensor dimensions: 3D = theta-dependent, 2D = theta-independent
         theta_mask = [B_c.ndim == 3 for B_c in B_list]
 
-    # 1. Predict: P(x_new) = sum_{x_old, theta, a} T * q(x_old) * q(theta) * a
-    predicted = jnp.einsum(
-        "ijkl,j,k,l->i",
-        T, q_state, q_static, action_onehot,
-    )
-    predicted = predicted / (predicted.sum() + EPSILON)
+    # 1. Predict joint q(x_new, theta | obs_<t, action):
+    #    q(x_new, theta) propto q(theta) * sum_{x_old} T(x_new|x_old,theta,a) q(x_old)
+    #    Marginalizing T over theta first (the previous formulation) loses
+    #    theta information when T itself is theta-dependent (e.g., door-code's
+    #    door-outcome transitions); the joint must be kept until the
+    #    observation likelihood is folded in.
+    predicted_state_per_theta = jnp.einsum(
+        "ijkl,j,l->ik",
+        T, q_state, action_onehot,
+    )  # (n_states_new, n_static)
+    predicted_joint = predicted_state_per_theta * q_static[None, :]
+    predicted_joint = predicted_joint / (predicted_joint.sum() + EPSILON)
 
     # 2. Observation log-likelihood per channel
     log_lik_joint = jnp.zeros((n_states, n_static))
@@ -98,12 +104,8 @@ def bayesian_state_update(
 
         offset += n_obs
 
-    # 3. Joint posterior: P(x, theta | obs) proportional to lik * prior
-    log_joint = (
-        log_lik_joint
-        + jnp.log(predicted + EPSILON)[:, None]
-        + jnp.log(q_static + EPSILON)[None, :]
-    )
+    # 3. Joint posterior: q(x, theta | obs) propto B(obs | x, theta) * q(x, theta | obs_<t)
+    log_joint = log_lik_joint + jnp.log(predicted_joint + EPSILON)
 
     # Marginalize
     log_q_x = jnp.logaddexp.reduce(log_joint, axis=1)

@@ -86,14 +86,24 @@ def run_episode(
 ) -> EpisodeResult:
     """Run a single episode with theta pinned and q(theta) initialized.
 
-    q(x) is set to a START-prior one-hot. The first state-inference call
-    confirms START via the position channel and leaves q(theta) unchanged
-    (position is theta-independent).
+    Plan-act-filter ordering: at each step the agent plans from current
+    beliefs, takes the action, and only then updates beliefs from the
+    resulting observation. The very first observation (env.reset) is
+    consistent with q_state=onehot(START) and q_static=q_static_init,
+    so no t=0 filter call is needed; doing one with action=uniform
+    would propagate q_static through T's theta-dependence as if some
+    averaged action had been taken, which destroys a sharp q_static.
     """
-    env_step = env.reset(theta=theta_true)
+    env.reset(theta=theta_true)
     M = env.M
     layout = state_indices(M)
     SUCCESS = layout["SUCCESS"]
+
+    # Episode-level planner setup (PSRL samples theta from q_static here;
+    # AIFPlanner / VBPPlanner do not implement prepare_episode and are
+    # untouched).
+    if hasattr(planner, "prepare_episode"):
+        planner.prepare_episode(q_static_init, rng)
 
     T = jnp.asarray(env.get_transition_tensor(), dtype=jnp.float32)
     B_list = [
@@ -106,29 +116,18 @@ def run_episode(
 
     q_state = _start_q_state(M)
     q_static = q_static_init
-    obs = jnp.asarray(env_step.obs, dtype=jnp.float32)
-    last_action = -1
 
     actions: list[int] = []
     states_visited: list[int] = [env.agent_state]
     probes_visited: set[int] = set()
     terminal_reward = 0.0
+    terminated = False
 
     for _ in range(max_steps):
-        if last_action >= 0:
-            action_onehot = jnp.zeros(n_actions, dtype=jnp.float32).at[last_action].set(1.0)
-        else:
-            action_onehot = jnp.ones(n_actions, dtype=jnp.float32) / n_actions
-
-        q_state, q_static = bayesian_state_update(
-            q_state, q_static, T, B_list, obs, action_onehot, registry=registry,
-        )
-
         action_dist = planner.plan(
             q_state, q_static, T, B_list, goal, horizon, theta_mask=theta_mask,
         )
         action = _select_action(action_dist, deterministic, rng)
-        last_action = action
 
         env_step = env.step(action)
         actions.append(action)
@@ -138,14 +137,14 @@ def run_episode(
         terminal_reward = env_step.reward
         obs = jnp.asarray(env_step.obs, dtype=jnp.float32)
 
-        if env_step.terminated:
-            break
-
-    if last_action >= 0:
-        action_onehot = jnp.zeros(n_actions, dtype=jnp.float32).at[last_action].set(1.0)
+        action_onehot = jnp.zeros(n_actions, dtype=jnp.float32).at[action].set(1.0)
         q_state, q_static = bayesian_state_update(
             q_state, q_static, T, B_list, obs, action_onehot, registry=registry,
         )
+
+        if env_step.terminated:
+            terminated = True
+            break
 
     q_static_np = np.asarray(q_static)
     return EpisodeResult(
