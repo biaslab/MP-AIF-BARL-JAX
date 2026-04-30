@@ -183,48 +183,10 @@ a two-context toy while preserving exact discrete inference.
 Dirichlet-count learning should remain a later extension or discussion point,
 not the first target.
 
-## Planner Representations
+## Planner Representation
 
-There are two implementation levels.
-
-### Level 1: Augmented-State Prototype
-
-Define:
-
-```text
-z_t = (x_t, theta)
-```
-
-Then:
-
-```text
-p(z_{t+1} | z_t, u_t)
-  = T(x_{t+1} | x_t, theta, u_t) * 1[theta_{t+1} = theta_t]
-
-p(y_t | z_t)
-  = B(y_t | x_t, theta)
-```
-
-This reduces the problem to an ordinary discrete POMDP with a larger hidden
-state. It is the fastest way to validate the phenomenon and reuse existing UAI
-planner code.
-
-Important runtime constraint:
-
-```text
-q(u_t | z_t)
-```
-
-must not become an oracle policy that conditions on the true theta. The
-executable first action is the marginal:
-
-```text
-q(u_t) = sum_z q(u_t | z_t) q(z_t)
-```
-
-### Level 2: Factored Static-Parameter Planner
-
-Keep explicit regions:
+The UAI / MinigridMP-AIF-JAX planner already factorizes x and theta. Keep
+explicit regions:
 
 ```text
 x_t
@@ -240,8 +202,11 @@ T(x_{t+1} | x_t, theta, u_t)
 B(y_t | x_t, theta)
 ```
 
-This avoids the full augmented-state blowup and is the cleaner paper method.
-The quotient logic remains discrete:
+The 4D tensor convention encodes this directly: T has shape
+(n_states, n_states, n_static, n_actions) and each B channel is either
+(n_obs, n_states) when theta-independent or (n_obs, n_states, n_static)
+when theta-dependent. The planner consumes the factored form natively
+and computes cavity messages between the x and theta regions:
 
 ```text
 transition region quotient:
@@ -251,8 +216,28 @@ observation region quotient:
   q(y_t, x_t, theta) / r(y_t | x_t, theta)
 ```
 
-The factored planner is the method contribution if the augmented prototype
-shows the environment has the desired behavior.
+Both quotients are implemented in `learningpomdp/planning/bp_core.py`
+(`compute_theta_cavities_extended`, `compute_dyn_to_theta_msgs`,
+`compute_obs_to_x_msgs`, `compute_obs_to_theta_msgs`) and used by
+`AIFPlanner.plan(q_state, q_static, T, B_list, goal, horizon,
+theta_mask)`.
+
+There is no separate augmented-state prototype step. Earlier drafts
+of this plan described a Level 1 z = (x, theta) collapse, but that
+would discard the theta cavity structure the existing planner already
+provides. The work for door-code is to wire the existing factored
+planner up to the new env and persist q(theta) across episode resets,
+not to build augmented-state utilities.
+
+Runtime constraint:
+
+```text
+q(u_t)
+```
+
+must not become an oracle policy that conditions on the true theta —
+the planner returns the action marginal, with theta integrated against
+the agent's belief q(theta).
 
 ## Baselines
 
@@ -356,45 +341,53 @@ tests for probe informativeness
 tests for outcome correctness
 ```
 
-### M2: Augmented-State AIF Prototype
+### M2: Single-Episode AIF Wiring
 
-Build `z = (x, theta)` tensors and run the existing discrete AIF planner.
+Wire the existing factored AIFPlanner (`learningpomdp/planning/aif_planner.py`)
+to the door-code env. No new tensor builders needed — the env already
+emits T (n_states, n_states, K!, 2K) and B_list with per-channel theta
+masks that the planner consumes natively.
 
 Deliverables:
 
 ```text
-z-index mapping utilities
-augmented T_z and B_z construction
-single-episode oracle checks
-AIF first-action probe preference under high theta uncertainty
-direct-door preference under low theta uncertainty
+DoorCodeAgent or scripts/run_door_code.py wiring AIFPlanner +
+  bayesian_state_update against DoorCodeEnv
+single-episode oracle check (q(theta) collapsed to true theta -> direct door)
+single-episode broad-prior check (q(theta) uniform -> agent visits a probe
+  before committing)
+end-to-end test that walks an episode and checks first-action behavior
+  in both regimes
 ```
 
 Gate:
 
 ```text
-AIF probes when q(theta) is broad and skips probes when q(theta) is sharp.
+With uniform q(theta), AIF visits at least one probe before opening any door.
+With q(theta) collapsed to the true theta, AIF opens the correct door
+  without probing.
 ```
 
 ### M3: Persistent Cross-Episode Loop
 
-Carry `q(theta)` across episodes while resetting `q(x)`.
+Carry `q(theta)` across episodes while resetting `q(x)` to the START
+prior. This is the canonical cross-episode identification setup.
 
 Deliverables:
 
 ```text
-multi-episode runner
-theta posterior logging
-probe logging
-oracle-theta comparison
+multi-episode runner with persistent q_static across env resets
+theta posterior logging (entropy, mass on true theta, full distribution)
+probe-visit logging
+oracle-theta comparison (success rate, steps-to-success)
 ```
 
 Gate:
 
 ```text
-posterior entropy drops across episodes
-success rate rises
-probe rate falls after identification
+posterior entropy H[q(theta)] drops across episodes
+success rate rises across episodes
+probe-visit rate per episode falls after identification
 ```
 
 ### M4: Baselines
@@ -402,40 +395,20 @@ probe rate falls after identification
 Implement or port:
 
 ```text
-pragmatic BP
-mean-field AIF
-posterior-sampling theta baseline
-belief-state tabular RL baseline
+pragmatic BP (planning-as-inference; same model, no epistemic obs factor)
+mean-field AIF (q(x) q(theta), breaking x-theta dependencies)
+PSRL (sample theta ~ q(theta) per episode, plan under that fixed theta)
+belief-state tabular Q-learning over (x, q(theta) summary)
 ```
 
 Gate:
 
 ```text
-joint AIF is competitive on regret and identification speed.
+AIF is competitive on cumulative regret and identification speed
+  vs PSRL and belief-state Q-learning.
 ```
 
-### M5: Factored Planner
-
-Replace augmented `z` with explicit `x, theta` regions.
-
-Deliverables:
-
-```text
-joint q(x, theta) filtering
-factored transition messages
-factored observation messages
-discrete quotient tests
-equivalence test against augmented planner on small K
-```
-
-Gate:
-
-```text
-factored planner matches augmented planner on small environments and scales
-better in memory/runtime.
-```
-
-### M6: Focused Experiment Suite
+### M5: Focused Experiment Suite
 
 Run controlled experiments:
 
@@ -533,14 +506,15 @@ sparse_efe_action_prior
 ```
 
 Reason: |Theta| = K! grows quickly; sparse theta-marginalization keeps
-the augmented (x, theta) tensors tractable.
+factor messages over (x, theta) tractable as K scales.
 
-Defer to Level 2 work:
+Defer until needed:
 
 ```text
 nuijten_mp.py — compute_efe_action_prior, compute_obs_region_beliefs_original
-   (region-quotient helpers for the factored static-parameter planner)
-convergence.py — VFE traces (only if Level 2 convergence needs debugging)
+   (alternative region-quotient helpers; only port if AIFPlanner shows
+    a gap on door-code)
+convergence.py — VFE traces (only if planner convergence needs debugging)
 ```
 
 Skip:
@@ -575,7 +549,7 @@ experiment metrics and JSON output helpers
 tests that protect discrete tensor conventions
 ```
 
-Do the purge only after the door-code augmented prototype passes. Until then,
-the old code remains useful as reference material and as a source of reusable
-utilities.
+The purge has been done (commit a3e5ba3). The continuous, neural-latent,
+mountain car / hierarchy, and CP decomposition tracks are gone; T-Maze
+remains as the smallest discrete regression env.
 
