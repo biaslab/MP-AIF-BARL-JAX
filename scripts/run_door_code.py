@@ -3,24 +3,20 @@
 m x n protocol: m outer-loop seeds, each pinning a freshly sampled
 theta_true and running n episodes with q(theta) carried across resets.
 Per-episode metric arrays plus mean / 5th / 95th percentile curves are
-written as JSON.
+written as JSON. tqdm shows progress over outer seeds.
 
-Open knobs (see DoorCodeEnv docstring for details). They are not yet
-wired through CLI flags — pass them by editing this script when you
-want to run an ablation:
-
-    1. `partitions`        : which predicates the probes report.
-    2. `correct_door_fn`   : which cell of pi is action-relevant.
-    3. `goal`              : preference shape; can be theta-dependent.
-
-The plain m x n run with default partitions and pi(0) is the baseline
-the paper reports first; ablations swap one knob at a time.
+Open env knobs (see DoorCodeEnv docstring): partitions, lock_doors_fn,
+goal. Not currently wired through CLI flags — edit this script for
+ablations on those axes. Standard config knobs (K, M, lock_length,
+probe_noise, max_steps, horizon, n_seeds, n_episodes, seed,
+learn_on_failure) ARE on the CLI and tracked by params.yaml/dvc.yaml.
 
 Example:
 
-    uv run python scripts/run_door_code.py \
-        --K 4 --probe-noise 0.2 --max-steps 2 \
-        --n-episodes 25 --n-seeds 50 --output /tmp/door_code_K4.json
+    uv run python scripts/run_door_code.py \\
+        --planner aif --K 4 --lock-length 2 --probe-noise 0.2 \\
+        --max-steps 4 --n-episodes 30 --n-seeds 12 \\
+        --no-learn-on-failure --output output/door_code/aif_K4_L2.json
 """
 
 from __future__ import annotations
@@ -31,23 +27,75 @@ from pathlib import Path
 
 from learningpomdp.experiment.door_code_runner import run_outer_loop
 from learningpomdp.planning.aif_planner import AIFPlanner
+from learningpomdp.planning.belief_state_q import BeliefStateQLearner
+from learningpomdp.planning.psrl_planner import PSRLPlanner
+from learningpomdp.planning.vbp_planner import VBPPlanner
+
+
+def _build_planner(args, K: int, M: int, L: int):
+    if args.planner == "aif":
+        return AIFPlanner(
+            n_iterations=args.planner_iterations, damping=args.planner_damping,
+        )
+    if args.planner == "vbp":
+        return VBPPlanner(
+            n_iterations=args.planner_iterations, damping=args.planner_damping,
+        )
+    if args.planner == "psrl":
+        # PSRL wraps AIFPlanner (same model, differs only in q(theta)
+        # being replaced by a one-hot sample at episode start).
+        return PSRLPlanner(AIFPlanner(
+            n_iterations=args.planner_iterations, damping=args.planner_damping,
+        ))
+    if args.planner == "belief_q":
+        return BeliefStateQLearner(
+            K=K, M=M, L=L,
+            lr=args.q_lr, epsilon=args.q_epsilon, gamma=args.q_gamma,
+            rng_seed=args.seed,
+        )
+    raise ValueError(f"unknown planner: {args.planner}")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Run the door-code identification experiment (m x n protocol).",
     )
-    parser.add_argument("--K", type=int, default=4, help="number of doors / symbols")
+    # ---- Planner ----
+    parser.add_argument(
+        "--planner", choices=["aif", "vbp", "psrl", "belief_q"],
+        required=True,
+        help="which planner / RL agent to evaluate",
+    )
+    parser.add_argument(
+        "--planner-iterations", type=int, default=150,
+        help="model-based planner iteration count (AIF/VBP/PSRL)")
+    parser.add_argument(
+        "--planner-damping", type=float, default=0.9,
+        help="model-based planner damping coefficient (AIF/VBP/PSRL)")
+    parser.add_argument(
+        "--q-lr", type=float, default=0.2, help="belief_q TD learning rate")
+    parser.add_argument(
+        "--q-epsilon", type=float, default=0.2,
+        help="belief_q epsilon-greedy exploration rate")
+    parser.add_argument(
+        "--q-gamma", type=float, default=0.99, help="belief_q discount factor")
+
+    # ---- Environment ----
+    parser.add_argument("--K", type=int, default=4,
+                        help="number of doors / symbols")
     parser.add_argument("--M", type=int, default=None,
                         help="number of probe stations; default = "
                              "len(default_partitions(K))")
+    parser.add_argument("--lock-length", type=int, default=1,
+                        help="number of doors that must be opened in sequence")
     parser.add_argument("--probe-noise", type=float, default=0.2,
                         help="per-probe bit-flip probability in [0, 0.5]")
+
+    # ---- Runner ----
     parser.add_argument("--max-steps", type=int, default=2,
-                        help="max steps per episode (controls how many probes "
-                             "the agent can fit before committing to a door)")
+                        help="max steps per episode")
     parser.add_argument("--horizon", type=int, default=3,
-                        help="AIF planning horizon")
+                        help="model-based planning horizon")
     parser.add_argument("--n-episodes", type=int, default=25,
                         help="episodes per outer-loop seed")
     parser.add_argument("--n-seeds", type=int, default=20,
@@ -55,7 +103,8 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0,
                         help="base RNG seed for theta sampling and env obs")
     parser.add_argument("--stochastic", action="store_true",
-                        help="sample actions from AIF distribution instead of argmax")
+                        help="sample actions from the planner's distribution "
+                             "instead of argmax")
     parser.add_argument(
         "--no-learn-on-failure", action="store_true",
         help="skip the Bayesian update on the failure transition: the agent "
@@ -63,29 +112,31 @@ def main() -> None:
              "didn't survive to observe. Probe-derived q(theta) updates from "
              "earlier in the episode are retained.",
     )
-    parser.add_argument(
-        "--planner-iterations", type=int, default=150,
-        help="AIFPlanner iteration count")
-    parser.add_argument(
-        "--planner-damping", type=float, default=0.9,
-        help="AIFPlanner damping coefficient")
+
+    # ---- Output ----
     parser.add_argument("--output", type=Path, required=True,
                         help="path to write JSON summary")
     args = parser.parse_args()
 
-    env_kwargs = dict(K=args.K, probe_noise=args.probe_noise)
+    env_kwargs = dict(
+        K=args.K, probe_noise=args.probe_noise, lock_length=args.lock_length,
+    )
     if args.M is not None:
         env_kwargs["M"] = args.M
 
-    planner = AIFPlanner(
-        n_iterations=args.planner_iterations, damping=args.planner_damping,
-    )
+    # M needs to be known to size the BeliefQ table.
+    from learningpomdp.environments.door_code import default_partitions
+    M = args.M if args.M is not None else len(default_partitions(args.K))
+
+    planner = _build_planner(args, K=args.K, M=M, L=args.lock_length)
 
     print(
-        f"K={args.K}  probe_noise={args.probe_noise}  "
-        f"max_steps={args.max_steps}  horizon={args.horizon}  "
-        f"n_episodes={args.n_episodes}  n_seeds={args.n_seeds}  "
-        f"deterministic={not args.stochastic}"
+        f"planner={args.planner}  K={args.K}  M={M}  L={args.lock_length}  "
+        f"probe_noise={args.probe_noise}  max_steps={args.max_steps}  "
+        f"horizon={args.horizon}  n_episodes={args.n_episodes}  "
+        f"n_seeds={args.n_seeds}  deterministic={not args.stochastic}  "
+        f"learn_on_failure={not args.no_learn_on_failure}",
+        flush=True,
     )
 
     result = run_outer_loop(
@@ -98,23 +149,33 @@ def main() -> None:
         deterministic=not args.stochastic,
         seed=args.seed,
         learn_on_failure=not args.no_learn_on_failure,
+        progress_desc=args.planner,
     )
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     summary = result.to_summary_dict()
+    summary["config"]["planner"] = args.planner
     with args.output.open("w") as f:
         json.dump(summary, f, indent=2)
 
     success_curve = summary["curves"]["success"]["mean"]
     mass_curve = summary["curves"]["posterior_mass_on_true_theta"]["mean"]
     probe_curve = summary["curves"]["probe_visits"]["mean"]
-    print(f"\nSummary written to {args.output}")
+    cum_succ = sum(success_curve)
+    deaths = sum(
+        1 for block in result.blocks for ep in block.episodes
+        if ep.terminal_reward < 0
+    ) / args.n_seeds
+    print(f"\nSummary written to {args.output}", flush=True)
+    print(f"  cumulative successes/block: {cum_succ:.1f} / {args.n_episodes}",
+          flush=True)
+    print(f"  deaths/block:               {deaths:.2f}", flush=True)
     print(f"  success rate (ep 0  -> ep {args.n_episodes - 1}): "
-          f"{success_curve[0]:.2f} -> {success_curve[-1]:.2f}")
+          f"{success_curve[0]:.2f} -> {success_curve[-1]:.2f}", flush=True)
     print(f"  posterior mass on true theta: "
-          f"{mass_curve[0]:.2f} -> {mass_curve[-1]:.2f}")
+          f"{mass_curve[0]:.2f} -> {mass_curve[-1]:.2f}", flush=True)
     print(f"  probe visits per ep:         "
-          f"{probe_curve[0]:.2f} -> {probe_curve[-1]:.2f}")
+          f"{probe_curve[0]:.2f} -> {probe_curve[-1]:.2f}", flush=True)
 
 
 if __name__ == "__main__":

@@ -74,28 +74,38 @@ class BeliefStateQLearner:
         self.gamma = gamma
 
         self._perms = enumerate_permutations(K)
-        # pi(0) value for each theta_idx — used to compute MAP pi(0).
-        self._pi0_for_theta = np.array([p[0] for p in self._perms], dtype=np.int32)
+        # pi(stage) value for each theta_idx, for stage in [0, L) — used
+        # to compute MAP pi(stage) per cell of the lock.
+        self._pi_for_theta = np.array(
+            [[p[s] for s in range(L)] for p in self._perms],
+            dtype=np.int32,
+        )  # shape (n_static, L)
         self._max_entropy = math.log(self.n_static)
 
-        self.Q = np.zeros(
-            (self.n_states, K, N_ENTROPY_BINS, self.n_actions),
-            dtype=np.float64,
-        )
+        # Q-table shape: n_states * K (MAP pi(0)) * K (MAP pi(1)) * ... * K (MAP pi(L-1)) * N_ENTROPY_BINS * n_actions
+        # For L=1 this is the original (n_states, K, N_ENTROPY_BINS, n_actions).
+        # For L=2, K=4: (9, 4, 4, 3, 9) = 3888 entries. Tabular.
+        q_shape = (self.n_states,) + (K,) * L + (N_ENTROPY_BINS, self.n_actions)
+        self.Q = np.zeros(q_shape, dtype=np.float64)
         self._rng = np.random.default_rng(rng_seed)
-        self._pending: tuple | None = None  # (state, map_pi0, ent_bin, action)
+        self._pending: tuple | None = None
+        # _pending shape: (state, map_pi0, map_pi1, ..., map_pi{L-1}, ent_bin, action)
 
     # ----- belief feature -----
 
     def _belief_feature(
         self, x_idx: int, q_static: np.ndarray,
-    ) -> tuple[int, int, int]:
-        # MAP pi(0): probability mass per door, argmax breaks ties by lowest index.
-        p_pi0 = np.zeros(self.K, dtype=np.float64)
-        for d in range(self.K):
-            mask = self._pi0_for_theta == d
-            p_pi0[d] = q_static[mask].sum()
-        map_pi0 = int(p_pi0.argmax())
+    ) -> tuple[int, ...]:
+        # MAP pi(stage) for stage in [0, L). For each stage, sum the
+        # probability mass over thetas grouped by their pi(stage) value
+        # and pick the argmax (ties broken at lowest index).
+        feature: list[int] = [x_idx]
+        for s in range(self.L):
+            p_pi_s = np.zeros(self.K, dtype=np.float64)
+            for d in range(self.K):
+                mask = self._pi_for_theta[:, s] == d
+                p_pi_s[d] = q_static[mask].sum()
+            feature.append(int(p_pi_s.argmax()))
 
         # Entropy bin.
         safe = q_static[q_static > 0]
@@ -107,7 +117,8 @@ class BeliefStateQLearner:
             ent_bin = 1
         else:
             ent_bin = 2
-        return (x_idx, map_pi0, ent_bin)
+        feature.append(ent_bin)
+        return tuple(feature)
 
     # ----- runner hooks -----
 

@@ -188,3 +188,45 @@ def test_run_outer_loop_with_q_learner() -> None:
         horizon=3, max_steps=3, deterministic=True, seed=0,
     )
     assert result.success.shape == (4, 10)
+
+
+def test_q_table_shape_grows_with_lock_length() -> None:
+    """Q-table dimensions track L: one MAP-pi(stage) axis per cell."""
+    L1 = BeliefStateQLearner(K=4, M=5, L=1)
+    L2 = BeliefStateQLearner(K=4, M=5, L=2)
+    L3 = BeliefStateQLearner(K=4, M=5, L=3)
+    # n_states = L + M + 2; Q shape = (n_states, K^L, N_ENTROPY_BINS, n_actions)
+    assert L1.Q.shape == (8, 4, 3, 9)         # 864 entries
+    assert L2.Q.shape == (9, 4, 4, 3, 9)      # 3888 entries
+    assert L3.Q.shape == (10, 4, 4, 4, 3, 9)  # 17280 entries
+
+
+def test_belief_feature_l2_tracks_both_cells() -> None:
+    """At L=2, the belief feature contains MAP pi(0) AND MAP pi(1)."""
+    learner = BeliefStateQLearner(K=3, M=3, L=2)
+    # theta_idx=0 -> perm (0,1,2) so pi(0)=0, pi(1)=1.
+    q_static = np.zeros(6, dtype=np.float64)
+    q_static[0] = 1.0
+    feature = learner._belief_feature(x_idx=0, q_static=q_static)
+    assert len(feature) == 4  # (state, map_pi0, map_pi1, ent_bin)
+    state, map_pi0, map_pi1, ent_bin = feature
+    assert state == 0
+    assert map_pi0 == 0
+    assert map_pi1 == 1
+    assert ent_bin == 0  # sharp
+
+
+def test_l2_runner_drives_q_table_population() -> None:
+    """At L=2, the Q-learner runs through run_block without crashing
+    and updates Q-table entries."""
+    from learningpomdp.environments.door_code import DoorCodeEnv
+    from learningpomdp.experiment.door_code_runner import run_block
+    env = DoorCodeEnv(K=4, lock_length=2, probe_noise=0.0)
+    learner = BeliefStateQLearner(K=4, M=env.M, L=2, epsilon=0.5, rng_seed=0)
+    initial_q = learner.Q.copy()
+    block = run_block(
+        env, learner, theta_true=0, n_episodes=20,
+        horizon=4, max_steps=4, deterministic=True, seed=0,
+    )
+    assert not np.allclose(learner.Q, initial_q)
+    assert len(block.episodes) == 20

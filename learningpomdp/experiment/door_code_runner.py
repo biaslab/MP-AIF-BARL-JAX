@@ -22,6 +22,7 @@ from typing import Any
 
 import jax.numpy as jnp
 import numpy as np
+from tqdm import tqdm
 
 from learningpomdp.environments.door_code import (
     DoorCodeEnv,
@@ -309,6 +310,8 @@ def run_outer_loop(
     seed: int = 0,
     theta_seeds: list[int] | None = None,
     learn_on_failure: bool = True,
+    show_progress: bool = True,
+    progress_desc: str = "outer-loop",
 ) -> OuterLoopResult:
     """Run m = n_seeds blocks, each with a sampled theta_true and a
     fresh env (independent obs RNG per seed).
@@ -322,6 +325,8 @@ def run_outer_loop(
             (length must match n_seeds). If None, sampled uniformly
             using `seed`.
         learn_on_failure: see run_episode docstring. Default True.
+        show_progress: display a tqdm progress bar over outer seeds.
+        progress_desc: tqdm bar label.
 
     Returns:
         OuterLoopResult with stacked per-episode metrics.
@@ -330,7 +335,13 @@ def run_outer_loop(
     blocks: list[BlockResult] = []
     theta_trues: list[int] = []
 
-    for s in range(n_seeds):
+    iterator = range(n_seeds)
+    if show_progress:
+        iterator = tqdm(iterator, desc=progress_desc, unit="seed")
+
+    cum_success = 0
+    cum_deaths = 0
+    for s in iterator:
         kwargs = dict(env_kwargs)
         kwargs["obs_seed"] = seed * 10_000 + s
         env = DoorCodeEnv(**kwargs)
@@ -350,6 +361,15 @@ def run_outer_loop(
         )
         blocks.append(block)
         theta_trues.append(theta_true)
+
+        cum_success += sum(1 for ep in block.episodes if ep.success)
+        cum_deaths += sum(1 for ep in block.episodes if ep.terminal_reward < 0)
+        if show_progress:
+            n_seen = (s + 1) * n_episodes
+            iterator.set_postfix(
+                succ=f"{cum_success / n_seen:.2f}",
+                deaths=f"{cum_deaths / (s + 1):.1f}/blk",
+            )
 
     config = {
         "env": env_kwargs,
