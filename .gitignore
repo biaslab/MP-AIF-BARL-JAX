@@ -48,3 +48,6 @@ pip-wheel-metadata/
 
 # Experiment output
 output/
+
+# Local notes (not for public repo)
+roadmap.md
