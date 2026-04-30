@@ -5,55 +5,76 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```bash
-uv sync                                                     # install deps
-uv run pytest                                               # all tests (270 passing)
-uv run pytest tests/test_door_code_runner.py -v             # M3 identification gate
-uv run python scripts/run_tmaze.py --mode oracle --planner aif \
-    --episodes 50 --output-dir /tmp/tmaze
+uv sync                                                # install deps
+uv run pytest                                          # all tests (118 passing)
+uv run pytest tests/test_door_code_runner.py -v        # multi-episode runner gate
+
+# Reproduce all four planners + paper figure from params.yaml:
+dvc repro                                              # ~90s, runs all stages
+dvc repro plot                                         # only the plot stage
+
+# Single planner from the CLI (matches what dvc.yaml runs internally):
+uv run python scripts/run_door_code.py --planner aif \
+    --K 4 --lock-length 2 --probe-noise 0.2 --max-steps 4 \
+    --n-seeds 12 --n-episodes 30 --learn-on-failure false \
+    --output /tmp/aif.json
 ```
 
 ## What this is
 
 Discrete active-inference message-passing planner over POMDPs with a
-persistent hidden parameter θ. The active paper experiment is
-**door-code system identification**: a discrete env where θ is a
-permutation in S_K (|Θ| = K!) that persists across episodes, and the
-agent must trade off task progress against probe stations that emit
-binary partition bits about θ. See `door_code_system_id.md` for the
-full plan, milestones, and m × n evaluation protocol.
+persistent hidden parameter θ, evaluated against three RL baselines on
+a **door-code system-identification** task.
 
-T-Maze is the smallest discrete regression environment, kept for
-sanity-checking the planner and learner stack — not the experimental
-target.
+The env: θ is a permutation in S_K (|Θ| = K!) that persists across
+episodes within a "block". The agent must open one or more doors per
+episode (lock length L) in the order encoded by θ, optionally
+preceded by visits to M binary-partition probe stations that emit
+1 bit (with optional flip noise) about θ. See
+`door_code_system_id.md` for the paper plan and m × n evaluation
+protocol.
 
-Upstream sources: **Gated_POMDP** (gated Dirichlet-Categorical
-learning) and **MinigridMP-AIF-JAX** (BP-based AIF planning). The
-existing port already factorizes x and θ via the 4D tensor convention
-and computes θ-cavity messages natively in `bp_core.py`. There is no
-augmented-state z = (x, θ) step.
+The planners under test (`learningpomdp/planning/`):
+- **AIF** — Active Inference with EFE, full epistemic + pragmatic value.
+- **VBP** — pragmatic-only planning-as-inference baseline.
+- **PSRL** — Posterior Sampling for RL (sample θ once per episode,
+  plan deterministically against it).
+- **BeliefQ** — tabular Bayes-adaptive Q-learning over a coarse
+  belief feature (state, MAP π(0..L-1), entropy bin).
+
+Upstream sources: **MinigridMP-AIF-JAX** (BP-based AIF planning) was
+ported in. The existing port already factorizes x and θ via the 4D
+tensor convention and computes θ-cavity messages natively in
+`bp_core.py`. No augmented-state z = (x, θ) collapse step.
 
 ## Architecture
 
-Agent = **StateInference** + **ParameterLearning** + **Planner** —
-three pluggable components on three timescales:
+`door_code_runner.py` is the experiment driver. It orchestrates:
 
 - **Per-step**: Bayesian state filtering (`inference/state_inference.py`)
-  and planning (`planning/base.py` protocol; AIFPlanner / VBPPlanner
-  consume log-tensors).
-- **Per-episode**: Dirichlet batch T/B updates via the
-  `ParameterLearner` protocol (`inference/parameter_learning.py`,
-  `gated_learning.py`). Door-code uses `FixedLearner` with the env's
-  true T and B — the paper studies θ inference, not full POMDP
-  learning.
+  with theta-aware joint update, and planning via the duck-typed
+  Planner protocol (`plan(q_state, q_static, T, B_list, goal,
+  horizon, theta_mask) → action_dist`).
+- **Per-episode**: optional `prepare_episode(q_static, rng)` hook
+  (PSRL samples θ̃ here; BeliefQ resets pending-TD); optional
+  `post_step_update(q_state, q_static, reward, terminated)` hook
+  after each filter (BeliefQ TD update).
+- **Per-block**: q(θ) persists across env resets within the block;
+  q(x) is reset to a START-prior one-hot at each episode.
+- **Outer loop** (m × n protocol): `run_outer_loop` runs n_seeds
+  blocks with sampled θ_true, returns stacked per-episode metric
+  arrays, and emits a JSON-friendly summary with per-curve mean /
+  p05 / p95 percentiles.
 
-All agent state is a **frozen dataclass** mutated via `replace()`.
-Environments use numpy; agent internals use JAX.
+All planner state is mutated in place by the planner objects (PSRL's
+sampled θ̃, BeliefQ's Q-table). Env state is plain numpy; planner
+internals are JAX.
 
-For door-code, θ persists *across* episodes: `run_block` in
-`learningpomdp/experiment/door_code_runner.py` carries q(θ) through
-env resets while resetting q(x) to a START-prior one-hot. The outer
-loop over m θ_true seeds is the caller's responsibility, kept out of
-the runner so the same primitive serves later RL-baseline harnesses.
+The `learn_on_failure` flag on the runner: when False, skip the
+Bayesian update on a transition that ended in FAILURE — the agent is
+"dead" and can't extract information from a transition it didn't
+survive to observe. This is the canonical paper setting; the
+standard Bayesian filter (True) is kept for ablations.
 
 ## Tensor conventions (4D, from MinigridMP)
 
@@ -67,43 +88,67 @@ Goal: (n_states, n_static)
 
 The planner consumes the factored form directly via `theta_mask`.
 
+## DVC pipeline
+
+`dvc.yaml` defines two stages:
+- `door_code` (foreach over {aif, vbp, psrl, belief_q}) — runs the
+  m × n protocol per planner with params from `params.yaml`. Output:
+  `output/door_code/<planner>.json`.
+- `plot` — reads all four JSONs, produces a 4-panel
+  `output/door_code/figure.pdf` (success curve, posterior mass,
+  probes/episode, deaths-vs-truncations).
+
+Edit `params.yaml` and `dvc repro` reruns affected stages. Per-stage
+deps are pinned to `scripts/run_door_code.py` and `learningpomdp/`,
+so editing a planner re-runs only the planners that depend on it.
+
+`params.yaml` exposes: env (K, lock_length, probe_noise),
+runner (n_seeds, n_episodes, max_steps, horizon, seed,
+learn_on_failure), and per-planner hyperparameters
+(iterations/damping for the model-based planners; lr/epsilon/gamma
+for BeliefQ).
+
 ## Roadmap status
 
-The active paper plan is in `door_code_system_id.md`. `roadmap.md` is
-a one-paragraph pointer to it; the previous neural.md / hierarchy.md
-tracks have been retired.
+The active paper plan is in `door_code_system_id.md`. `roadmap.md`
+is a one-paragraph pointer to it; the earlier T-Maze /
+neural.md / hierarchy.md / CP-decomp tracks are retired.
 
-Current substrate:
-- Discrete AIF-MP / VBP / BP-core ported from MinigridMP-AIF-JAX (in
-  `learningpomdp/planning/`).
-- Dirichlet, Gated, and Bethe-FE learners in
-  `learningpomdp/inference/`.
-- Door-code env (`learningpomdp/environments/door_code.py`) — M
-  binary-partition probe stations (M ∈ {3, 5, 7} for K ∈ {3, 4, 5}),
-  configurable `probe_noise` ∈ [0, 0.5], default partitions verified
-  to uniquely identify S_K.
-- Multi-episode runner with persistent q(θ)
-  (`learningpomdp/experiment/door_code_runner.py`).
-- M2 and M3 gates pass: under uniform prior the planner prefers
-  probes; under sharp prior it commits directly; across a block the
-  agent identifies and converges. Paper-default config (K=4,
-  probe_noise=0.2, max_steps=2) produces a ~20-episode identification
-  curve.
+Current state:
+- Door-code env (`learningpomdp/environments/door_code.py`) —
+  K-configurable, M binary-partition probe stations, optional
+  probe_noise, optional multi-step lock (lock_length L). L=1
+  reduces to the single-step case.
+- 4 planners implemented and tested
+  (`learningpomdp/planning/{aif,vbp,psrl,belief_q}_planner.py`).
+- Multi-episode runner with tqdm, JSON output, optional
+  learn_on_failure (`learningpomdp/experiment/door_code_runner.py`).
+- DVC pipeline runs all 4 planners + paper figure end-to-end.
+- 118 tests passing.
 
-Next: M4 RL baselines (PSRL, belief-state tabular Q-learning,
-RL²/VariBAD).
+At the canonical paper config (K=4, L=2, probe_noise=0.2,
+max_steps=4, learn_on_failure=False, 12 seeds × 30 eps):
+  AIF      cum_succ=24.7  catastrophes=0
+  VBP      cum_succ= 7.5  catastrophes=22
+  PSRL     cum_succ=23.2  catastrophes=7
+  BeliefQ  cum_succ= 0.0  catastrophes=9
+AIF is the only catastrophe-free planner.
 
 ## Constraints
 
-- **Only inference-based planners** — no greedy/heuristic stubs. AIF,
-  VBP, or model-based RL only. (RL baselines for the paper —
-  PSRL, belief-state Q-learning, RL² / VariBAD — are tracked in
-  `door_code_system_id.md` §"Phase 4 RL baselines".)
+- **Only inference-based or RL planners** — no greedy / heuristic
+  stubs. AIF, VBP, model-based RL (PSRL), or tabular Bayes-adaptive
+  RL (BeliefQ) — RL² / VariBAD are tracked as future-work in
+  `door_code_system_id.md` §"Phase 4 RL baselines".
 - Use `uv` for package management, never pip.
-- Roadmap requests mean write the doc, don't start coding unless asked.
-- Reference only the repos named here; don't substitute sibling repos.
-- Always use `uv run` to execute scripts, never `python` or `python3`
-  directly.
+- Use `dvc repro` to run experiments; do not write one-off
+  `python -c` sweep scripts. Add new ablations as DVC stages.
+- Roadmap requests mean write the doc, don't start coding unless
+  asked.
+- Reference only the repos named here; don't substitute sibling
+  repos.
+- Always use `uv run` to execute scripts, never `python` or
+  `python3` directly.
 
 
 Any code changes you make in this repo will be reviewed by Codex, which prompts me to assess which product is more worth the subscription fee.
