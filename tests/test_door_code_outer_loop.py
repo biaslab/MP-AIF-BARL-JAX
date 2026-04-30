@@ -5,7 +5,7 @@ Covers:
 - Determinism: same seed yields identical results.
 - to_summary_dict() round-trips through json.dumps.
 - theta_seeds override pins thetas explicitly.
-- Custom env knobs (correct_door_fn, goal) flow through.
+- Custom env knobs (lock_doors_fn, goal) flow through.
 """
 
 import json
@@ -130,14 +130,14 @@ def test_summary_dict_json_serializable(planner: AIFPlanner) -> None:
             assert len(curve[stat]) == 3
 
 
-def test_custom_correct_door_fn_flows_through(planner: AIFPlanner) -> None:
-    """Override correct_door_fn so a different cell of pi is action-relevant.
-    Sharp prior on theta still solves correctly with the new rule."""
+def test_custom_lock_doors_fn_flows_through(planner: AIFPlanner) -> None:
+    """Override lock_doors_fn so a different cell of pi is action-relevant
+    (single-step lock pointing at the LAST cell). Sharp prior on theta
+    still solves correctly with the new rule."""
     import jax.numpy as jnp
 
-    # Make the LAST cell pi(K-1) the correct door.
-    last_cell = lambda perm: perm[-1]
-    env = DoorCodeEnv(K=3, probe_noise=0.0, correct_door_fn=last_cell)
+    last_cell = lambda perm: (perm[-1],)  # length-1 tuple at lock_length=1
+    env = DoorCodeEnv(K=3, probe_noise=0.0, lock_length=1, lock_doors_fn=last_cell)
 
     perms = enumerate_permutations(3)
     T = jnp.asarray(env.get_transition_tensor(), dtype=jnp.float32)
@@ -160,9 +160,8 @@ def test_custom_correct_door_fn_flows_through(planner: AIFPlanner) -> None:
             f"(action {env.M + expected_door}), got {best}"
         )
 
-    # And running an outer loop with this knob doesn't crash.
     result = run_outer_loop(
-        env_kwargs=dict(K=3, probe_noise=0.0, correct_door_fn=last_cell),
+        env_kwargs=dict(K=3, probe_noise=0.0, lock_length=1, lock_doors_fn=last_cell),
         planner=planner, n_seeds=2, n_episodes=2,
         horizon=3, max_steps=4, deterministic=True, seed=0,
     )

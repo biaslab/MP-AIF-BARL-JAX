@@ -417,3 +417,137 @@ def test_constants_referenced() -> None:
     assert PROBE_BIT_0 == 0
     assert PROBE_BIT_1 == 1
     assert PROBE_NEUTRAL == 2
+
+
+# ---------- Multi-step locks (lock_length > 1) ----------
+
+def test_lock_length_validated() -> None:
+    with pytest.raises(ValueError):
+        DoorCodeEnv(K=4, lock_length=0)
+    with pytest.raises(ValueError):
+        DoorCodeEnv(K=4, lock_length=5)
+
+
+def test_lock_length_2_state_layout() -> None:
+    env = DoorCodeEnv(K=4, lock_length=2)
+    # n_states = L + M + 2 = 2 + 5 + 2 = 9
+    assert env.n_states == 9
+    layout = state_indices(env.M, env.lock_length)
+    assert layout["START"] == 0
+    assert layout["STAGE_1"] == 1
+    assert layout["PROBE_0"] == 2
+    assert layout["SUCCESS"] == 7
+    assert layout["FAILURE"] == 8
+
+
+def test_lock_length_2_correct_sequence_yields_success() -> None:
+    """Opening pi(0) then pi(1) reaches SUCCESS."""
+    K = 4
+    env = DoorCodeEnv(K=K, lock_length=2, probe_noise=0.0)
+    layout = state_indices(env.M, env.L)
+    for theta_idx in range(env.n_static):
+        env.reset(seed=0, theta=theta_idx)
+        perm = env.theta_permutation
+        # Open pi(0) -> STAGE_1
+        result1 = env.step(env.M + perm[0])
+        assert env.agent_state == layout["STAGE_1"]
+        assert not result1.terminated
+        # Open pi(1) -> SUCCESS
+        result2 = env.step(env.M + perm[1])
+        assert env.agent_state == layout["SUCCESS"]
+        assert result2.terminated
+        assert result2.reward == 1.0
+
+
+def test_lock_length_2_wrong_first_door_yields_failure() -> None:
+    K = 4
+    env = DoorCodeEnv(K=K, lock_length=2, probe_noise=0.0)
+    layout = state_indices(env.M, env.L)
+    for theta_idx in range(env.n_static):
+        env.reset(seed=0, theta=theta_idx)
+        perm = env.theta_permutation
+        wrong_door = (perm[0] + 1) % K
+        result = env.step(env.M + wrong_door)
+        assert env.agent_state == layout["FAILURE"]
+        assert result.terminated
+        assert result.reward == -1.0
+
+
+def test_lock_length_2_wrong_second_door_yields_failure() -> None:
+    K = 4
+    env = DoorCodeEnv(K=K, lock_length=2, probe_noise=0.0)
+    layout = state_indices(env.M, env.L)
+    for theta_idx in range(env.n_static):
+        env.reset(seed=0, theta=theta_idx)
+        perm = env.theta_permutation
+        # First door correct -> STAGE_1
+        env.step(env.M + perm[0])
+        # Second door wrong -> FAILURE
+        wrong_door = perm[2] if perm[2] != perm[1] else perm[3]
+        result = env.step(env.M + wrong_door)
+        assert env.agent_state == layout["FAILURE"]
+        assert result.terminated
+        assert result.reward == -1.0
+
+
+def test_probing_during_commit_phase_is_failure() -> None:
+    """Once the agent has opened the first door (STAGE_1), VISIT_PROBE
+    leads to FAILURE — probing during commit phase = death."""
+    K = 4
+    env = DoorCodeEnv(K=K, lock_length=2, probe_noise=0.0)
+    layout = state_indices(env.M, env.L)
+    env.reset(seed=0, theta=0)
+    perm = env.theta_permutation
+    env.step(env.M + perm[0])  # advance to STAGE_1
+    assert env.agent_state == layout["STAGE_1"]
+    result = env.step(0)  # VISIT_PROBE_0 from STAGE_1
+    assert env.agent_state == layout["FAILURE"]
+    assert result.terminated
+    assert result.reward == -1.0
+
+
+def test_can_probe_then_commit_correct_sequence() -> None:
+    """Probe before committing to the L=2 sequence works end-to-end."""
+    K = 4
+    env = DoorCodeEnv(K=K, lock_length=2, probe_noise=0.0)
+    env.reset(seed=0, theta=0)
+    perm = env.theta_permutation
+    env.step(0)  # VISIT_PROBE_0
+    env.step(env.M + perm[0])  # OPEN_DOOR_pi(0) -> STAGE_1
+    result = env.step(env.M + perm[1])  # OPEN_DOOR_pi(1) -> SUCCESS
+    assert result.reward == 1.0
+
+
+def test_lock_length_K_full_permutation() -> None:
+    """L=K requires opening the entire permutation in order."""
+    K = 4
+    env = DoorCodeEnv(K=K, lock_length=K, probe_noise=0.0)
+    env.reset(seed=0, theta=0)
+    perm = env.theta_permutation
+    for k, door in enumerate(perm):
+        result = env.step(env.M + door)
+        if k < K - 1:
+            assert not result.terminated, f"premature termination at stage {k}"
+    assert result.terminated
+    assert result.reward == 1.0
+
+
+def test_custom_lock_doors_fn() -> None:
+    """Pass a custom 2-door sequence (e.g., reverse order)."""
+    K = 4
+    rev_two = lambda perm: (perm[1], perm[0])
+    env = DoorCodeEnv(K=K, lock_length=2, lock_doors_fn=rev_two)
+    env.reset(seed=0, theta=0)
+    perm = env.theta_permutation
+    # Must open pi(1) FIRST
+    env.step(env.M + perm[1])
+    result = env.step(env.M + perm[0])
+    assert result.reward == 1.0
+
+
+def test_lock_length_2_T_normalized() -> None:
+    K = 4
+    L = 2
+    M = 5
+    T = create_transition_tensor(K, M, L=L)
+    np.testing.assert_allclose(T.sum(axis=0), 1.0, atol=1e-8)

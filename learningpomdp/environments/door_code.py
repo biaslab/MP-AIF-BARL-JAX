@@ -168,8 +168,9 @@ def partitions_uniquely_identify(table: np.ndarray) -> bool:
 
 # --- Layout helpers ---------------------------------------------------------
 
-def n_states_for(M: int) -> int:
-    return M + 3
+def n_states_for(M: int, L: int = 1) -> int:
+    """Total state count: START + (L-1) STAGE_k + M PROBE + SUCCESS + FAILURE."""
+    return L + M + 2
 
 
 def n_actions_for(M: int, K: int) -> int:
@@ -180,13 +181,24 @@ def n_static_for_K(K: int) -> int:
     return math.factorial(K)
 
 
-def state_indices(M: int) -> dict[str, int]:
-    return {
-        "START": 0,
-        **{f"PROBE_{i}": 1 + i for i in range(M)},
-        "SUCCESS": 1 + M,
-        "FAILURE": 2 + M,
-    }
+def state_indices(M: int, L: int = 1) -> dict[str, int]:
+    """State layout for an L-step lock with M probe stations.
+
+    For L=1 this matches the single-step layout exactly:
+    START=0, PROBE_i=1+i, SUCCESS=M+1, FAILURE=M+2.
+
+    For L>1, intermediate STAGE_k states sit between START and PROBE_i:
+    START=0 (= STAGE_0), STAGE_1=1, ..., STAGE_{L-1}=L-1,
+    PROBE_i=L+i, SUCCESS=L+M, FAILURE=L+M+1.
+    """
+    layout = {"START": 0}
+    for k in range(1, L):
+        layout[f"STAGE_{k}"] = k
+    for i in range(M):
+        layout[f"PROBE_{i}"] = L + i
+    layout["SUCCESS"] = L + M
+    layout["FAILURE"] = L + M + 1
+    return layout
 
 
 def action_indices(M: int, K: int) -> dict[str, int]:
@@ -198,51 +210,102 @@ def action_indices(M: int, K: int) -> dict[str, int]:
 
 # --- Tensor builders --------------------------------------------------------
 
-def default_correct_door(perm: tuple[int, ...]) -> int:
-    """Default 'correct door' rule for the door-code task: pi(0).
+def default_lock_doors(perm: tuple[int, ...], L: int) -> tuple[int, ...]:
+    """Default lock-door rule: open the first L cells of pi in order.
+
+    For L=1 this is just (pi(0),) — the single-cell case from earlier
+    versions of the env. For L>1, the agent must open pi(0), pi(1), ...,
+    pi(L-1) in that order without error.
 
     Open knob (see DoorCodeEnv docstring): swap this for any function
-    of the permutation to make different cells of pi action-relevant.
+    that returns a length-L tuple of door indices.
     """
-    return perm[0]
+    if not 1 <= L <= len(perm):
+        raise ValueError(f"L must be in [1, {len(perm)}], got {L}")
+    return tuple(perm[:L])
 
 
 def create_transition_tensor(
     K: int,
     M: int,
-    correct_door_fn=default_correct_door,
+    L: int = 1,
+    lock_doors_fn=None,
 ) -> np.ndarray:
-    """T with shape (n_states, n_states, K!, M+K)."""
-    n_states = n_states_for(M)
+    """T with shape (n_states, n_states, K!, M+K).
+
+    Probe phase (START or any PROBE_i):
+      VISIT_PROBE_j -> PROBE_j
+      OPEN_DOOR_X   -> STAGE_1 if X = lock[0] and L>1
+                       SUCCESS if X = lock[0] and L=1
+                       FAILURE otherwise
+
+    Commit phase (STAGE_k for k>=1):
+      VISIT_PROBE_j -> FAILURE   (probing during commit phase = death)
+      OPEN_DOOR_X   -> STAGE_{k+1} if X = lock[k] and k+1 < L
+                       SUCCESS    if X = lock[k] and k+1 == L
+                       FAILURE    otherwise
+    """
+    if lock_doors_fn is None:
+        lock_doors_fn = lambda perm: default_lock_doors(perm, L)
+
+    n_states = n_states_for(M, L)
     n_actions = n_actions_for(M, K)
     n_static = n_static_for_K(K)
     perms = enumerate_permutations(K)
-    layout = state_indices(M)
+    layout = state_indices(M, L)
 
     START = layout["START"]
     SUCCESS = layout["SUCCESS"]
     FAILURE = layout["FAILURE"]
     PROBE = [layout[f"PROBE_{i}"] for i in range(M)]
-    non_terminal = [START] + PROBE
+    STAGE = [START] + [layout[f"STAGE_{k}"] for k in range(1, L)]  # STAGE[k] for k=0..L-1
+    probe_phase = [START] + PROBE  # states from which probing is allowed
+    commit_phase = STAGE[1:]       # STAGE_1..STAGE_{L-1} only
 
     T = np.zeros((n_states, n_states, n_static, n_actions))
 
     for theta_idx, perm in enumerate(perms):
-        correct_door = correct_door_fn(perm)
-        if not 0 <= correct_door < K:
+        lock = lock_doors_fn(perm)
+        if len(lock) != L:
             raise ValueError(
-                f"correct_door_fn({perm}) returned {correct_door}; "
-                f"must be in [0, {K})."
+                f"lock_doors_fn({perm}) returned length {len(lock)}; "
+                f"must equal lock_length L={L}."
             )
+        for d in lock:
+            if not 0 <= d < K:
+                raise ValueError(
+                    f"lock_doors_fn({perm}) returned door {d}; "
+                    f"must be in [0, {K})."
+                )
 
-        for s_old in non_terminal:
-            for i in range(M):
-                T[PROBE[i], s_old, theta_idx, i] = 1.0
+        # Probe phase: probing always allowed; first door commit
+        # transitions to STAGE_1 (or SUCCESS for L=1).
+        for s_old in probe_phase:
+            for j in range(M):
+                T[PROBE[j], s_old, theta_idx, j] = 1.0
             for i in range(K):
                 door_action = M + i
-                target = SUCCESS if i == correct_door else FAILURE
+                if i == lock[0]:
+                    target = STAGE[1] if L > 1 else SUCCESS
+                else:
+                    target = FAILURE
                 T[target, s_old, theta_idx, door_action] = 1.0
 
+        # Commit phase: probing leads to FAILURE; door commits advance
+        # if correct, else FAILURE.
+        for k in range(1, L):
+            s_old = STAGE[k]
+            for j in range(M):
+                T[FAILURE, s_old, theta_idx, j] = 1.0
+            for i in range(K):
+                door_action = M + i
+                if i == lock[k]:
+                    target = STAGE[k + 1] if k + 1 < L else SUCCESS
+                else:
+                    target = FAILURE
+                T[target, s_old, theta_idx, door_action] = 1.0
+
+        # Terminal states absorb.
         for a in range(n_actions):
             T[SUCCESS, SUCCESS, theta_idx, a] = 1.0
             T[FAILURE, FAILURE, theta_idx, a] = 1.0
@@ -254,13 +317,17 @@ def create_observation_tensors(
     K: int,
     partition_table: np.ndarray,
     probe_noise: float = 0.0,
+    L: int = 1,
 ) -> list[np.ndarray]:
-    """Build [B_position, B_probe, B_outcome].
+    """Build [B_position, B_probe, B_outcome] for a multi-step lock of
+    length L (L=1 reduces to the single-step env).
 
     Shapes:
-      B_position : (M+3, M+3)        theta-independent
-      B_probe    : (3, M+3, K!)      theta-dependent at PROBE_i states
-      B_outcome  : (3, M+3)          theta-independent
+      B_position : (n_states, n_states)        theta-independent
+      B_probe    : (3, n_states, K!)           theta-dependent at PROBE_i states
+      B_outcome  : (3, n_states)               theta-independent
+
+    where n_states = L + M + 2.
     """
     if not 0.0 <= probe_noise <= 0.5:
         raise ValueError(
@@ -269,8 +336,8 @@ def create_observation_tensors(
             "flipped predicate (and worse than 0.5)."
         )
     M, n_static = partition_table.shape
-    n_states = n_states_for(M)
-    layout = state_indices(M)
+    n_states = n_states_for(M, L)
+    layout = state_indices(M, L)
 
     PROBE = [layout[f"PROBE_{i}"] for i in range(M)]
     PROBE_SET = set(PROBE)
@@ -309,11 +376,12 @@ def create_goal(
     M: int,
     success_logit: float = 4.0,
     failure_logit: float = -4.0,
+    L: int = 1,
 ) -> np.ndarray:
     """(n_states, n_static) softmax preference: SUCCESS preferred, FAILURE not."""
-    n_states = n_states_for(M)
+    n_states = n_states_for(M, L)
     n_static = n_static_for_K(K)
-    layout = state_indices(M)
+    layout = state_indices(M, L)
 
     logits = np.zeros((n_states, n_static))
     logits[layout["SUCCESS"], :] = success_logit
@@ -323,15 +391,15 @@ def create_goal(
     return exp_logits / exp_logits.sum(axis=0, keepdims=True)
 
 
-def create_modality_registry(K: int, M: int) -> ModalityRegistry:
+def create_modality_registry(K: int, M: int, L: int = 1) -> ModalityRegistry:
     """Three-channel registry: position (INDEP), probe (CONDITIONAL),
     outcome (INDEP)."""
-    layout = state_indices(M)
+    layout = state_indices(M, L)
     probe_states = frozenset(layout[f"PROBE_{i}"] for i in range(M))
     return ModalityRegistry(modalities=(
         ObservationModality(
             name="position",
-            cardinality=n_states_for(M),
+            cardinality=n_states_for(M, L),
             theta_dependence=ThetaDependence.INDEPENDENT,
         ),
         ObservationModality(
@@ -351,31 +419,22 @@ def create_modality_registry(K: int, M: int) -> ModalityRegistry:
 # --- Environment class ------------------------------------------------------
 
 class DoorCodeEnv:
-    """Discrete door-code POMDP with a persistent permutation theta and
-    binary-partition probes (optionally noisy).
+    """Discrete door-code POMDP with a persistent permutation theta,
+    binary-partition probes (optionally noisy), and an optional
+    multi-step lock.
 
-    Open knobs (see `door_code_system_id.md` "M5: Focused Experiment
-    Suite" and the per-paper ablation list):
-    - `partitions`: which predicates the probe stations report. The
-      default for K in {3, 4, 5} uniquely identifies S_K. Custom
-      predicates can spread information about pi(0) across more (or
-      fewer) probe bits.
-    - `correct_door_fn`: which cell of pi the agent must open (default
-      pi(0)). Swap to e.g. `lambda p: p[K-1]` to make a different cell
-      action-relevant, or to a more complex function so multiple probes
-      must agree before the door choice is determined.
+    Open knobs:
+    - `partitions`: which predicates the probe stations report. Default
+      uniquely identifies S_K for K up to 5 (cell-based) and any K via
+      lex-rank bits for K>=5.
+    - `lock_length` and `lock_doors_fn`: how many doors must be opened
+      (in order) per episode, and which doors. Default lock_length=1
+      with lock_doors_fn(perm) = (perm[0],) — single-step task,
+      backward-compatible with earlier versions of the env. Increase
+      lock_length to break baseline planners that rely on "one lucky
+      success identifies pi(0)".
     - `goal`: the (n_states, n_static) preference. Default prefers
-      SUCCESS uniformly across theta. Override to make goals theta-
-      dependent (e.g., a richer reward depending on more cells of pi)
-      so full identification — not just identifying pi(0) — is
-      necessary for optimal action.
-
-    Future variants kept open by these knobs include "open the doors in
-    pi-order" tasks (multi-step success) and "preparation states"
-    (so even with full theta knowledge the optimal trajectory is not
-    one step). They are NOT implemented in the env class itself; build
-    them by composing the existing layout with extended state/action
-    spaces.
+      SUCCESS uniformly across theta.
 
     Args:
         K: number of doors / symbols (>= 2).
@@ -383,13 +442,15 @@ class DoorCodeEnv:
         probe_noise: per-probe bit-flip probability in [0, 0.5].
         partitions: optional list of M predicates, one per probe.
             If None, uses default_partitions(K).
-        correct_door_fn: optional callable (perm) -> int specifying the
-            "correct door" for each permutation. Default: pi(0).
+        lock_length: number of doors that must be opened correctly in
+            sequence per episode (>= 1).
+        lock_doors_fn: optional callable (perm) -> tuple[int, ...] of
+            length lock_length, giving the door sequence the agent
+            must open under each permutation. Default opens the first
+            lock_length cells of pi in order.
         goal: optional override for the goal preference tensor with
             shape (n_states, n_static). If None, uses create_goal.
-        obs_seed: seed for the env's stochastic-emission RNG. None means
-            non-reproducible; an int makes emissions reproducible across
-            runs with the same actions.
+        obs_seed: seed for the env's stochastic-emission RNG.
     """
 
     def __init__(
@@ -398,12 +459,15 @@ class DoorCodeEnv:
         M: int | None = None,
         probe_noise: float = 0.0,
         partitions: list[Callable[[tuple[int, ...]], int]] | None = None,
-        correct_door_fn: Callable[[tuple[int, ...]], int] | None = None,
+        lock_length: int = 1,
+        lock_doors_fn: Callable[[tuple[int, ...]], tuple[int, ...]] | None = None,
         goal: np.ndarray | None = None,
         obs_seed: int | None = 0,
     ) -> None:
         if K < 2:
             raise ValueError(f"K must be >= 2, got {K}")
+        if not 1 <= lock_length <= K:
+            raise ValueError(f"lock_length must be in [1, {K}], got {lock_length}")
 
         if partitions is None:
             partitions = default_partitions(K)
@@ -413,34 +477,41 @@ class DoorCodeEnv:
             raise ValueError(
                 f"partitions has {len(partitions)} entries but M={M}."
             )
-        if correct_door_fn is None:
-            correct_door_fn = default_correct_door
+        if lock_doors_fn is None:
+            lock_doors_fn = lambda perm: default_lock_doors(perm, lock_length)
 
         self.K = K
         self.M = M
+        self.L = lock_length
+        self.lock_length = lock_length
         self.probe_noise = probe_noise
-        self.n_states = n_states_for(M)
+        self.n_states = n_states_for(M, lock_length)
         self.n_actions = n_actions_for(M, K)
         self.n_static = n_static_for_K(K)
-        self._correct_door_fn = correct_door_fn
+        self._lock_doors_fn = lock_doors_fn
 
-        self._layout = state_indices(M)
+        self._layout = state_indices(M, lock_length)
         self._START = self._layout["START"]
         self._SUCCESS = self._layout["SUCCESS"]
         self._FAILURE = self._layout["FAILURE"]
         self._PROBE = [self._layout[f"PROBE_{i}"] for i in range(M)]
+        self._STAGE = [self._START] + [
+            self._layout[f"STAGE_{k}"] for k in range(1, lock_length)
+        ]
         self._terminals = {self._SUCCESS, self._FAILURE}
 
         self._perms = enumerate_permutations(K)
         self._partition_table = build_partition_table(K, partitions)
         self._unique_codewords = partitions_uniquely_identify(self._partition_table)
 
-        self._T = create_transition_tensor(K, M, correct_door_fn=correct_door_fn)
+        self._T = create_transition_tensor(
+            K, M, L=lock_length, lock_doors_fn=lock_doors_fn,
+        )
         self._B_list = create_observation_tensors(
-            K, self._partition_table, probe_noise=probe_noise,
+            K, self._partition_table, probe_noise=probe_noise, L=lock_length,
         )
         if goal is None:
-            self._goal = create_goal(K, M)
+            self._goal = create_goal(K, M, L=lock_length)
         else:
             expected_shape = (self.n_states, self.n_static)
             if goal.shape != expected_shape:
@@ -448,7 +519,7 @@ class DoorCodeEnv:
                     f"goal shape {goal.shape} != expected {expected_shape}"
                 )
             self._goal = np.asarray(goal)
-        self._registry = create_modality_registry(K, M)
+        self._registry = create_modality_registry(K, M, L=lock_length)
 
         self._rng = np.random.default_rng(obs_seed)
         self._agent_state: int = self._START
@@ -524,8 +595,19 @@ class DoorCodeEnv:
         return self._perms[self._theta]
 
     @property
+    def lock_doors(self) -> tuple[int, ...]:
+        """The full door sequence the agent must open under the current theta."""
+        return self._lock_doors_fn(self._perms[self._theta])
+
+    @property
     def correct_door(self) -> int:
-        return self._correct_door_fn(self._perms[self._theta])
+        """The next door the agent must open. For lock_length=1, this is
+        the only door; for L>1, it depends on the agent's current stage."""
+        if self._agent_state in self._STAGE:
+            stage = self._STAGE.index(self._agent_state)
+        else:
+            stage = 0  # at START or PROBE -> next door is lock_doors[0]
+        return self.lock_doors[stage]
 
     @property
     def agent_state(self) -> int:
