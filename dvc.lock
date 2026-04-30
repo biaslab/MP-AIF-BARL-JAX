@@ -1,31 +1,162 @@
 schema: '2.0'
 stages:
-  train@oracle_vbp:
-    cmd: uv run python scripts/run_tmaze.py --mode oracle --planner vbp 
-      --episodes 100 --max-steps 5 --seed 42 --update-every 1 --prior-strength 
-      1.0 --output-dir output/oracle_vbp
+  door_code@aif:
+    cmd: uv run python scripts/run_door_code.py --planner aif --K 4 
+      --lock-length 2 --probe-noise 0.2 --n-seeds 12 --n-episodes 30 --max-steps
+      4 --horizon 4 --seed 0 --planner-iterations 150 --planner-damping 0.9 
+      --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 --learn-on-failure false 
+      --output output/door_code/aif.json
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: dfc646cb67a0a6ad7bc86af6c9b84f0c.dir
-      size: 309162
-      nfiles: 62
-    - path: scripts/run_tmaze.py
+      md5: 2c92777d650cd12be814c1d674437414.dir
+      size: 531156
+      nfiles: 70
+    - path: scripts/run_door_code.py
       hash: md5
-      md5: b5f614b38cd771c6984f6e8205dce8fd
-      size: 17430
+      md5: 80de269016533acfaf62b03ab4d745b8
+      size: 7687
     params:
       params.yaml:
-        experiment:
-          episodes: 100
-          max_steps: 5
-          seed: 42
-          update_every: 1
-        learner:
-          prior_strength: 1.0
+        env:
+          K: 4
+          lock_length: 2
+          probe_noise: 0.2
+        planner:
+          iterations: 150
+          damping: 0.9
+          q_lr: 0.2
+          q_epsilon: 0.2
+          q_gamma: 0.99
+        runner:
+          n_seeds: 12
+          n_episodes: 30
+          max_steps: 4
+          horizon: 4
+          seed: 0
+          learn_on_failure: false
     outs:
-    - path: output/oracle_vbp
+    - path: output/door_code/aif.json
       hash: md5
-      md5: d902f9a4ddf21e6c8f384276c4578d66.dir
-      size: 156778
-      nfiles: 8
+      md5: a4791a996c8882177f61fe14a30b5b1f
+      size: 43215
+  door_code@vbp:
+    cmd: uv run python scripts/run_door_code.py --planner vbp --K 4 
+      --lock-length 2 --probe-noise 0.2 --n-seeds 12 --n-episodes 30 --max-steps
+      4 --horizon 4 --seed 0 --planner-iterations 150 --planner-damping 0.9 
+      --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 --learn-on-failure false 
+      --output output/door_code/vbp.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: 2c92777d650cd12be814c1d674437414.dir
+      size: 531156
+      nfiles: 70
+    - path: scripts/run_door_code.py
+      hash: md5
+      md5: 80de269016533acfaf62b03ab4d745b8
+      size: 7687
+    params:
+      params.yaml:
+        env:
+          K: 4
+          lock_length: 2
+          probe_noise: 0.2
+        planner:
+          iterations: 150
+          damping: 0.9
+          q_lr: 0.2
+          q_epsilon: 0.2
+          q_gamma: 0.99
+        runner:
+          n_seeds: 12
+          n_episodes: 30
+          max_steps: 4
+          horizon: 4
+          seed: 0
+          learn_on_failure: false
+    outs:
+    - path: output/door_code/vbp.json
+      hash: md5
+      md5: 55c260e705ea7f0ce00ffd0bf390983b
+      size: 41080
+  door_code@psrl:
+    cmd: uv run python scripts/run_door_code.py --planner psrl --K 4 
+      --lock-length 2 --probe-noise 0.2 --n-seeds 12 --n-episodes 30 --max-steps
+      4 --horizon 4 --seed 0 --planner-iterations 150 --planner-damping 0.9 
+      --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 --learn-on-failure false 
+      --output output/door_code/psrl.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: 2c92777d650cd12be814c1d674437414.dir
+      size: 531156
+      nfiles: 70
+    - path: scripts/run_door_code.py
+      hash: md5
+      md5: 80de269016533acfaf62b03ab4d745b8
+      size: 7687
+    params:
+      params.yaml:
+        env:
+          K: 4
+          lock_length: 2
+          probe_noise: 0.2
+        planner:
+          iterations: 150
+          damping: 0.9
+          q_lr: 0.2
+          q_epsilon: 0.2
+          q_gamma: 0.99
+        runner:
+          n_seeds: 12
+          n_episodes: 30
+          max_steps: 4
+          horizon: 4
+          seed: 0
+          learn_on_failure: false
+    outs:
+    - path: output/door_code/psrl.json
+      hash: md5
+      md5: 824b02613a8ce1a560168a9762bf25a8
+      size: 37885
+  door_code@belief_q:
+    cmd: uv run python scripts/run_door_code.py --planner belief_q --K 4 
+      --lock-length 2 --probe-noise 0.2 --n-seeds 12 --n-episodes 30 --max-steps
+      4 --horizon 4 --seed 0 --planner-iterations 150 --planner-damping 0.9 
+      --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 --learn-on-failure false 
+      --output output/door_code/belief_q.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: 2c92777d650cd12be814c1d674437414.dir
+      size: 531156
+      nfiles: 70
+    - path: scripts/run_door_code.py
+      hash: md5
+      md5: 80de269016533acfaf62b03ab4d745b8
+      size: 7687
+    params:
+      params.yaml:
+        env:
+          K: 4
+          lock_length: 2
+          probe_noise: 0.2
+        planner:
+          iterations: 150
+          damping: 0.9
+          q_lr: 0.2
+          q_epsilon: 0.2
+          q_gamma: 0.99
+        runner:
+          n_seeds: 12
+          n_episodes: 30
+          max_steps: 4
+          horizon: 4
+          seed: 0
+          learn_on_failure: false
+    outs:
+    - path: output/door_code/belief_q.json
+      hash: md5
+      md5: e98cb4b72bd899d3eb84bf5103da2e88
+      size: 43566

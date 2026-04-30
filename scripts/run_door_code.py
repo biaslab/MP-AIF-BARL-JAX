@@ -106,11 +106,11 @@ def main() -> None:
                         help="sample actions from the planner's distribution "
                              "instead of argmax")
     parser.add_argument(
-        "--no-learn-on-failure", action="store_true",
-        help="skip the Bayesian update on the failure transition: the agent "
-             "is 'dead' and cannot extract information from a transition it "
-             "didn't survive to observe. Probe-derived q(theta) updates from "
-             "earlier in the episode are retained.",
+        "--learn-on-failure", type=str, choices=["true", "false"], default="true",
+        help="if false, skip the Bayesian update on the failure transition: "
+             "the agent is 'dead' and cannot extract information from a "
+             "transition it didn't survive to observe. Probe-derived "
+             "q(theta) updates from earlier in the episode are retained.",
     )
 
     # ---- Output ----
@@ -130,12 +130,13 @@ def main() -> None:
 
     planner = _build_planner(args, K=args.K, M=M, L=args.lock_length)
 
+    learn_on_failure = args.learn_on_failure == "true"
     print(
         f"planner={args.planner}  K={args.K}  M={M}  L={args.lock_length}  "
         f"probe_noise={args.probe_noise}  max_steps={args.max_steps}  "
         f"horizon={args.horizon}  n_episodes={args.n_episodes}  "
         f"n_seeds={args.n_seeds}  deterministic={not args.stochastic}  "
-        f"learn_on_failure={not args.no_learn_on_failure}",
+        f"learn_on_failure={learn_on_failure}",
         flush=True,
     )
 
@@ -148,7 +149,7 @@ def main() -> None:
         max_steps=args.max_steps,
         deterministic=not args.stochastic,
         seed=args.seed,
-        learn_on_failure=not args.no_learn_on_failure,
+        learn_on_failure=learn_on_failure,
         progress_desc=args.planner,
     )
 

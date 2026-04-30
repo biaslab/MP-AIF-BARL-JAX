@@ -1,19 +1,25 @@
-experiment:
-  episodes: 100
-  max_steps: 5
-  seed: 42
-  update_every: 1
+# Parameters for the door-code system-identification experiment.
+# Edit values here, then `dvc repro` reruns affected stages.
 
-learner:
-  prior_strength: 1.0
-  # informative_prior: toggle --informative-prior flag in dvc.yaml if needed
+env:
+  K: 4              # number of doors / symbols
+  lock_length: 2    # doors to open in sequence per episode
+  probe_noise: 0.2  # per-probe bit-flip probability in [0, 0.5]
 
-bethe:
-  n_iters: 200
-  lr_latent: 0.1
-  lr_param: 0.005
+runner:
+  n_seeds: 12       # outer-loop theta_true samples (m)
+  n_episodes: 30    # episodes per block (n)
+  max_steps: 4      # max env steps per episode
+  horizon: 4        # model-based planning horizon
+  seed: 0
+  learn_on_failure: false  # if false, no Bayesian update on the failure
+                           # transition (the agent died and can't observe it)
 
-gated:
-  alpha: 2.0
-  beta: 1.0
-  n_inner: 10
+planner:
+  # Model-based planners (AIF, VBP, PSRL):
+  iterations: 150
+  damping: 0.9
+  # Tabular Bayes-adaptive Q (BeliefQ):
+  q_lr: 0.2
+  q_epsilon: 0.2
+  q_gamma: 0.99

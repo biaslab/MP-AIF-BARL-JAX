@@ -1,60 +1,39 @@
 stages:
-  train_bethe:
+  door_code:
     foreach:
-      bethe_vbp:
-        planner: vbp
-      bethe_aif:
+      aif:
         planner: aif
+      vbp:
+        planner: vbp
+      psrl:
+        planner: psrl
+      belief_q:
+        planner: belief_q
     do:
       cmd: >-
-        uv run python scripts/run_tmaze.py
-        --mode bethe
+        uv run python scripts/run_door_code.py
         --planner ${item.planner}
-        --episodes ${experiment.episodes}
-        --max-steps ${experiment.max_steps}
-        --seed ${experiment.seed}
-        --update-every ${experiment.update_every}
-        --prior-strength ${learner.prior_strength}
-        --n-iters ${bethe.n_iters}
-        --lr-latent ${bethe.lr_latent}
-        --lr-param ${bethe.lr_param}
-        --output-dir output/bethe_${item.planner}
+        --K ${env.K}
+        --lock-length ${env.lock_length}
+        --probe-noise ${env.probe_noise}
+        --n-seeds ${runner.n_seeds}
+        --n-episodes ${runner.n_episodes}
+        --max-steps ${runner.max_steps}
+        --horizon ${runner.horizon}
+        --seed ${runner.seed}
+        --planner-iterations ${planner.iterations}
+        --planner-damping ${planner.damping}
+        --q-lr ${planner.q_lr}
+        --q-epsilon ${planner.q_epsilon}
+        --q-gamma ${planner.q_gamma}
+        --learn-on-failure ${runner.learn_on_failure}
+        --output output/door_code/${item.planner}.json
       deps:
-        - scripts/run_tmaze.py
+        - scripts/run_door_code.py
         - learningpomdp/
       params:
-        - experiment
-        - learner
-        - bethe
+        - env
+        - runner
+        - planner
       outs:
-        - output/bethe_${item.planner}
-
-  train_gated:
-    foreach:
-      gated_vbp:
-        planner: vbp
-      gated_aif:
-        planner: aif
-    do:
-      cmd: >-
-        uv run python scripts/run_tmaze.py
-        --mode gated
-        --planner ${item.planner}
-        --episodes ${experiment.episodes}
-        --max-steps ${experiment.max_steps}
-        --seed ${experiment.seed}
-        --update-every ${experiment.update_every}
-        --prior-strength ${learner.prior_strength}
-        --gated-alpha ${gated.alpha}
-        --gated-beta ${gated.beta}
-        --gated-n-inner ${gated.n_inner}
-        --output-dir output/gated_${item.planner}
-      deps:
-        - scripts/run_tmaze.py
-        - learningpomdp/
-      params:
-        - experiment
-        - learner
-        - gated
-      outs:
-        - output/gated_${item.planner}
+        - output/door_code/${item.planner}.json
