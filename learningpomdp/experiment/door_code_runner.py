@@ -18,6 +18,7 @@ outer-loop seed.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable
 
 import jax.numpy as jnp
@@ -27,6 +28,15 @@ from tqdm import tqdm
 from learningpomdp.environments.door_code import DoorCodeEnv
 from learningpomdp.inference.state_inference import bayesian_state_update
 from learningpomdp.planning.base import Planner
+
+
+def _write_video(frames: list[np.ndarray], path: Path, fps: int = 4) -> None:
+    """Write a list of HxWx3 uint8 frames to `path` as mp4. Uses imageio
+    with the bundled ffmpeg plugin so no system ffmpeg is required."""
+    import imageio.v3 as iio
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    iio.imwrite(str(path), np.stack(frames, axis=0), fps=fps, codec="libx264")
 
 
 @dataclass(frozen=True)
@@ -82,6 +92,8 @@ def run_episode(
     rng: np.random.Generator,
     learn_on_failure: bool = True,
     clip_horizon: bool = False,
+    video_path: Path | None = None,
+    video_fps: int = 4,
 ) -> EpisodeResult:
     """Run a single episode with theta pinned and q(theta) initialized.
 
@@ -111,6 +123,15 @@ def run_episode(
     env.reset(theta=theta_true)
     SUCCESS = env.success_state_index
 
+    # Per-step rgb_array frames, only when video_path is set. The env
+    # must have been constructed with render_mode='rgb_array' for this
+    # to yield arrays. The first frame is the post-reset state.
+    frames: list[np.ndarray] | None = [] if video_path is not None else None
+    if frames is not None:
+        first_frame = env.render()
+        if first_frame is not None:
+            frames.append(np.asarray(first_frame))
+
     # Episode-level planner setup (PSRL samples theta from q_static here;
     # OraclePlanner stashes theta_true; AIFPlanner / VBPPlanner do not
     # implement prepare_episode and are untouched).
@@ -139,6 +160,12 @@ def run_episode(
 
     actions: list[int] = []
     states_visited: list[int] = [env.agent_state]
+    # Count distinct probe *cells* visited, not distinct probe states.
+    # In spatial envs (MiniGridDoorCodeEnv) one probe cell maps to many
+    # state indices across heading/stage, so adding raw states would
+    # multi-count single visits. `env.state_to_cell` collapses those —
+    # it is identity for graph envs (door_code) where each state already
+    # corresponds to a single cell.
     probes_visited: set[int] = set()
     terminal_reward = 0.0
     terminated = False
@@ -155,10 +182,14 @@ def run_episode(
         action = _select_action(action_dist, deterministic, rng)
 
         env_step = env.step(action)
+        if frames is not None:
+            frame = env.render()
+            if frame is not None:
+                frames.append(np.asarray(frame))
         actions.append(action)
         states_visited.append(env.agent_state)
         if env.agent_state in probe_state_set:
-            probes_visited.add(env.agent_state)
+            probes_visited.add(env.state_to_cell(env.agent_state))
         terminal_reward = env_step.reward
         obs = jnp.asarray(env_step.obs, dtype=jnp.float32)
 
@@ -180,6 +211,9 @@ def run_episode(
         if env_step.terminated:
             terminated = True
             break
+
+    if frames is not None and video_path is not None and len(frames) > 0:
+        _write_video(frames, video_path, fps=video_fps)
 
     q_static_np = np.asarray(q_static)
     return EpisodeResult(
@@ -207,12 +241,18 @@ def run_block(
     initial_q_static: jnp.ndarray | None = None,
     learn_on_failure: bool = True,
     clip_horizon: bool = False,
+    video_path_for_episode: Callable[[int], Path | None] | None = None,
+    video_fps: int = 4,
 ) -> BlockResult:
     """Run n_episodes with theta pinned and q(theta) carried across resets.
 
     Args:
         learn_on_failure: see run_episode docstring (default True).
         clip_horizon: see run_episode docstring (default False).
+        video_path_for_episode: optional callable mapping the inner
+            episode index to a per-episode mp4 output path; None to
+            skip recording. The env must have been constructed with
+            `render_mode='rgb_array'` for frames to be captured.
     """
     rng = np.random.default_rng(seed)
     if initial_q_static is None:
@@ -221,7 +261,11 @@ def run_block(
         q_static = jnp.asarray(initial_q_static, dtype=jnp.float32)
 
     episodes: list[EpisodeResult] = []
-    for _ in range(n_episodes):
+    for ep_idx in range(n_episodes):
+        video_path = (
+            video_path_for_episode(ep_idx)
+            if video_path_for_episode is not None else None
+        )
         result = run_episode(
             env=env,
             planner=planner,
@@ -233,6 +277,8 @@ def run_block(
             rng=rng,
             learn_on_failure=learn_on_failure,
             clip_horizon=clip_horizon,
+            video_path=video_path,
+            video_fps=video_fps,
         )
         episodes.append(result)
         q_static = jnp.asarray(result.final_q_static, dtype=jnp.float32)
@@ -332,6 +378,8 @@ def run_outer_loop(
     show_progress: bool = True,
     progress_desc: str = "outer-loop",
     env_factory: Callable[[dict[str, Any]], Any] | None = None,
+    video_path_for: Callable[[int, int], Path | None] | None = None,
+    video_fps: int = 4,
 ) -> OuterLoopResult:
     """Run m = n_seeds blocks, each with a sampled theta_true and a
     fresh env (independent obs RNG per seed).
@@ -385,12 +433,18 @@ def run_outer_loop(
         # trials; AIF/VBP/PSRL/BeliefQ don't implement it.
         if hasattr(planner, "prepare_trial"):
             planner.prepare_trial(rng)
+        ep_video_path = (
+            (lambda ep, _s=s: video_path_for(_s, ep))
+            if video_path_for is not None else None
+        )
         block = run_block(
             env, planner, theta_true=theta_true, n_episodes=n_episodes,
             horizon=horizon, max_steps=max_steps, deterministic=deterministic,
             seed=seed * 10_000 + s,
             learn_on_failure=learn_on_failure,
             clip_horizon=clip_horizon,
+            video_path_for_episode=ep_video_path,
+            video_fps=video_fps,
         )
         blocks.append(block)
         theta_trues.append(theta_true)

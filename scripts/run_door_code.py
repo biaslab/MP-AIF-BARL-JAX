@@ -47,9 +47,11 @@ def _build_planner(args, K: int, M: int, L: int):
             n_iterations=args.planner_iterations, damping=args.planner_damping,
         )
     if args.planner == "psrl":
-        # PSRL wraps AIFPlanner (same model, differs only in q(theta)
-        # being replaced by a one-hot sample at episode start).
-        return PSRLPlanner(AIFPlanner(
+        # PSRL wraps VBPPlanner — sharp-prior planning; q(theta) is
+        # replaced by a one-hot sample at episode start. Pairs with
+        # OraclePlanner (also VBP-based) so both sharp-θ baselines use
+        # the same inner planner.
+        return PSRLPlanner(VBPPlanner(
             n_iterations=args.planner_iterations, damping=args.planner_damping,
         ))
     if args.planner == "belief_q":
@@ -63,11 +65,16 @@ def _build_planner(args, K: int, M: int, L: int):
             raise ValueError("--rl2-checkpoint is required when --planner rl2")
         return RL2Agent.from_checkpoint(args.rl2_checkpoint, rng_seed=args.seed)
     if args.planner == "boss":
+        # Faithful BOSS: merged-POMDP MCTS with augmented action space
+        # A x K. Reuses BAMCP's MCTS hyperparams since the search
+        # machinery is shared.
         return BOSSPlanner(
-            base_planner=AIFPlanner(
-                n_iterations=args.planner_iterations, damping=args.planner_damping,
-            ),
             n_samples=args.boss_n_samples,
+            n_simulations=args.bamcp_n_simulations,
+            depth=args.bamcp_depth,
+            ucb_c=args.bamcp_ucb_c,
+            gamma=args.bamcp_gamma,
+            rollout_seed=args.seed,
         )
     if args.planner == "bamcp":
         return BAMCPPlanner(
@@ -121,7 +128,8 @@ def main() -> None:
     # BOSS hyperparams
     parser.add_argument(
         "--boss-n-samples", type=int, default=4,
-        help="BOSS theta samples per episode (default 4); n=1 reduces to PSRL",
+        help="BOSS theta samples per episode (default 4); n=1 reduces to "
+             "a single-sample MCTS for the episode",
     )
     # BAMCP / literal-POMCP hyperparams (shared)
     parser.add_argument(

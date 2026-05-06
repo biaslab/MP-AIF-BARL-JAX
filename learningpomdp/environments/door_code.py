@@ -99,40 +99,23 @@ def permutation_parity(perm: tuple[int, ...]) -> int:
 def default_partitions(K: int) -> list[Callable[[tuple[int, ...]], int]]:
     """Default binary partition predicates that uniquely identify S_K.
 
-    For each K in {3, 4, 5}, M is chosen so the M-bit codeword
-    distinguishes every permutation. Each predicate is balanced or
-    near-balanced, and predicates are roughly orthogonal (so visits
-    accumulate independent bits of information).
+    For any K >= 2 we use bits of the lexicographic rank: with
+    M = ceil(log2(K!)) predicates p_b(perm) = bit_b(rank(perm)), the
+    M-bit codeword is rank-by-construction and therefore unique across
+    all K! permutations. Bit 0 (LSB) is always balanced; higher bits
+    become progressively more imbalanced and so leak less information
+    per probe visit. This is the canonical reference scheme; pass
+    `partitions=...` to MiniGridDoorCodeEnv / DoorCodeEnv to inject a
+    hand-tuned alternative when better per-visit information matters.
     """
-    if K == 3:
-        # M=3, 6 perms, 8 codewords (2 unused). Codewords are unique.
-        return [
-            lambda p: int(p[0] < 2),
-            lambda p: int(p[0] % 2 == 0),
-            permutation_parity,
-        ]
-    if K == 4:
-        # M=5, 24 perms, 32 codewords.
-        return [
-            lambda p: int(p[0] < 2),
-            lambda p: int(p[0] % 2 == 0),
-            lambda p: int(p[1] < 2),
-            lambda p: int(p[1] % 2 == 0),
-            permutation_parity,
-        ]
-    # K >= 5: lex-rank bits. Human-readable cell-based predicates don't
-    # generally suffice to uniquely encode S_K; bits of the lexicographic
-    # rank are unique by construction for any K.
-    if K >= 5:
-        n_perms = math.factorial(K)
-        M = math.ceil(math.log2(n_perms))
-        rank_lookup = {p: i for i, p in enumerate(enumerate_permutations(K))}
-        return [
-            (lambda p, b=b: (rank_lookup[p] >> b) & 1) for b in range(M)
-        ]
-    raise NotImplementedError(
-        f"No default partitions for K={K}; supply partitions explicitly."
-    )
+    if K < 2:
+        raise ValueError(f"K must be >= 2, got {K}")
+    n_perms = math.factorial(K)
+    M = math.ceil(math.log2(n_perms))
+    rank_lookup = {p: i for i, p in enumerate(enumerate_permutations(K))}
+    return [
+        (lambda p, b=b: (rank_lookup[p] >> b) & 1) for b in range(M)
+    ]
 
 
 def build_partition_table(
@@ -628,6 +611,17 @@ class DoorCodeEnv:
     @property
     def partitions_uniquely_identify_theta(self) -> bool:
         return self._unique_codewords
+
+    def state_to_cell(self, state: int) -> int:
+        """Identity helper for runner-level cell-counting.
+
+        For graph envs each state already corresponds to a single
+        cell-equivalent (the agent's location is the state itself), so
+        the mapping is identity. Spatial sibling envs (e.g.
+        MiniGridDoorCodeEnv) override this to collapse heading/stage
+        replicas of one cell down to a single index.
+        """
+        return state
 
     def _make_obs(self) -> tuple[np.ndarray, dict[str, np.ndarray]]:
         position = np.zeros(self.n_states)

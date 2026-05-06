@@ -72,3 +72,85 @@ stages:
       - output/door_code/random.json
     outs:
       - output/door_code/figure.pdf
+
+  # M2 — Farama-MiniGrid spatial sibling. Same planner slate as M1
+  # (the planners are environment-agnostic; they consume T/B/goal),
+  # one (K, grid_size) config; all env knobs come from params.yaml's
+  # `minigrid` block.
+  minigrid_door_code:
+    foreach:
+      aif:
+        planner: aif
+      vbp:
+        planner: vbp
+      psrl:
+        planner: psrl
+      belief_q:
+        planner: belief_q
+      boss:
+        planner: boss
+      bamcp:
+        planner: bamcp
+      pomcp:
+        planner: pomcp
+      oracle:
+        planner: oracle
+      random:
+        planner: random
+    do:
+      cmd: >-
+        uv run python scripts/run_minigrid_door_code.py
+        --planner ${item.planner}
+        --K ${minigrid.env.K}
+        --lock-length ${minigrid.env.lock_length}
+        --probe-noise ${minigrid.env.probe_noise}
+        --grid-size ${minigrid.env.grid_size}
+        --slip-prob ${minigrid.env.slip_prob}
+        --agent-view-size ${minigrid.env.agent_view_size}
+        --n-seeds ${minigrid.runner.n_seeds}
+        --n-episodes ${minigrid.runner.n_episodes}
+        --max-steps ${minigrid.runner.max_steps}
+        --horizon ${minigrid.runner.horizon}
+        --seed ${minigrid.runner.seed}
+        --learn-on-failure ${minigrid.runner.learn_on_failure}
+        --clip-horizon ${minigrid.runner.clip_horizon}
+        --planner-iterations ${minigrid.planner.iterations}
+        --planner-damping ${minigrid.planner.damping}
+        --q-lr ${minigrid.planner.q_lr}
+        --q-epsilon ${minigrid.planner.q_epsilon}
+        --q-gamma ${minigrid.planner.q_gamma}
+        --boss-n-samples ${minigrid.planner.boss_n_samples}
+        --bamcp-n-simulations ${minigrid.planner.bamcp_n_simulations}
+        --bamcp-depth ${minigrid.planner.bamcp_depth}
+        --bamcp-ucb-c ${minigrid.planner.bamcp_ucb_c}
+        --bamcp-gamma ${minigrid.planner.bamcp_gamma}
+        --output output/minigrid_door_code/${item.planner}.json
+        --video-dir output/minigrid_door_code/${item.planner}/videos
+        --video-fps ${minigrid.runner.video_fps}
+      deps:
+        - scripts/run_minigrid_door_code.py
+        - learningpomdp/
+      params:
+        - minigrid
+      outs:
+        - output/minigrid_door_code/${item.planner}.json
+        - output/minigrid_door_code/${item.planner}/videos
+
+  plot_minigrid:
+    cmd: >-
+      uv run python scripts/plot_minigrid_door_code.py
+      --input-dir output/minigrid_door_code
+      --output output/minigrid_door_code/figure.pdf
+    deps:
+      - scripts/plot_minigrid_door_code.py
+      - output/minigrid_door_code/aif.json
+      - output/minigrid_door_code/vbp.json
+      - output/minigrid_door_code/psrl.json
+      - output/minigrid_door_code/belief_q.json
+      - output/minigrid_door_code/boss.json
+      - output/minigrid_door_code/bamcp.json
+      - output/minigrid_door_code/pomcp.json
+      - output/minigrid_door_code/oracle.json
+      - output/minigrid_door_code/random.json
+    outs:
+      - output/minigrid_door_code/figure.pdf

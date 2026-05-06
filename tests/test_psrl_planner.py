@@ -3,7 +3,7 @@
 Covers:
 - Episode preparation samples theta correctly from q_static.
 - plan() raises if prepare_episode was never called.
-- plan() with sample s is equivalent to AIFPlanner with sharp prior on s.
+- plan() with sample s is equivalent to VBPPlanner with sharp prior on s.
 - run_block / run_outer_loop drive PSRL through the duck-typed
   prepare_episode hook.
 - PSRL on the door-code env does not visit probes (it commits to a
@@ -27,15 +27,15 @@ from learningpomdp.planning.vbp_planner import VBPPlanner
 
 
 @pytest.fixture(scope="module")
-def aif() -> AIFPlanner:
-    return AIFPlanner()
+def vbp() -> VBPPlanner:
+    return VBPPlanner()
 
 
 # ---------- Episode preparation ----------
 
-def test_prepare_episode_samples_from_sharp_q_static(aif: AIFPlanner) -> None:
+def test_prepare_episode_samples_from_sharp_q_static(vbp: VBPPlanner) -> None:
     """A sharp q(theta) on theta=2 must sample 2 every time."""
-    psrl = PSRLPlanner(aif)
+    psrl = PSRLPlanner(vbp)
     q_static = jnp.zeros(6, dtype=jnp.float32).at[2].set(1.0)
     rng = np.random.default_rng(0)
     for _ in range(20):
@@ -44,9 +44,9 @@ def test_prepare_episode_samples_from_sharp_q_static(aif: AIFPlanner) -> None:
     assert psrl.current_sample == 2
 
 
-def test_prepare_episode_uniform_samples_distributed(aif: AIFPlanner) -> None:
+def test_prepare_episode_uniform_samples_distributed(vbp: VBPPlanner) -> None:
     """Uniform q(theta) over 6 should spread samples across the support."""
-    psrl = PSRLPlanner(aif)
+    psrl = PSRLPlanner(vbp)
     q_static = jnp.ones(6, dtype=jnp.float32) / 6
     rng = np.random.default_rng(0)
     samples = [psrl.prepare_episode(q_static, rng) for _ in range(200)]
@@ -55,8 +55,8 @@ def test_prepare_episode_uniform_samples_distributed(aif: AIFPlanner) -> None:
     )
 
 
-def test_plan_raises_before_prepare(aif: AIFPlanner) -> None:
-    psrl = PSRLPlanner(aif)
+def test_plan_raises_before_prepare(vbp: VBPPlanner) -> None:
+    psrl = PSRLPlanner(vbp)
     env = DoorCodeEnv(K=3, probe_noise=0.0)
     T = jnp.asarray(env.get_transition_tensor(), dtype=jnp.float32)
     B_list = [jnp.asarray(B_c, dtype=jnp.float32) for B_c in env.get_observation_tensors()]
@@ -69,8 +69,8 @@ def test_plan_raises_before_prepare(aif: AIFPlanner) -> None:
                   theta_mask=env.get_modality_registry().theta_dependent_mask)
 
 
-def test_invalid_q_static_rejected(aif: AIFPlanner) -> None:
-    psrl = PSRLPlanner(aif)
+def test_invalid_q_static_rejected(vbp: VBPPlanner) -> None:
+    psrl = PSRLPlanner(vbp)
     rng = np.random.default_rng(0)
     with pytest.raises(ValueError):
         psrl.prepare_episode(jnp.zeros(6, dtype=jnp.float32), rng)
@@ -78,8 +78,8 @@ def test_invalid_q_static_rejected(aif: AIFPlanner) -> None:
 
 # ---------- plan() equivalence ----------
 
-def test_plan_matches_aif_with_sharp_prior(aif: AIFPlanner) -> None:
-    """PSRL with sample=s plans identically to AIF given a one-hot q(theta)
+def test_plan_matches_vbp_with_sharp_prior(vbp: VBPPlanner) -> None:
+    """PSRL with sample=s plans identically to VBP given a one-hot q(theta)
     on s — same env tensors, same goal, same horizon."""
     env = DoorCodeEnv(K=3, probe_noise=0.0)
     T = jnp.asarray(env.get_transition_tensor(), dtype=jnp.float32)
@@ -88,7 +88,7 @@ def test_plan_matches_aif_with_sharp_prior(aif: AIFPlanner) -> None:
     theta_mask = env.get_modality_registry().theta_dependent_mask
     q_state = jnp.zeros(env.n_states, dtype=jnp.float32).at[0].set(1.0)
 
-    psrl = PSRLPlanner(aif)
+    psrl = PSRLPlanner(vbp)
     rng = np.random.default_rng(0)
     sample = psrl.prepare_episode(
         jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static, rng,
@@ -100,20 +100,20 @@ def test_plan_matches_aif_with_sharp_prior(aif: AIFPlanner) -> None:
     ))
 
     sharp = jnp.zeros(env.n_static, dtype=jnp.float32).at[sample].set(1.0)
-    aif_action = np.asarray(aif.plan(
+    vbp_action = np.asarray(vbp.plan(
         q_state, sharp, T, B_list, goal, 3, theta_mask=theta_mask,
     ))
 
-    np.testing.assert_allclose(psrl_action, aif_action, atol=1e-6)
+    np.testing.assert_allclose(psrl_action, vbp_action, atol=1e-6)
 
 
 # ---------- Runner integration ----------
 
-def test_run_block_with_psrl_plays_through(aif: AIFPlanner) -> None:
+def test_run_block_with_psrl_plays_through(vbp: VBPPlanner) -> None:
     """PSRL runs through run_block; prepare_episode is invoked at each
     episode boundary."""
     env = DoorCodeEnv(K=3, probe_noise=0.0)
-    psrl = PSRLPlanner(aif)
+    psrl = PSRLPlanner(vbp)
     block = run_block(
         env, psrl, theta_true=0, n_episodes=4,
         horizon=3, max_steps=2, deterministic=True, seed=0,
@@ -124,14 +124,14 @@ def test_run_block_with_psrl_plays_through(aif: AIFPlanner) -> None:
         assert ep.n_steps >= 1
 
 
-def test_psrl_does_not_visit_probes(aif: AIFPlanner) -> None:
+def test_psrl_does_not_visit_probes(vbp: VBPPlanner) -> None:
     """PSRL commits to a sampled theta and acts greedily; with default
     parameters and a deterministic env it never visits probe stations.
 
     This is a key behavioral distinction from AIF: PSRL learns from
     door outcomes only, AIF learns from probes and door outcomes."""
     env = DoorCodeEnv(K=4, probe_noise=0.2)
-    psrl = PSRLPlanner(aif)
+    psrl = PSRLPlanner(vbp)
     block = run_block(
         env, psrl, theta_true=0, n_episodes=15,
         horizon=3, max_steps=2, deterministic=True, seed=0,
@@ -143,11 +143,11 @@ def test_psrl_does_not_visit_probes(aif: AIFPlanner) -> None:
     )
 
 
-def test_run_outer_loop_with_psrl(aif: AIFPlanner) -> None:
+def test_run_outer_loop_with_psrl(vbp: VBPPlanner) -> None:
     """run_outer_loop creates a fresh planner per call but PSRL needs to
     persist state. Pass a single PSRL instance — prepare_episode is
     called at each episode start so cross-episode state doesn't leak."""
-    psrl = PSRLPlanner(aif)
+    psrl = PSRLPlanner(vbp)
     result = run_outer_loop(
         env_kwargs=dict(K=3, probe_noise=0.0),
         planner=psrl, n_seeds=3, n_episodes=4,
@@ -160,11 +160,11 @@ def test_run_outer_loop_with_psrl(aif: AIFPlanner) -> None:
 
 # ---------- PSRL identifies via door outcomes ----------
 
-def test_psrl_identifies_after_few_door_commits(aif: AIFPlanner) -> None:
+def test_psrl_identifies_after_few_door_commits(vbp: VBPPlanner) -> None:
     """PSRL on K=3 deterministic should identify pi(0) within a few
     episodes via failed-door evidence."""
     env = DoorCodeEnv(K=3, probe_noise=0.0)
-    psrl = PSRLPlanner(aif)
+    psrl = PSRLPlanner(vbp)
     block = run_block(
         env, psrl, theta_true=2, n_episodes=10,
         horizon=3, max_steps=2, deterministic=True, seed=0,
@@ -178,11 +178,11 @@ def test_psrl_identifies_after_few_door_commits(aif: AIFPlanner) -> None:
     )
 
 
-# ---------- VBP also implements the Planner protocol ----------
+# ---------- AIF also implements the Planner protocol ----------
 
-def test_psrl_wraps_vbp_too(aif: AIFPlanner) -> None:
-    """PSRL should be base-planner-agnostic; wrap VBP and run."""
-    psrl = PSRLPlanner(VBPPlanner())
+def test_psrl_wraps_aif_too() -> None:
+    """PSRL should be base-planner-agnostic; wrap AIF and run."""
+    psrl = PSRLPlanner(AIFPlanner())
     env = DoorCodeEnv(K=3, probe_noise=0.0)
     block = run_block(
         env, psrl, theta_true=0, n_episodes=4,

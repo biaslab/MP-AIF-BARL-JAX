@@ -34,10 +34,11 @@ Notes:
   (door_code) this collapses to argmax; for envs with stochastic T
   (minigrid_door_code with slip_prob>0) this is required for correct
   rollouts.
-- B_position is identity in our envs, so the position observation is
-  the next state. We include it in the tree history key so sibling
-  successors of a stochastic transition create distinct tree branches
-  rather than collapsing onto the same (probe, outcome) bucket.
+- The tree history key uses the *view-index* emitted by B_position, not
+  the latent next_state. door_code has identity B_position so view ==
+  state and behavior is unchanged; minigrid has many-to-one B_position
+  so siblings sharing a view collapse to the same branch (matching what
+  the agent actually observes).
 - The reward signal is the same SUCCESS=+1 / FAILURE=-1 / NEUTRAL=0 we
   already use.
 """
@@ -133,14 +134,15 @@ class BAMCPPlanner:
     @staticmethod
     def _step(
         state: int, theta: int, action: int,
-        T: np.ndarray, B_probe: np.ndarray, B_outcome: np.ndarray,
+        T: np.ndarray, B_position: np.ndarray,
+        B_probe: np.ndarray, B_outcome: np.ndarray,
         probe_state_set: set[int], rng: np.random.Generator,
     ) -> tuple[int, int, float]:
         """Take one env step in the rollout. Returns (next_state,
-        obs_idx, reward). obs_idx packs (next_state, probe_obs,
-        outcome_obs) so the tree history distinguishes successors of
-        stochastic transitions (slip in minigrid) as well as noisy
-        probe / outcome readings.
+        obs_idx, reward). obs_idx packs (view_idx, probe_obs,
+        outcome_obs) where view_idx is what B_position emits for the
+        sampled next_state — distinct latent states that share a view
+        share a tree branch (correct under partial observability).
         """
         next_state_dist = T[:, state, theta, action]
         # Sample successor from T. For one-hot T this is argmax-equivalent;
@@ -166,12 +168,15 @@ class BAMCPPlanner:
         else:
             reward = 0.0
 
-        # Pack (next_state, probe_obs, outcome_obs) into a single int for
+        # Pack (view_idx, probe_obs, outcome_obs) into a single int for
         # the tree key. probe_obs in {-1,0,1} maps to {0,1,2}; outcome in
-        # {0,1,2}. next_state lives at the top so siblings under a
-        # stochastic transition create distinct tree branches.
+        # {0,1,2}. view_idx is the position-channel observation: identity
+        # in door_code (so view_idx == next_state), many-to-one in
+        # minigrid (so aliased states share a branch — what the agent
+        # actually observes).
+        view_idx = int(np.argmax(B_position[:, next_state]))
         probe_key = probe_obs + 1 if probe_obs >= 0 else 0
-        obs_idx = next_state * 9 + probe_key * 3 + outcome_obs
+        obs_idx = view_idx * 9 + probe_key * 3 + outcome_obs
         return next_state, obs_idx, reward
 
     # ----- main planning -----
@@ -187,16 +192,22 @@ class BAMCPPlanner:
         theta_mask=None,
     ) -> jnp.ndarray:
         # Convert to numpy for fast Python-loop access.
-        T_np = np.asarray(T, dtype=np.float32)
+        T_np = np.asarray(T, dtype=np.float64)
+        B_position = np.asarray(B_list[0], dtype=np.float64)  # (n_views, n_states)
         B_probe = np.asarray(B_list[1], dtype=np.float64)  # (3, n_states, K!)
         B_outcome = np.asarray(B_list[2], dtype=np.float64)  # (3, n_states)
         q_state_np = np.asarray(q_state, dtype=np.float64)
         q_static_np = np.asarray(q_static, dtype=np.float64)
-        # Renormalize to guard against float32 -> float64 sum drift.
+        # Renormalize to guard against float32 -> float64 sum drift; the
+        # runner hands us jnp.float32 arrays, and rng.choice's tolerance
+        # (~1.49e-8) is tighter than the worst-case round-trip error
+        # (e.g. 0.9+0.1 in float32 -> 0.99999998 in float64).
         q_static_np = q_static_np / q_static_np.sum()
+        q_state_np = q_state_np / q_state_np.sum()
+        T_np = T_np / T_np.sum(axis=0, keepdims=True)
+        B_probe = B_probe / B_probe.sum(axis=0, keepdims=True)
 
-        # MAP root state (in our env q_state collapses to a one-hot).
-        root_state = int(np.argmax(q_state_np))
+        n_states = q_state_np.shape[0]
         n_actions = T_np.shape[3]
         n_static = q_static_np.shape[0]
 
@@ -211,11 +222,17 @@ class BAMCPPlanner:
         # Effective depth bounded by both `self.depth` and `horizon`.
         max_depth = min(self.depth, max(horizon, 1))
 
-        # Literal-POMCP: sample theta once per plan() call.
+        # Literal-POMCP: sample theta and root state once per plan() call.
+        # Default BAMCP: resample both at the start of every simulation.
         theta_fixed = (
             None
             if self.resample_theta_per_sim
             else int(self._rng.choice(n_static, p=q_static_np))
+        )
+        root_state_fixed = (
+            None
+            if self.resample_theta_per_sim
+            else int(self._rng.choice(n_states, p=q_state_np))
         )
 
         root = _Node()
@@ -223,11 +240,14 @@ class BAMCPPlanner:
         for _ in range(self.n_simulations):
             if self.resample_theta_per_sim:
                 theta = int(self._rng.choice(n_static, p=q_static_np))
+                root_state = int(self._rng.choice(n_states, p=q_state_np))
             else:
                 theta = theta_fixed
+                root_state = root_state_fixed
             self._simulate(
                 root, root_state, theta, max_depth,
-                T_np, B_probe, B_outcome, probe_state_set, n_actions,
+                T_np, B_position, B_probe, B_outcome,
+                probe_state_set, n_actions,
             )
 
         # Action distribution from visit counts.
@@ -247,6 +267,7 @@ class BAMCPPlanner:
         theta: int,
         depth: int,
         T: np.ndarray,
+        B_position: np.ndarray,
         B_probe: np.ndarray,
         B_outcome: np.ndarray,
         probe_state_set: set[int],
@@ -264,7 +285,7 @@ class BAMCPPlanner:
             action = max(range(n_actions), key=lambda a: node.ucb_score(a, self.ucb_c))
 
         next_state, obs_idx, reward = self._step(
-            state, theta, action, T, B_probe, B_outcome,
+            state, theta, action, T, B_position, B_probe, B_outcome,
             probe_state_set, self._rng,
         )
 
@@ -279,7 +300,8 @@ class BAMCPPlanner:
                 # Random rollout from leaf (a la POMCP).
                 rollout_value = self._rollout(
                     next_state, theta, depth - 1,
-                    T, B_probe, B_outcome, probe_state_set, n_actions,
+                    T, B_position, B_probe, B_outcome,
+                    probe_state_set, n_actions,
                 )
                 value = reward + self.gamma * rollout_value
                 # Bookkeeping for the new child? POMCP bookkeeps only the
@@ -289,7 +311,8 @@ class BAMCPPlanner:
                 child = node.children[child_key]
                 future_value = self._simulate(
                     child, next_state, theta, depth - 1,
-                    T, B_probe, B_outcome, probe_state_set, n_actions,
+                    T, B_position, B_probe, B_outcome,
+                    probe_state_set, n_actions,
                 )
                 value = reward + self.gamma * future_value
 
@@ -306,6 +329,7 @@ class BAMCPPlanner:
         theta: int,
         depth: int,
         T: np.ndarray,
+        B_position: np.ndarray,
         B_probe: np.ndarray,
         B_outcome: np.ndarray,
         probe_state_set: set[int],
@@ -317,7 +341,7 @@ class BAMCPPlanner:
         for _ in range(depth):
             action = int(self._rng.integers(0, n_actions))
             next_state, obs_idx, reward = self._step(
-                state, theta, action, T, B_probe, B_outcome,
+                state, theta, action, T, B_position, B_probe, B_outcome,
                 probe_state_set, self._rng,
             )
             total += gamma_t * reward

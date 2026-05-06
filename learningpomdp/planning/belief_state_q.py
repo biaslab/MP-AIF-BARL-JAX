@@ -152,7 +152,13 @@ class BeliefStateQLearner:
         horizon: int,
         theta_mask=None,
     ) -> jnp.ndarray:
-        x_idx = int(np.asarray(q_state).argmax())
+        # Sample x_idx ~ q_state. Identity B_position envs (door_code)
+        # produce a one-hot q_state, so this collapses to argmax;
+        # many-to-one B_position (minigrid) leaves q_state multimodal,
+        # and sampling avoids picking an arbitrary aliased mode.
+        q_state_np = np.asarray(q_state, dtype=np.float64)
+        q_state_np = q_state_np / q_state_np.sum()
+        x_idx = int(self._rng.choice(q_state_np.shape[0], p=q_state_np))
         q_static_np = np.asarray(q_static, dtype=np.float64)
         feature = self._belief_feature(x_idx, q_static_np)
 
@@ -176,7 +182,11 @@ class BeliefStateQLearner:
     ) -> None:
         if self._pending is None:
             return
-        x_idx_new = int(np.asarray(q_state_new).argmax())
+        # Match plan()'s sampling treatment so the bootstrap feature is
+        # drawn from the same distribution as the on-policy feature.
+        q_state_np_new = np.asarray(q_state_new, dtype=np.float64)
+        q_state_np_new = q_state_np_new / q_state_np_new.sum()
+        x_idx_new = int(self._rng.choice(q_state_np_new.shape[0], p=q_state_np_new))
         q_static_np_new = np.asarray(q_static_new, dtype=np.float64)
         next_feature = self._belief_feature(x_idx_new, q_static_np_new)
         max_next_q = 0.0 if terminated else float(self.Q[next_feature].max())

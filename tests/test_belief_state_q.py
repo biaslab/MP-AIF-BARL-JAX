@@ -216,6 +216,35 @@ def test_belief_feature_l2_tracks_both_cells() -> None:
     assert ent_bin == 0  # sharp
 
 
+def test_plan_samples_x_idx_under_multimodal_q_state() -> None:
+    """plan() must sample x_idx ~ q_state, not argmax. With a uniform
+    q_state over two states, pending features across many calls must
+    include both state indices — otherwise argmax silently picks one
+    aliased mode (the bug under many-to-one B_position in minigrid).
+    """
+    K = 3
+    M = 3
+    learner = BeliefStateQLearner(K=K, M=M, epsilon=0.0, rng_seed=0)
+    n_states = learner.n_states
+    # Uniform belief over states 0 and 1.
+    q_state = jnp.zeros(n_states, dtype=jnp.float32)
+    q_state = q_state.at[0].set(0.5).at[1].set(0.5)
+    q_static = jnp.ones(learner.n_static, dtype=jnp.float32) / learner.n_static
+
+    seen_state_indices: set[int] = set()
+    for _ in range(200):
+        learner.plan(
+            q_state, q_static,
+            T=None, B_list=None, goal=None, horizon=1,
+        )
+        # _pending = (x_idx, map_pi0, ..., ent_bin, action).
+        seen_state_indices.add(learner._pending[0])
+
+    assert seen_state_indices == {0, 1}, (
+        f"plan() didn't sample both modes of q_state; saw {seen_state_indices}"
+    )
+
+
 def test_l2_runner_drives_q_table_population() -> None:
     """At L=2, the Q-learner runs through run_block without crashing
     and updates Q-table entries."""

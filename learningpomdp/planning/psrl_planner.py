@@ -28,12 +28,12 @@ class PSRLPlanner:
     """Planner wrapper that samples theta once per episode and plans
     deterministically against that sample.
 
-    Wraps any model-based base planner (AIFPlanner, VBPPlanner). Calls
+    Wraps any model-based base planner (VBPPlanner, AIFPlanner). Calls
     to plan() forward to the base planner with q_static replaced by a
     one-hot on the sampled theta_idx; q_state is unchanged.
 
     Usage:
-        psrl = PSRLPlanner(AIFPlanner())
+        psrl = PSRLPlanner(VBPPlanner())
         # at episode start (runner does this if prepare_episode exists):
         psrl.prepare_episode(q_static, rng)
         # during the episode, plan() picks up the sample:

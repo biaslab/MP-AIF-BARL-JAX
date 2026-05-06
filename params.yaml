@@ -2,13 +2,13 @@
 # Edit values here, then `dvc repro` reruns affected stages.
 
 env:
-  K: 4              # number of doors / symbols
-  lock_length: 2    # doors to open in sequence per episode
+  K: 3              # number of doors / symbols
+  lock_length: 1    # doors to open in sequence per episode
   probe_noise: 0.2  # per-probe bit-flip probability in [0, 0.5]
 
 runner:
-  n_seeds: 20       # outer-loop theta_true samples (m)
-  n_episodes: 30    # episodes per block (n)
+  n_seeds: 50       # outer-loop theta_true samples (m)
+  n_episodes: 40    # episodes per block (n)
   max_steps: 4      # max env steps per episode
   horizon: 4        # model-based planning horizon
   clip_horizon: true  # cap the per-step planning horizon to remaining
@@ -53,3 +53,42 @@ rl2:
   gamma: 0.99
   gae_lambda: 0.95
   seed: 0
+
+# M2 — Farama-MiniGrid-backed spatial sibling of door_code. Small-grid
+# ablation (one (K, grid_size) cell, 4-planner subset). All env knobs
+# surfaced here; nothing hard-coded inside MiniGridDoorCodeEnv beyond
+# the protocol-required defaults.
+minigrid:
+  env:
+    K: 2              # M2 roadmap MiniGrid Door-Code config
+    lock_length: 1    # open one door correctly
+    grid_size: 5
+    slip_prob: 0.1    # uniform random over 6 underlying MG actions w.p. slip_prob
+    probe_noise: 0.1  # per-probe bit-flip probability in [0, 0.5]
+    agent_view_size: 3 # 3x3 partial FOV (must be odd, >= 3)
+  runner:
+    n_seeds: 4        # outer-loop theta_true samples (m)
+    n_episodes: 8     # episodes per block (n)
+    max_steps: 25     # probe → toggle → walk-through-door → goal needs
+                      # slack for slip and suboptimal initial probing
+    horizon: 10       # AIF/VBP planning horizon
+    clip_horizon: true
+    seed: 0
+    learn_on_failure: false
+    video_fps: 4      # mp4 frame rate for the per-episode recordings
+  planner:
+    # Model-based planners (AIF, VBP, PSRL, BOSS, Oracle):
+    iterations: 80
+    damping: 0.9
+    # Tabular Bayes-adaptive Q (BeliefQ):
+    q_lr: 0.2
+    q_epsilon: 0.2
+    q_gamma: 0.99
+    # BOSS — sample N thetas / episode, optimistic combination:
+    boss_n_samples: 4
+    # BAMCP / BA-POMCP. POMCP-literal ablation reuses these (only the
+    # resample_theta_per_sim flag differs at the call site):
+    bamcp_n_simulations: 256
+    bamcp_depth: 15
+    bamcp_ucb_c: 1.0
+    bamcp_gamma: 0.99
