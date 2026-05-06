@@ -11,8 +11,8 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: 3269d4e004f782051dc14d43badf5fb3.dir
-      size: 669381
+      md5: ae3da19591f35c75171e97975b7a0e7f.dir
+      size: 669954
       nfiles: 89
     - path: scripts/run_door_code.py
       hash: md5
@@ -59,8 +59,8 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: 3269d4e004f782051dc14d43badf5fb3.dir
-      size: 669381
+      md5: ae3da19591f35c75171e97975b7a0e7f.dir
+      size: 669954
       nfiles: 89
     - path: scripts/run_door_code.py
       hash: md5
@@ -107,8 +107,8 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: 3269d4e004f782051dc14d43badf5fb3.dir
-      size: 669381
+      md5: ae3da19591f35c75171e97975b7a0e7f.dir
+      size: 669954
       nfiles: 89
     - path: scripts/run_door_code.py
       hash: md5
@@ -155,8 +155,8 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: 3269d4e004f782051dc14d43badf5fb3.dir
-      size: 669381
+      md5: ae3da19591f35c75171e97975b7a0e7f.dir
+      size: 669954
       nfiles: 89
     - path: scripts/run_door_code.py
       hash: md5
@@ -202,8 +202,8 @@ stages:
       size: 73474
     - path: output/door_code/bamcp.json
       hash: md5
-      md5: 9a64ab947a08c054d001d2b522e8dec1
-      size: 72646
+      md5: ea0040f5de5a1f1b5ef6e16d93b82409
+      size: 72232
     - path: output/door_code/belief_q.json
       hash: md5
       md5: 18ec80630ea7013624c81aa13f22b5e9
@@ -218,8 +218,8 @@ stages:
       size: 62564
     - path: output/door_code/pomcp.json
       hash: md5
-      md5: 9137c845f32a9cb95c91af6c53245d51
-      size: 64438
+      md5: 23bac5a53fc36110ae6fac50c627d16f
+      size: 65249
     - path: output/door_code/psrl.json
       hash: md5
       md5: 092d02cba3bee4048c43152792d029ed
@@ -239,8 +239,8 @@ stages:
     outs:
     - path: output/door_code/figure.pdf
       hash: md5
-      md5: 0c2b6e2e3a6da5437680644a26315af5
-      size: 31027
+      md5: 1885506667718c28bbed86b0aabe2d53
+      size: 30833
   door_code@boss:
     cmd: uv run python scripts/run_door_code.py --planner boss --K 4 
       --lock-length 2 --probe-noise 0.2 --n-seeds 20 --n-episodes 30 --max-steps
@@ -252,8 +252,8 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: 3269d4e004f782051dc14d43badf5fb3.dir
-      size: 669381
+      md5: ae3da19591f35c75171e97975b7a0e7f.dir
+      size: 669954
       nfiles: 89
     - path: scripts/run_door_code.py
       hash: md5
@@ -300,8 +300,8 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: 3269d4e004f782051dc14d43badf5fb3.dir
-      size: 669381
+      md5: ae3da19591f35c75171e97975b7a0e7f.dir
+      size: 669954
       nfiles: 89
     - path: scripts/run_door_code.py
       hash: md5
@@ -335,8 +335,8 @@ stages:
     outs:
     - path: output/door_code/pomcp.json
       hash: md5
-      md5: 9137c845f32a9cb95c91af6c53245d51
-      size: 64438
+      md5: 23bac5a53fc36110ae6fac50c627d16f
+      size: 65249
   minigrid_door_code@belief_q:
     cmd: uv run python scripts/run_minigrid_door_code.py --planner belief_q --K 
       4 --lock-length 2 --probe-noise 0.2 --grid-size 7 --slip-prob 0.1 
@@ -400,8 +400,8 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: 3269d4e004f782051dc14d43badf5fb3.dir
-      size: 669381
+      md5: ae3da19591f35c75171e97975b7a0e7f.dir
+      size: 669954
       nfiles: 89
     - path: scripts/run_door_code.py
       hash: md5
@@ -435,8 +435,8 @@ stages:
     outs:
     - path: output/door_code/bamcp.json
       hash: md5
-      md5: 9a64ab947a08c054d001d2b522e8dec1
-      size: 72646
+      md5: ea0040f5de5a1f1b5ef6e16d93b82409
+      size: 72232
   door_code@oracle:
     cmd: uv run python scripts/run_door_code.py --planner oracle --K 4 
       --lock-length 2 --probe-noise 0.2 --n-seeds 20 --n-episodes 30 --max-steps
@@ -448,8 +448,8 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: 3269d4e004f782051dc14d43badf5fb3.dir
-      size: 669381
+      md5: ae3da19591f35c75171e97975b7a0e7f.dir
+      size: 669954
       nfiles: 89
     - path: scripts/run_door_code.py
       hash: md5
@@ -496,8 +496,8 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: 3269d4e004f782051dc14d43badf5fb3.dir
-      size: 669381
+      md5: ae3da19591f35c75171e97975b7a0e7f.dir
+      size: 669954
       nfiles: 89
     - path: scripts/run_door_code.py
       hash: md5

@@ -30,10 +30,14 @@ the same MCTS machinery — it isolates the contribution of the
 theta-aware sampling step from the contribution of tree search alone.
 
 Notes:
-- We work in a "discrete deterministic env" approximation: T is one-hot
-  per (x, theta, action) so we can pick the next state by argmax. Probe
-  noise is the only stochasticity; we sample probe-bit outcomes during
-  rollouts using B_probe.
+- Successors are sampled from T(.|x, theta, a). For envs with one-hot T
+  (door_code) this collapses to argmax; for envs with stochastic T
+  (minigrid_door_code with slip_prob>0) this is required for correct
+  rollouts.
+- B_position is identity in our envs, so the position observation is
+  the next state. We include it in the tree history key so sibling
+  successors of a stochastic transition create distinct tree branches
+  rather than collapsing onto the same (probe, outcome) bucket.
 - The reward signal is the same SUCCESS=+1 / FAILURE=-1 / NEUTRAL=0 we
   already use.
 """
@@ -133,15 +137,15 @@ class BAMCPPlanner:
         probe_state_set: set[int], rng: np.random.Generator,
     ) -> tuple[int, int, float]:
         """Take one env step in the rollout. Returns (next_state,
-        obs_idx, reward). obs_idx encodes whatever observation the agent
-        would get to distinguish belief-tree branches; we use a compact
-        (probe_bit, outcome) encoding.
-
-        Discrete deterministic transition T (we know it's one-hot per
-        (state, theta, action) for the door-code env).
+        obs_idx, reward). obs_idx packs (next_state, probe_obs,
+        outcome_obs) so the tree history distinguishes successors of
+        stochastic transitions (slip in minigrid) as well as noisy
+        probe / outcome readings.
         """
         next_state_dist = T[:, state, theta, action]
-        next_state = int(np.argmax(next_state_dist))
+        # Sample successor from T. For one-hot T this is argmax-equivalent;
+        # for stochastic T (slip_prob>0) we need the actual sample.
+        next_state = int(rng.choice(next_state_dist.shape[0], p=next_state_dist))
 
         # Probe channel: theta-conditional at probe states
         if next_state in probe_state_set:
@@ -162,12 +166,12 @@ class BAMCPPlanner:
         else:
             reward = 0.0
 
-        # Observation index used to key tree children: combine probe and outcome.
-        # outcome has cardinality 3, probe has 3 (or "neutral=-1"). Pack
-        # them into a single int.
-        # Range: probe_obs in {-1, 0, 1} maps to {0, 1, 2}; outcome in {0,1,2}.
+        # Pack (next_state, probe_obs, outcome_obs) into a single int for
+        # the tree key. probe_obs in {-1,0,1} maps to {0,1,2}; outcome in
+        # {0,1,2}. next_state lives at the top so siblings under a
+        # stochastic transition create distinct tree branches.
         probe_key = probe_obs + 1 if probe_obs >= 0 else 0
-        obs_idx = probe_key * 3 + outcome_obs
+        obs_idx = next_state * 9 + probe_key * 3 + outcome_obs
         return next_state, obs_idx, reward
 
     # ----- main planning -----

@@ -112,3 +112,66 @@ def test_resample_flag_changes_behaviour_under_diffuse_prior() -> None:
         f"resample flag had no effect: bamcp={bamcp_dist}, "
         f"literal={literal_dist}"
     )
+
+
+def test_step_samples_stochastic_transitions() -> None:
+    """When T(.|s,theta,a) is stochastic, _step must sample (not argmax)
+    or stochastic-T envs (e.g. minigrid with slip_prob>0) collapse to a
+    deterministic-T proxy and the rollout under-explores the slip mass.
+    """
+    n_states = 3
+    T = np.zeros((n_states, n_states, 1, 1), dtype=np.float64)
+    T[1, 0, 0, 0] = 0.7
+    T[2, 0, 0, 0] = 0.3
+    # Trivial probe / outcome (no signal): NEUTRAL emit at every state.
+    B_probe = np.zeros((3, n_states, 1), dtype=np.float64)
+    B_probe[2, :, :] = 1.0
+    B_outcome = np.zeros((3, n_states), dtype=np.float64)
+    B_outcome[0, :] = 1.0
+
+    rng = np.random.default_rng(0)
+    counts = {1: 0, 2: 0}
+    for _ in range(2000):
+        nxt, _, _ = BAMCPPlanner._step(
+            state=0, theta=0, action=0,
+            T=T, B_probe=B_probe, B_outcome=B_outcome,
+            probe_state_set=set(), rng=rng,
+        )
+        counts[nxt] = counts.get(nxt, 0) + 1
+    # Expected ~1400 / ~600 for 2000 draws at 0.7/0.3 split. Under argmax
+    # we'd see 2000/0.
+    assert 1200 < counts[1] < 1600, f"state-1 count off: {counts}"
+    assert 400 < counts[2] < 800, f"state-2 count off: {counts}"
+
+
+def test_tree_keys_distinguish_successors_under_stochastic_T() -> None:
+    """The tree history must branch on the position observation so that
+    siblings of a stochastic transition build separate subtrees. With
+    B_position = identity, position obs == next_state, and obs_idx packs
+    next_state * 9 + .... So distinct successors give distinct obs_idx.
+    """
+    n_states = 3
+    T = np.zeros((n_states, n_states, 1, 1), dtype=np.float64)
+    T[1, 0, 0, 0] = 0.7
+    T[2, 0, 0, 0] = 0.3
+    B_probe = np.zeros((3, n_states, 1), dtype=np.float64)
+    B_probe[2, :, :] = 1.0
+    B_outcome = np.zeros((3, n_states), dtype=np.float64)
+    B_outcome[0, :] = 1.0
+
+    rng = np.random.default_rng(0)
+    seen_obs_idx_per_next_state: dict[int, set[int]] = {1: set(), 2: set()}
+    for _ in range(200):
+        nxt, obs_idx, _ = BAMCPPlanner._step(
+            state=0, theta=0, action=0,
+            T=T, B_probe=B_probe, B_outcome=B_outcome,
+            probe_state_set=set(), rng=rng,
+        )
+        seen_obs_idx_per_next_state[nxt].add(obs_idx)
+
+    obs_for_1 = seen_obs_idx_per_next_state[1]
+    obs_for_2 = seen_obs_idx_per_next_state[2]
+    assert obs_for_1.isdisjoint(obs_for_2), (
+        f"obs_idx collides across distinct successors — tree would "
+        f"merge stochastic siblings: state1={obs_for_1}, state2={obs_for_2}"
+    )
