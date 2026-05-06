@@ -614,6 +614,18 @@ class DoorCodeEnv:
         return self._agent_state
 
     @property
+    def start_state_index(self) -> int:
+        return self._START
+
+    @property
+    def success_state_index(self) -> int:
+        return self._SUCCESS
+
+    @property
+    def failure_state_index(self) -> int:
+        return self._FAILURE
+
+    @property
     def partitions_uniquely_identify_theta(self) -> bool:
         return self._unique_codewords
 

@@ -28,11 +28,14 @@ planner:
   q_gamma: 0.99
   # BOSS — sample K thetas / episode, optimistic combination
   boss_n_samples: 4
-  # POMCP — Monte-Carlo tree search over belief
-  pomcp_n_simulations: 256
-  pomcp_depth: 6
-  pomcp_ucb_c: 1.0
-  pomcp_gamma: 0.99
+  # BAMCP / BA-POMCP — Monte-Carlo tree search over belief, with theta
+  # ~ q(theta) resampled per simulation. The literal-POMCP ablation
+  # (--planner pomcp) reuses these same hyperparams; only the
+  # resample_theta_per_sim flag differs (False instead of True).
+  bamcp_n_simulations: 256
+  bamcp_depth: 6
+  bamcp_ucb_c: 1.0
+  bamcp_gamma: 0.99
 
 rl2:
   # PPO meta-training for the RL² baseline. The training stage produces

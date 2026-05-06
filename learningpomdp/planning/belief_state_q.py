@@ -43,8 +43,17 @@ class BeliefStateQLearner:
     """Tabular Q-learning over a discretized belief feature.
 
     Args:
-        K: number of doors / symbols.
-        M: number of probe stations.
+        K: number of doors / symbols (used for the MAP-pi(stage)
+            feature dimension; independent of env state space).
+        M: number of probe stations (used as a default for n_states
+            when not overridden, matching the door-code shape).
+        L: lock length.
+        n_states: override env state-space size. Defaults to L + M + 2
+            (door_code.py shape). Pass the actual env n_states for
+            envs with a different state space (e.g. spatial minigrid).
+        n_actions: override env action-space size. Defaults to M + K
+            (door_code.py shape). Pass the actual env n_actions for
+            envs with a different action space.
         lr: TD learning rate.
         epsilon: exploration probability for epsilon-greedy.
         gamma: discount factor.
@@ -58,6 +67,8 @@ class BeliefStateQLearner:
         K: int,
         M: int,
         L: int = 1,
+        n_states: int | None = None,
+        n_actions: int | None = None,
         lr: float = 0.1,
         epsilon: float = 0.2,
         gamma: float = 0.99,
@@ -66,8 +77,8 @@ class BeliefStateQLearner:
         self.K = K
         self.M = M
         self.L = L
-        self.n_states = L + M + 2
-        self.n_actions = M + K
+        self.n_states = n_states if n_states is not None else L + M + 2
+        self.n_actions = n_actions if n_actions is not None else M + K
         self.n_static = math.factorial(K)
         self.lr = lr
         self.epsilon = epsilon

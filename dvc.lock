@@ -5,19 +5,19 @@ stages:
       --lock-length 2 --probe-noise 0.2 --n-seeds 20 --n-episodes 30 --max-steps
       4 --horizon 4 --seed 0 --planner-iterations 150 --planner-damping 0.9 
       --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 --boss-n-samples 4 
-      --pomcp-n-simulations 256 --pomcp-depth 6 --pomcp-ucb-c 1.0 --pomcp-gamma 
+      --bamcp-n-simulations 256 --bamcp-depth 6 --bamcp-ucb-c 1.0 --bamcp-gamma 
       0.99 --learn-on-failure false --clip-horizon true --output 
       output/door_code/aif.json
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: b8bc921cc5c8e50789ab606aeb502290.dir
-      size: 599525
-      nfiles: 82
+      md5: 3269d4e004f782051dc14d43badf5fb3.dir
+      size: 669381
+      nfiles: 89
     - path: scripts/run_door_code.py
       hash: md5
-      md5: 6dc34f8369c256af6089fa36ea67a6cc
-      size: 10049
+      md5: 7c460a1f53746f19894e5babff263d8d
+      size: 11132
     params:
       params.yaml:
         env:
@@ -31,10 +31,10 @@ stages:
           q_epsilon: 0.2
           q_gamma: 0.99
           boss_n_samples: 4
-          pomcp_n_simulations: 256
-          pomcp_depth: 6
-          pomcp_ucb_c: 1.0
-          pomcp_gamma: 0.99
+          bamcp_n_simulations: 256
+          bamcp_depth: 6
+          bamcp_ucb_c: 1.0
+          bamcp_gamma: 0.99
         runner:
           n_seeds: 20
           n_episodes: 30
@@ -53,19 +53,19 @@ stages:
       --lock-length 2 --probe-noise 0.2 --n-seeds 20 --n-episodes 30 --max-steps
       4 --horizon 4 --seed 0 --planner-iterations 150 --planner-damping 0.9 
       --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 --boss-n-samples 4 
-      --pomcp-n-simulations 256 --pomcp-depth 6 --pomcp-ucb-c 1.0 --pomcp-gamma 
+      --bamcp-n-simulations 256 --bamcp-depth 6 --bamcp-ucb-c 1.0 --bamcp-gamma 
       0.99 --learn-on-failure false --clip-horizon true --output 
       output/door_code/vbp.json
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: b8bc921cc5c8e50789ab606aeb502290.dir
-      size: 599525
-      nfiles: 82
+      md5: 3269d4e004f782051dc14d43badf5fb3.dir
+      size: 669381
+      nfiles: 89
     - path: scripts/run_door_code.py
       hash: md5
-      md5: 6dc34f8369c256af6089fa36ea67a6cc
-      size: 10049
+      md5: 7c460a1f53746f19894e5babff263d8d
+      size: 11132
     params:
       params.yaml:
         env:
@@ -79,10 +79,10 @@ stages:
           q_epsilon: 0.2
           q_gamma: 0.99
           boss_n_samples: 4
-          pomcp_n_simulations: 256
-          pomcp_depth: 6
-          pomcp_ucb_c: 1.0
-          pomcp_gamma: 0.99
+          bamcp_n_simulations: 256
+          bamcp_depth: 6
+          bamcp_ucb_c: 1.0
+          bamcp_gamma: 0.99
         runner:
           n_seeds: 20
           n_episodes: 30
@@ -101,19 +101,19 @@ stages:
       --lock-length 2 --probe-noise 0.2 --n-seeds 20 --n-episodes 30 --max-steps
       4 --horizon 4 --seed 0 --planner-iterations 150 --planner-damping 0.9 
       --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 --boss-n-samples 4 
-      --pomcp-n-simulations 256 --pomcp-depth 6 --pomcp-ucb-c 1.0 --pomcp-gamma 
+      --bamcp-n-simulations 256 --bamcp-depth 6 --bamcp-ucb-c 1.0 --bamcp-gamma 
       0.99 --learn-on-failure false --clip-horizon true --output 
       output/door_code/psrl.json
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: b8bc921cc5c8e50789ab606aeb502290.dir
-      size: 599525
-      nfiles: 82
+      md5: 3269d4e004f782051dc14d43badf5fb3.dir
+      size: 669381
+      nfiles: 89
     - path: scripts/run_door_code.py
       hash: md5
-      md5: 6dc34f8369c256af6089fa36ea67a6cc
-      size: 10049
+      md5: 7c460a1f53746f19894e5babff263d8d
+      size: 11132
     params:
       params.yaml:
         env:
@@ -127,10 +127,10 @@ stages:
           q_epsilon: 0.2
           q_gamma: 0.99
           boss_n_samples: 4
-          pomcp_n_simulations: 256
-          pomcp_depth: 6
-          pomcp_ucb_c: 1.0
-          pomcp_gamma: 0.99
+          bamcp_n_simulations: 256
+          bamcp_depth: 6
+          bamcp_ucb_c: 1.0
+          bamcp_gamma: 0.99
         runner:
           n_seeds: 20
           n_episodes: 30
@@ -149,19 +149,19 @@ stages:
       --lock-length 2 --probe-noise 0.2 --n-seeds 20 --n-episodes 30 --max-steps
       4 --horizon 4 --seed 0 --planner-iterations 150 --planner-damping 0.9 
       --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 --boss-n-samples 4 
-      --pomcp-n-simulations 256 --pomcp-depth 6 --pomcp-ucb-c 1.0 --pomcp-gamma 
+      --bamcp-n-simulations 256 --bamcp-depth 6 --bamcp-ucb-c 1.0 --bamcp-gamma 
       0.99 --learn-on-failure false --clip-horizon true --output 
       output/door_code/belief_q.json
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: b8bc921cc5c8e50789ab606aeb502290.dir
-      size: 599525
-      nfiles: 82
+      md5: 3269d4e004f782051dc14d43badf5fb3.dir
+      size: 669381
+      nfiles: 89
     - path: scripts/run_door_code.py
       hash: md5
-      md5: 6dc34f8369c256af6089fa36ea67a6cc
-      size: 10049
+      md5: 7c460a1f53746f19894e5babff263d8d
+      size: 11132
     params:
       params.yaml:
         env:
@@ -175,10 +175,10 @@ stages:
           q_epsilon: 0.2
           q_gamma: 0.99
           boss_n_samples: 4
-          pomcp_n_simulations: 256
-          pomcp_depth: 6
-          pomcp_ucb_c: 1.0
-          pomcp_gamma: 0.99
+          bamcp_n_simulations: 256
+          bamcp_depth: 6
+          bamcp_ucb_c: 1.0
+          bamcp_gamma: 0.99
         runner:
           n_seeds: 20
           n_episodes: 30
@@ -200,6 +200,10 @@ stages:
       hash: md5
       md5: 2b03988c0cd22d2e8b3e980a5bdc8760
       size: 73474
+    - path: output/door_code/bamcp.json
+      hash: md5
+      md5: 9a64ab947a08c054d001d2b522e8dec1
+      size: 72646
     - path: output/door_code/belief_q.json
       hash: md5
       md5: 18ec80630ea7013624c81aa13f22b5e9
@@ -208,45 +212,53 @@ stages:
       hash: md5
       md5: b5647f305416e30789e7bdd2bc5ae850
       size: 68293
+    - path: output/door_code/oracle.json
+      hash: md5
+      md5: b19343cb70b33a6bc3471507ab456500
+      size: 62564
     - path: output/door_code/pomcp.json
       hash: md5
-      md5: b4760a2ccd6cfc3120e3ee11e4f7101b
-      size: 72646
+      md5: 9137c845f32a9cb95c91af6c53245d51
+      size: 64438
     - path: output/door_code/psrl.json
       hash: md5
       md5: 092d02cba3bee4048c43152792d029ed
       size: 64657
+    - path: output/door_code/random.json
+      hash: md5
+      md5: 6ce6ebeb667d2ff18ae32232745f6ef9
+      size: 72924
     - path: output/door_code/vbp.json
       hash: md5
       md5: 7d4de50fe5d23b46022cc2fa4e8bc52d
       size: 71141
     - path: scripts/plot_door_code.py
       hash: md5
-      md5: 0b5cac8fe850eb50c49cef598fa52e77
-      size: 6162
+      md5: e75e4c5c80a78b1e76eadb0c51e54f6a
+      size: 6945
     outs:
     - path: output/door_code/figure.pdf
       hash: md5
-      md5: 0a4ad029cb5bfefa7952e9d72b8823d5
-      size: 29146
+      md5: 0c2b6e2e3a6da5437680644a26315af5
+      size: 31027
   door_code@boss:
     cmd: uv run python scripts/run_door_code.py --planner boss --K 4 
       --lock-length 2 --probe-noise 0.2 --n-seeds 20 --n-episodes 30 --max-steps
       4 --horizon 4 --seed 0 --planner-iterations 150 --planner-damping 0.9 
       --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 --boss-n-samples 4 
-      --pomcp-n-simulations 256 --pomcp-depth 6 --pomcp-ucb-c 1.0 --pomcp-gamma 
+      --bamcp-n-simulations 256 --bamcp-depth 6 --bamcp-ucb-c 1.0 --bamcp-gamma 
       0.99 --learn-on-failure false --clip-horizon true --output 
       output/door_code/boss.json
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: b8bc921cc5c8e50789ab606aeb502290.dir
-      size: 599525
-      nfiles: 82
+      md5: 3269d4e004f782051dc14d43badf5fb3.dir
+      size: 669381
+      nfiles: 89
     - path: scripts/run_door_code.py
       hash: md5
-      md5: 6dc34f8369c256af6089fa36ea67a6cc
-      size: 10049
+      md5: 7c460a1f53746f19894e5babff263d8d
+      size: 11132
     params:
       params.yaml:
         env:
@@ -260,10 +272,10 @@ stages:
           q_epsilon: 0.2
           q_gamma: 0.99
           boss_n_samples: 4
-          pomcp_n_simulations: 256
-          pomcp_depth: 6
-          pomcp_ucb_c: 1.0
-          pomcp_gamma: 0.99
+          bamcp_n_simulations: 256
+          bamcp_depth: 6
+          bamcp_ucb_c: 1.0
+          bamcp_gamma: 0.99
         runner:
           n_seeds: 20
           n_episodes: 30
@@ -282,19 +294,19 @@ stages:
       --lock-length 2 --probe-noise 0.2 --n-seeds 20 --n-episodes 30 --max-steps
       4 --horizon 4 --seed 0 --planner-iterations 150 --planner-damping 0.9 
       --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 --boss-n-samples 4 
-      --pomcp-n-simulations 256 --pomcp-depth 6 --pomcp-ucb-c 1.0 --pomcp-gamma 
+      --bamcp-n-simulations 256 --bamcp-depth 6 --bamcp-ucb-c 1.0 --bamcp-gamma 
       0.99 --learn-on-failure false --clip-horizon true --output 
       output/door_code/pomcp.json
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: b8bc921cc5c8e50789ab606aeb502290.dir
-      size: 599525
-      nfiles: 82
+      md5: 3269d4e004f782051dc14d43badf5fb3.dir
+      size: 669381
+      nfiles: 89
     - path: scripts/run_door_code.py
       hash: md5
-      md5: 6dc34f8369c256af6089fa36ea67a6cc
-      size: 10049
+      md5: 7c460a1f53746f19894e5babff263d8d
+      size: 11132
     params:
       params.yaml:
         env:
@@ -308,10 +320,10 @@ stages:
           q_epsilon: 0.2
           q_gamma: 0.99
           boss_n_samples: 4
-          pomcp_n_simulations: 256
-          pomcp_depth: 6
-          pomcp_ucb_c: 1.0
-          pomcp_gamma: 0.99
+          bamcp_n_simulations: 256
+          bamcp_depth: 6
+          bamcp_ucb_c: 1.0
+          bamcp_gamma: 0.99
         runner:
           n_seeds: 20
           n_episodes: 30
@@ -323,5 +335,201 @@ stages:
     outs:
     - path: output/door_code/pomcp.json
       hash: md5
-      md5: b4760a2ccd6cfc3120e3ee11e4f7101b
+      md5: 9137c845f32a9cb95c91af6c53245d51
+      size: 64438
+  minigrid_door_code@belief_q:
+    cmd: uv run python scripts/run_minigrid_door_code.py --planner belief_q --K 
+      4 --lock-length 2 --probe-noise 0.2 --grid-size 7 --slip-prob 0.1 
+      --layout-id 0 --n-seeds 12 --n-episodes 30 --max-steps 30 --horizon 12 
+      --seed 0 --planner-iterations 80 --planner-damping 0.9 --q-lr 0.2 
+      --q-epsilon 0.2 --q-gamma 0.99 --boss-n-samples 4 --pomcp-n-simulations 
+      256 --pomcp-depth 20 --pomcp-ucb-c 1.0 --pomcp-gamma 0.99 
+      --learn-on-failure false --clip-horizon false --output 
+      output/minigrid_door_code/belief_q.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: ef1c31bd58ce36a11ea8af76132b6c69.dir
+      size: 650579
+      nfiles: 84
+    - path: scripts/run_minigrid_door_code.py
+      hash: md5
+      md5: 00b4ff27cd9f664cbeac27bd1225c5dc
+      size: 9482
+    params:
+      params.yaml:
+        minigrid_env:
+          K: 4
+          lock_length: 2
+          probe_noise: 0.2
+          grid_size: 7
+          slip_prob: 0.1
+          layout_id: 0
+        minigrid_planner:
+          iterations: 80
+          damping: 0.9
+          q_lr: 0.2
+          q_epsilon: 0.2
+          q_gamma: 0.99
+          boss_n_samples: 4
+          pomcp_n_simulations: 256
+          pomcp_depth: 20
+          pomcp_ucb_c: 1.0
+          pomcp_gamma: 0.99
+        minigrid_runner:
+          n_seeds: 12
+          n_episodes: 30
+          max_steps: 30
+          horizon: 12
+          clip_horizon: false
+          seed: 0
+          learn_on_failure: false
+    outs:
+    - path: output/minigrid_door_code/belief_q.json
+      hash: md5
+      md5: 6e8f766bc64a51cdf8104a15c833c807
+      size: 48698
+  door_code@bamcp:
+    cmd: uv run python scripts/run_door_code.py --planner bamcp --K 4 
+      --lock-length 2 --probe-noise 0.2 --n-seeds 20 --n-episodes 30 --max-steps
+      4 --horizon 4 --seed 0 --planner-iterations 150 --planner-damping 0.9 
+      --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 --boss-n-samples 4 
+      --bamcp-n-simulations 256 --bamcp-depth 6 --bamcp-ucb-c 1.0 --bamcp-gamma 
+      0.99 --learn-on-failure false --clip-horizon true --output 
+      output/door_code/bamcp.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: 3269d4e004f782051dc14d43badf5fb3.dir
+      size: 669381
+      nfiles: 89
+    - path: scripts/run_door_code.py
+      hash: md5
+      md5: 7c460a1f53746f19894e5babff263d8d
+      size: 11132
+    params:
+      params.yaml:
+        env:
+          K: 4
+          lock_length: 2
+          probe_noise: 0.2
+        planner:
+          iterations: 150
+          damping: 0.9
+          q_lr: 0.2
+          q_epsilon: 0.2
+          q_gamma: 0.99
+          boss_n_samples: 4
+          bamcp_n_simulations: 256
+          bamcp_depth: 6
+          bamcp_ucb_c: 1.0
+          bamcp_gamma: 0.99
+        runner:
+          n_seeds: 20
+          n_episodes: 30
+          max_steps: 4
+          horizon: 4
+          clip_horizon: true
+          seed: 0
+          learn_on_failure: false
+    outs:
+    - path: output/door_code/bamcp.json
+      hash: md5
+      md5: 9a64ab947a08c054d001d2b522e8dec1
       size: 72646
+  door_code@oracle:
+    cmd: uv run python scripts/run_door_code.py --planner oracle --K 4 
+      --lock-length 2 --probe-noise 0.2 --n-seeds 20 --n-episodes 30 --max-steps
+      4 --horizon 4 --seed 0 --planner-iterations 150 --planner-damping 0.9 
+      --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 --boss-n-samples 4 
+      --bamcp-n-simulations 256 --bamcp-depth 6 --bamcp-ucb-c 1.0 --bamcp-gamma 
+      0.99 --learn-on-failure false --clip-horizon true --output 
+      output/door_code/oracle.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: 3269d4e004f782051dc14d43badf5fb3.dir
+      size: 669381
+      nfiles: 89
+    - path: scripts/run_door_code.py
+      hash: md5
+      md5: 7c460a1f53746f19894e5babff263d8d
+      size: 11132
+    params:
+      params.yaml:
+        env:
+          K: 4
+          lock_length: 2
+          probe_noise: 0.2
+        planner:
+          iterations: 150
+          damping: 0.9
+          q_lr: 0.2
+          q_epsilon: 0.2
+          q_gamma: 0.99
+          boss_n_samples: 4
+          bamcp_n_simulations: 256
+          bamcp_depth: 6
+          bamcp_ucb_c: 1.0
+          bamcp_gamma: 0.99
+        runner:
+          n_seeds: 20
+          n_episodes: 30
+          max_steps: 4
+          horizon: 4
+          clip_horizon: true
+          seed: 0
+          learn_on_failure: false
+    outs:
+    - path: output/door_code/oracle.json
+      hash: md5
+      md5: b19343cb70b33a6bc3471507ab456500
+      size: 62564
+  door_code@random:
+    cmd: uv run python scripts/run_door_code.py --planner random --K 4 
+      --lock-length 2 --probe-noise 0.2 --n-seeds 20 --n-episodes 30 --max-steps
+      4 --horizon 4 --seed 0 --planner-iterations 150 --planner-damping 0.9 
+      --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 --boss-n-samples 4 
+      --bamcp-n-simulations 256 --bamcp-depth 6 --bamcp-ucb-c 1.0 --bamcp-gamma 
+      0.99 --learn-on-failure false --clip-horizon true --output 
+      output/door_code/random.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: 3269d4e004f782051dc14d43badf5fb3.dir
+      size: 669381
+      nfiles: 89
+    - path: scripts/run_door_code.py
+      hash: md5
+      md5: 7c460a1f53746f19894e5babff263d8d
+      size: 11132
+    params:
+      params.yaml:
+        env:
+          K: 4
+          lock_length: 2
+          probe_noise: 0.2
+        planner:
+          iterations: 150
+          damping: 0.9
+          q_lr: 0.2
+          q_epsilon: 0.2
+          q_gamma: 0.99
+          boss_n_samples: 4
+          bamcp_n_simulations: 256
+          bamcp_depth: 6
+          bamcp_ucb_c: 1.0
+          bamcp_gamma: 0.99
+        runner:
+          n_seeds: 20
+          n_episodes: 30
+          max_steps: 4
+          horizon: 4
+          clip_horizon: true
+          seed: 0
+          learn_on_failure: false
+    outs:
+    - path: output/door_code/random.json
+      hash: md5
+      md5: 6ce6ebeb667d2ff18ae32232745f6ef9
+      size: 72924

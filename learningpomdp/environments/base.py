@@ -43,6 +43,16 @@ class Environment(Protocol):
     n_actions: int
     n_static: int
 
+    @property
+    def start_state_index(self) -> int:
+        """Index of the canonical START state (where reset() places the agent)."""
+        ...
+
+    @property
+    def success_state_index(self) -> int:
+        """Index of the canonical SUCCESS terminal state."""
+        ...
+
     def reset(self, seed: int | None = None) -> StepResult: ...
 
     def step(self, action: int) -> StepResult: ...

@@ -1,23 +1,33 @@
-"""POMCP — Partially Observable Monte-Carlo Planning.
+"""BAMCP / BA-POMCP — sample-based Bayes-Adaptive tree search.
 
-Silver & Veness 2010. Online planning for POMDPs via UCT-like Monte
-Carlo Tree Search over belief trees.
+Guez, Silver & Dayan 2012 (BAMCP); Katt, Oliehoek & Amato 2017
+(BA-POMCP). Online Monte-Carlo tree search where each simulation
+samples theta ~ q(theta) at the root and forward-simulates with that
+fixed theta in the rollout. For our parametric BA-POMDP the only
+persistent latent is theta and the inner state x is well-localised
+by q_state, so the BAMCP and BA-POMCP recipes coincide.
 
-This implementation is specialized for the BAMDP setting where the only
-hidden static parameter is theta:
+Specialised for the BA-POMDP setting:
 
 - The "particle filter" at the root is replaced by the agent's exact
-  q(theta) (we have closed-form posterior because the env transitions /
-  observations are tabular).
-- Each simulation samples a theta ~ q(theta), then forward-simulates
-  the env using the known T(x'|x,theta,u) and B(y|x,theta).
+  q(theta) (we have closed-form posterior because the env transitions
+  / observations are tabular).
+- Each simulation samples a theta ~ q(theta) (BAMCP root resample),
+  then forward-simulates the env using the known T(x'|x,theta,u) and
+  B(y|x,theta).
 - UCB1 picks actions during tree expansion; depth-limited random
   rollouts evaluate leaves.
-- Returns are propagated up the tree; after `n_simulations` rollouts the
-  root action with the highest visit count is returned.
+- Returns are propagated up the tree; after `n_simulations` rollouts
+  the root action with the highest visit count is returned.
 
 Same generative model and online setting as AIF/PSRL/VBP/BeliefQ. No
-pre-training. Direct competitor to AIF.
+pre-training. Direct sample-based competitor to AIF.
+
+Literal-POMCP ablation: with `resample_theta_per_sim=False`, theta is
+sampled once per `plan()` call and reused across all simulations.
+This drops the BAMCP-specific theta-aware root resample while keeping
+the same MCTS machinery — it isolates the contribution of the
+theta-aware sampling step from the contribution of tree search alone.
 
 Notes:
 - We work in a "discrete deterministic env" approximation: T is one-hot
@@ -71,8 +81,8 @@ class _Node:
         )
 
 
-class POMCPPlanner:
-    """Online MCTS for the BAMDP. Same generative model as AIF/PSRL.
+class BAMCPPlanner:
+    """Online MCTS for the parametric BA-POMDP.
 
     Args:
         n_simulations: simulations per call to plan() (root tree budget).
@@ -82,6 +92,11 @@ class POMCPPlanner:
         gamma: discount factor for returns.
         rollout_seed: RNG seed for theta-sampling and probe noise during
             rollouts.
+        resample_theta_per_sim: if True (default; BAMCP/BA-POMCP), sample
+            theta ~ q(theta) at the start of every simulation. If False
+            (literal-POMCP ablation), sample theta once per plan() call
+            and reuse across all simulations — same MCTS machinery, no
+            theta-aware root resample.
     """
 
     def __init__(
@@ -91,14 +106,16 @@ class POMCPPlanner:
         ucb_c: float = 1.0,
         gamma: float = 0.99,
         rollout_seed: int = 0,
+        resample_theta_per_sim: bool = True,
     ) -> None:
         self.n_simulations = n_simulations
         self.depth = depth
         self.ucb_c = ucb_c
         self.gamma = gamma
+        self.resample_theta_per_sim = resample_theta_per_sim
         self._rng = np.random.default_rng(rollout_seed)
 
-    # ----- runner hooks (POMCP is stateless across episodes) -----
+    # ----- runner hooks (BAMCP is stateless across episodes) -----
 
     def prepare_episode(
         self, q_static: jnp.ndarray, rng: np.random.Generator,
@@ -115,7 +132,7 @@ class POMCPPlanner:
         T: np.ndarray, B_probe: np.ndarray, B_outcome: np.ndarray,
         probe_state_set: set[int], rng: np.random.Generator,
     ) -> tuple[int, int, float]:
-        """Take one env step in the POMCP rollout. Returns (next_state,
+        """Take one env step in the rollout. Returns (next_state,
         obs_idx, reward). obs_idx encodes whatever observation the agent
         would get to distinguish belief-tree branches; we use a compact
         (probe_bit, outcome) encoding.
@@ -190,10 +207,20 @@ class POMCPPlanner:
         # Effective depth bounded by both `self.depth` and `horizon`.
         max_depth = min(self.depth, max(horizon, 1))
 
+        # Literal-POMCP: sample theta once per plan() call.
+        theta_fixed = (
+            None
+            if self.resample_theta_per_sim
+            else int(self._rng.choice(n_static, p=q_static_np))
+        )
+
         root = _Node()
         # Run simulations.
         for _ in range(self.n_simulations):
-            theta = int(self._rng.choice(n_static, p=q_static_np))
+            if self.resample_theta_per_sim:
+                theta = int(self._rng.choice(n_static, p=q_static_np))
+            else:
+                theta = theta_fixed
             self._simulate(
                 root, root_state, theta, max_depth,
                 T_np, B_probe, B_outcome, probe_state_set, n_actions,

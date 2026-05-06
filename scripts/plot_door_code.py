@@ -1,7 +1,8 @@
-"""Plot the door-code 4-planner comparison.
+"""Plot the door-code planner comparison.
 
-Reads output/door_code/{aif,vbp,psrl,belief_q}.json and produces a
-single multi-panel figure:
+Reads output/door_code/{aif,vbp,psrl,belief_q,boss,bamcp,pomcp,oracle,
+random}.json and produces a single multi-panel figure (Oracle and
+Random drawn as dashed bounds):
   - success rate vs episode (mean +/- 90% CI band)
   - posterior mass on true theta vs episode (mean)
   - probe visits per episode vs episode (mean)
@@ -32,7 +33,10 @@ PLANNER_LABELS = {
     "psrl": "PSRL",
     "belief_q": "Belief-Q",
     "boss": "BOSS",
-    "pomcp": "POMCP",
+    "bamcp": "BAMCP",
+    "pomcp": "POMCP (literal)",
+    "oracle": "Oracle",
+    "random": "Random",
 }
 PLANNER_COLORS = {
     "aif": "#1f77b4",
@@ -40,9 +44,18 @@ PLANNER_COLORS = {
     "psrl": "#2ca02c",
     "belief_q": "#d62728",
     "boss": "#9467bd",
-    "pomcp": "#8c564b",
+    "bamcp": "#8c564b",
+    "pomcp": "#e377c2",
+    "oracle": "#000000",
+    "random": "#7f7f7f",
 }
-PLANNER_ORDER = ("aif", "vbp", "psrl", "belief_q", "boss", "pomcp")
+# Bounds (Oracle / Random) drawn as dashed lines; methods solid. Order
+# places methods first, bounds last so the bounds sit on top.
+PLANNER_LINESTYLES = {name: "--" for name in ("oracle", "random")}
+PLANNER_ORDER = (
+    "aif", "vbp", "psrl", "belief_q", "boss", "bamcp", "pomcp",
+    "oracle", "random",
+)
 
 
 def _load(input_dir: Path) -> dict[str, dict]:
@@ -56,14 +69,20 @@ def _load(input_dir: Path) -> dict[str, dict]:
     return out
 
 
-def _curve_with_band(ax, summary: dict, metric: str, color: str, label: str):
+def _curve_with_band(
+    ax, summary: dict, metric: str, color: str, label: str,
+    linestyle: str = "-",
+):
     curve = summary["curves"][metric]
     mean = np.array(curve["mean"])
     p05 = np.array(curve["p05"])
     p95 = np.array(curve["p95"])
     eps = np.arange(len(mean))
-    ax.plot(eps, mean, color=color, label=label, lw=2)
-    ax.fill_between(eps, p05, p95, color=color, alpha=0.15)
+    ax.plot(eps, mean, color=color, label=label, lw=2, linestyle=linestyle)
+    # Bounds: skip the band — bounds are conceptual references, not
+    # uncertainty estimates we want to visually compete with the methods.
+    if linestyle == "-":
+        ax.fill_between(eps, p05, p95, color=color, alpha=0.15)
 
 
 def _outcome_counts(summary: dict) -> dict[str, tuple[float, float]]:
@@ -119,9 +138,10 @@ def main() -> None:
         s = runs[name]
         c = PLANNER_COLORS[name]
         lab = PLANNER_LABELS[name]
-        _curve_with_band(ax_succ, s, "success", c, lab)
-        _curve_with_band(ax_mass, s, "posterior_mass_on_true_theta", c, lab)
-        _curve_with_band(ax_probe, s, "probe_visits", c, lab)
+        ls = PLANNER_LINESTYLES.get(name, "-")
+        _curve_with_band(ax_succ, s, "success", c, lab, linestyle=ls)
+        _curve_with_band(ax_mass, s, "posterior_mass_on_true_theta", c, lab, linestyle=ls)
+        _curve_with_band(ax_probe, s, "probe_visits", c, lab, linestyle=ls)
 
     ax_succ.set_xlabel("episode within block")
     ax_succ.set_ylabel("success rate")

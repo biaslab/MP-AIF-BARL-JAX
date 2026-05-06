@@ -11,8 +11,14 @@ stages:
         planner: belief_q
       boss:
         planner: boss
+      bamcp:
+        planner: bamcp
       pomcp:
         planner: pomcp
+      oracle:
+        planner: oracle
+      random:
+        planner: random
     do:
       cmd: >-
         uv run python scripts/run_door_code.py
@@ -31,10 +37,10 @@ stages:
         --q-epsilon ${planner.q_epsilon}
         --q-gamma ${planner.q_gamma}
         --boss-n-samples ${planner.boss_n_samples}
-        --pomcp-n-simulations ${planner.pomcp_n_simulations}
-        --pomcp-depth ${planner.pomcp_depth}
-        --pomcp-ucb-c ${planner.pomcp_ucb_c}
-        --pomcp-gamma ${planner.pomcp_gamma}
+        --bamcp-n-simulations ${planner.bamcp_n_simulations}
+        --bamcp-depth ${planner.bamcp_depth}
+        --bamcp-ucb-c ${planner.bamcp_ucb_c}
+        --bamcp-gamma ${planner.bamcp_gamma}
         --learn-on-failure ${runner.learn_on_failure}
         --clip-horizon ${runner.clip_horizon}
         --output output/door_code/${item.planner}.json
@@ -60,6 +66,9 @@ stages:
       - output/door_code/psrl.json
       - output/door_code/belief_q.json
       - output/door_code/boss.json
+      - output/door_code/bamcp.json
       - output/door_code/pomcp.json
+      - output/door_code/oracle.json
+      - output/door_code/random.json
     outs:
       - output/door_code/figure.pdf

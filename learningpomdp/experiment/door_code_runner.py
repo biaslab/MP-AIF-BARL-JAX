@@ -18,16 +18,13 @@ outer-loop seed.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 import jax.numpy as jnp
 import numpy as np
 from tqdm import tqdm
 
-from learningpomdp.environments.door_code import (
-    DoorCodeEnv,
-    state_indices,
-)
+from learningpomdp.environments.door_code import DoorCodeEnv
 from learningpomdp.inference.state_inference import bayesian_state_update
 from learningpomdp.planning.base import Planner
 
@@ -53,10 +50,8 @@ class BlockResult:
     episodes: tuple[EpisodeResult, ...]
 
 
-def _start_q_state(M: int, L: int = 1) -> jnp.ndarray:
-    n_states = L + M + 2
-    layout = state_indices(M, L)
-    return jnp.zeros(n_states, dtype=jnp.float32).at[layout["START"]].set(1.0)
+def _start_q_state_for(env: Any) -> jnp.ndarray:
+    return jnp.zeros(env.n_states, dtype=jnp.float32).at[env.start_state_index].set(1.0)
 
 
 def _entropy(p: np.ndarray) -> float:
@@ -114,16 +109,20 @@ def run_episode(
             backward-compat with prior runs).
     """
     env.reset(theta=theta_true)
-    M = env.M
-    L = env.L
-    layout = state_indices(M, L)
-    SUCCESS = layout["SUCCESS"]
+    SUCCESS = env.success_state_index
 
     # Episode-level planner setup (PSRL samples theta from q_static here;
-    # AIFPlanner / VBPPlanner do not implement prepare_episode and are
-    # untouched).
+    # OraclePlanner stashes theta_true; AIFPlanner / VBPPlanner do not
+    # implement prepare_episode and are untouched).
     if hasattr(planner, "prepare_episode"):
-        planner.prepare_episode(q_static_init, rng)
+        try:
+            planner.prepare_episode(
+                q_static_init, rng, theta_true=theta_true,
+            )
+        except TypeError:
+            # Planner's prepare_episode does not accept theta_true
+            # (PSRL, BAMCP, BeliefQ, BOSS, ...) — call without it.
+            planner.prepare_episode(q_static_init, rng)
 
     T = jnp.asarray(env.get_transition_tensor(), dtype=jnp.float32)
     B_list = [
@@ -135,7 +134,7 @@ def run_episode(
     n_actions = env.n_actions
     probe_state_set = registry.get_modality_by_name("probe").informative_states or frozenset()
 
-    q_state = _start_q_state(M, L)
+    q_state = _start_q_state_for(env)
     q_static = q_static_init
 
     actions: list[int] = []
@@ -332,12 +331,13 @@ def run_outer_loop(
     clip_horizon: bool = False,
     show_progress: bool = True,
     progress_desc: str = "outer-loop",
+    env_factory: Callable[[dict[str, Any]], Any] | None = None,
 ) -> OuterLoopResult:
     """Run m = n_seeds blocks, each with a sampled theta_true and a
     fresh env (independent obs RNG per seed).
 
     Args:
-        env_kwargs: Keyword args for DoorCodeEnv (K, M, probe_noise,
+        env_kwargs: Keyword args passed to env_factory (K, M, probe_noise,
             partitions, ...). `obs_seed` is overridden per outer-seed.
         n_seeds: Number of outer-loop seeds (m).
         n_episodes: Episodes per block (n).
@@ -347,10 +347,17 @@ def run_outer_loop(
         learn_on_failure: see run_episode docstring. Default True.
         show_progress: display a tqdm progress bar over outer seeds.
         progress_desc: tqdm bar label.
+        env_factory: Callable mapping the per-seed kwargs dict to an env
+            instance. Defaults to DoorCodeEnv(**kwargs); pass a different
+            factory (e.g. lambda kw: MiniGridDoorCodeEnv(**kw)) to run
+            the same protocol against a different env.
 
     Returns:
         OuterLoopResult with stacked per-episode metrics.
     """
+    if env_factory is None:
+        env_factory = lambda kw: DoorCodeEnv(**kw)
+
     rng = np.random.default_rng(seed)
     blocks: list[BlockResult] = []
     theta_trues: list[int] = []
@@ -364,7 +371,7 @@ def run_outer_loop(
     for s in iterator:
         kwargs = dict(env_kwargs)
         kwargs["obs_seed"] = seed * 10_000 + s
-        env = DoorCodeEnv(**kwargs)
+        env = env_factory(kwargs)
         if theta_seeds is not None:
             if len(theta_seeds) != n_seeds:
                 raise ValueError(
