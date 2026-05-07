@@ -125,8 +125,10 @@ class BOSSPlanner:
         self, q_static: jnp.ndarray, rng: np.random.Generator,
     ) -> list[int]:
         """Sample n_samples thetas ~ q_static and freeze them for the
-        episode. Returns the sampled list for inspection / logging."""
-        p = np.asarray(q_static, dtype=np.float64)
+        episode. Accepts q_static as either flat (n_static,) or rank-K
+        (*component_sizes,); flattens internally. Returns the sampled
+        list for inspection / logging."""
+        p = np.asarray(q_static, dtype=np.float64).reshape(-1)
         s = p.sum()
         if s <= 0:
             raise ValueError("q_static is not a valid distribution (sum <= 0).")
@@ -147,6 +149,9 @@ class BOSSPlanner:
         goal,
         horizon: int,
         theta_mask=None,
+        theta_spec=None,
+        t_factor_spec=None,
+        b_factor_specs=None,
     ) -> jnp.ndarray:
         if self._sampled_thetas is None:
             raise RuntimeError(

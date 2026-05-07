@@ -28,6 +28,9 @@ class RandomPlanner:
         goal,
         horizon: int,
         theta_mask=None,
+        theta_spec=None,
+        t_factor_spec=None,
+        b_factor_specs=None,
     ) -> jnp.ndarray:
         n_actions = T.shape[-1]
         return jnp.ones(n_actions, dtype=jnp.float32) / n_actions

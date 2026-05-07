@@ -151,6 +151,9 @@ class BeliefStateQLearner:
         goal,
         horizon: int,
         theta_mask=None,
+        theta_spec=None,
+        t_factor_spec=None,
+        b_factor_specs=None,
     ) -> jnp.ndarray:
         # Sample x_idx ~ q_state. Identity B_position envs (door_code)
         # produce a one-hot q_state, so this collapses to argmax;
@@ -159,7 +162,9 @@ class BeliefStateQLearner:
         q_state_np = np.asarray(q_state, dtype=np.float64)
         q_state_np = q_state_np / q_state_np.sum()
         x_idx = int(self._rng.choice(q_state_np.shape[0], p=q_state_np))
-        q_static_np = np.asarray(q_static, dtype=np.float64)
+        # q_static may arrive flat or rank-K; the belief feature reads it
+        # as flat (mass grouped by per-stage permutation map).
+        q_static_np = np.asarray(q_static, dtype=np.float64).reshape(-1)
         feature = self._belief_feature(x_idx, q_static_np)
 
         if self._rng.random() < self.epsilon:
@@ -187,7 +192,7 @@ class BeliefStateQLearner:
         q_state_np_new = np.asarray(q_state_new, dtype=np.float64)
         q_state_np_new = q_state_np_new / q_state_np_new.sum()
         x_idx_new = int(self._rng.choice(q_state_np_new.shape[0], p=q_state_np_new))
-        q_static_np_new = np.asarray(q_static_new, dtype=np.float64)
+        q_static_np_new = np.asarray(q_static_new, dtype=np.float64).reshape(-1)
         next_feature = self._belief_feature(x_idx_new, q_static_np_new)
         max_next_q = 0.0 if terminated else float(self.Q[next_feature].max())
         target = float(reward) + self.gamma * max_next_q

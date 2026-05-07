@@ -190,6 +190,9 @@ class BAMCPPlanner:
         goal,
         horizon: int,
         theta_mask=None,
+        theta_spec=None,
+        t_factor_spec=None,
+        b_factor_specs=None,
     ) -> jnp.ndarray:
         # Convert to numpy for fast Python-loop access.
         T_np = np.asarray(T, dtype=np.float64)
@@ -197,7 +200,9 @@ class BAMCPPlanner:
         B_probe = np.asarray(B_list[1], dtype=np.float64)  # (3, n_states, K!)
         B_outcome = np.asarray(B_list[2], dtype=np.float64)  # (3, n_states)
         q_state_np = np.asarray(q_state, dtype=np.float64)
-        q_static_np = np.asarray(q_static, dtype=np.float64)
+        # q_static may be flat (n_static,) or rank-K (*component_sizes,);
+        # BAMCP indexes θ as a flat int, so flatten here.
+        q_static_np = np.asarray(q_static, dtype=np.float64).reshape(-1)
         # Renormalize to guard against float32 -> float64 sum drift; the
         # runner hands us jnp.float32 arrays, and rng.choice's tolerance
         # (~1.49e-8) is tighter than the worst-case round-trip error

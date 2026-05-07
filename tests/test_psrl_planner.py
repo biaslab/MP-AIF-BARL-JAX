@@ -97,11 +97,17 @@ def test_plan_matches_vbp_with_sharp_prior(vbp: VBPPlanner) -> None:
     psrl_action = np.asarray(psrl.plan(
         q_state, jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static,
         T, B_list, goal, 3, theta_mask=theta_mask,
+        theta_spec=env.theta_spec,
+        t_factor_spec=env.t_factor_spec,
+        b_factor_specs=env.b_factor_specs,
     ))
 
     sharp = jnp.zeros(env.n_static, dtype=jnp.float32).at[sample].set(1.0)
     vbp_action = np.asarray(vbp.plan(
         q_state, sharp, T, B_list, goal, 3, theta_mask=theta_mask,
+        theta_spec=env.theta_spec,
+        t_factor_spec=env.t_factor_spec,
+        b_factor_specs=env.b_factor_specs,
     ))
 
     np.testing.assert_allclose(psrl_action, vbp_action, atol=1e-6)

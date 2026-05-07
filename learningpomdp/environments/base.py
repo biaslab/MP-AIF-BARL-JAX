@@ -5,6 +5,8 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 import numpy as np
 
+from learningpomdp.factors import FactorSpec, ThetaSpec
+
 if TYPE_CHECKING:
     from learningpomdp.observations import ModalityRegistry
 
@@ -33,15 +35,22 @@ class Environment(Protocol):
     """Protocol that all POMDP environments must satisfy.
 
     Tensor conventions:
-        T: (n_states_new, n_states_old, n_static, n_actions)
+        T: (n_states_new, n_states_old, *t_factor_spec.shape_for(theta_spec), n_actions)
         B_list: List of per-modality tensors with natural shapes:
           - Theta-independent: (n_obs, n_states)
-          - Theta-dependent: (n_obs, n_states, n_static)
+          - Theta-dependent: (n_obs, n_states, *b_factor_spec.shape_for(theta_spec))
+
+    For the M1/M2 single-component case (theta_spec.component_sizes = (K!,))
+    and all theta-dependent factors having theta_components=(0,), these reduce
+    to the legacy `(..., n_static, ...)` shapes.
     """
 
     n_states: int
     n_actions: int
     n_static: int
+    theta_spec: ThetaSpec
+    t_factor_spec: FactorSpec
+    b_factor_specs: tuple[FactorSpec, ...]
 
     @property
     def start_state_index(self) -> int:

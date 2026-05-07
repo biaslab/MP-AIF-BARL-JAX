@@ -33,7 +33,6 @@ from learningpomdp.planning.bamcp_planner import BAMCPPlanner
 from learningpomdp.planning.oracle_planner import OraclePlanner
 from learningpomdp.planning.psrl_planner import PSRLPlanner
 from learningpomdp.planning.random_planner import RandomPlanner
-from learningpomdp.planning.rl2_agent import RL2Agent
 from learningpomdp.planning.vbp_planner import VBPPlanner
 
 
@@ -60,10 +59,6 @@ def _build_planner(args, K: int, M: int, L: int):
             lr=args.q_lr, epsilon=args.q_epsilon, gamma=args.q_gamma,
             rng_seed=args.seed,
         )
-    if args.planner == "rl2":
-        if args.rl2_checkpoint is None:
-            raise ValueError("--rl2-checkpoint is required when --planner rl2")
-        return RL2Agent.from_checkpoint(args.rl2_checkpoint, rng_seed=args.seed)
     if args.planner == "boss":
         # Faithful BOSS: merged-POMDP MCTS with augmented action space
         # A x K. Reuses BAMCP's MCTS hyperparams since the search
@@ -115,15 +110,11 @@ def main() -> None:
     parser.add_argument(
         "--planner",
         choices=[
-            "aif", "vbp", "psrl", "belief_q", "rl2", "boss",
+            "aif", "vbp", "psrl", "belief_q", "boss",
             "bamcp", "pomcp", "oracle", "random",
         ],
         required=True,
         help="which planner / RL agent to evaluate",
-    )
-    parser.add_argument(
-        "--rl2-checkpoint", type=Path, default=None,
-        help="path to a trained RL² pickle (required when --planner rl2)",
     )
     # BOSS hyperparams
     parser.add_argument(

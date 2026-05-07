@@ -37,23 +37,6 @@ planner:
   bamcp_ucb_c: 1.0
   bamcp_gamma: 0.99
 
-rl2:
-  # PPO meta-training for the RL² baseline. The training stage produces
-  # output/rl2/checkpoint.pkl which the eval stage loads.
-  n_iterations: 200
-  trials_per_iter: 16
-  episodes_per_trial: 30
-  hidden_dim: 64
-  learning_rate: 3e-4
-  n_ppo_epochs: 4
-  minibatch_size: 64
-  clip_eps: 0.2
-  value_coef: 0.5
-  entropy_coef: 0.01
-  gamma: 0.99
-  gae_lambda: 0.95
-  seed: 0
-
 # M2 — Farama-MiniGrid-backed spatial sibling of door_code. Small-grid
 # ablation (one (K, grid_size) cell, 4-planner subset). All env knobs
 # surfaced here; nothing hard-coded inside MiniGridDoorCodeEnv beyond

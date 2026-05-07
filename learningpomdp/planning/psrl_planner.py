@@ -55,9 +55,12 @@ class PSRLPlanner:
     ) -> int:
         """Sample theta_sample ~ q_static for the upcoming episode.
 
+        Accepts q_static as either flat (n_static,) or rank-K
+        (*component_sizes,); flattens internally.
+
         Returns the sampled theta index for logging / inspection.
         """
-        p = np.asarray(q_static, dtype=np.float64)
+        p = np.asarray(q_static, dtype=np.float64).reshape(-1)
         s = p.sum()
         if s <= 0:
             raise ValueError("q_static is not a valid distribution (sum <= 0).")
@@ -74,18 +77,27 @@ class PSRLPlanner:
         goal,
         horizon: int,
         theta_mask=None,
+        theta_spec=None,
+        t_factor_spec=None,
+        b_factor_specs=None,
     ) -> jnp.ndarray:
         if self._sample_idx is None:
             raise RuntimeError(
                 "PSRLPlanner.prepare_episode() must be called before plan()."
             )
-        n_static = q_static.shape[0]
+        n_static = int(np.prod(q_static.shape))
         if not 0 <= self._sample_idx < n_static:
             raise ValueError(
                 f"sampled theta_idx {self._sample_idx} out of range "
                 f"[0, {n_static})"
             )
+        # Build a flat one-hot; the base planner reshapes to component_sizes
+        # internally.
         sharp = jnp.zeros(n_static, dtype=jnp.float32).at[self._sample_idx].set(1.0)
         return self._base.plan(
-            q_state, sharp, T, B_list, goal, horizon, theta_mask=theta_mask,
+            q_state, sharp, T, B_list, goal, horizon,
+            theta_mask=theta_mask,
+            theta_spec=theta_spec,
+            t_factor_spec=t_factor_spec,
+            b_factor_specs=b_factor_specs,
         )

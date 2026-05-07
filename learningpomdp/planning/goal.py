@@ -14,6 +14,8 @@ from enum import Enum, auto
 import jax.numpy as jnp
 from jax.scipy.special import logsumexp
 
+from learningpomdp.factors import FactorSpec, ThetaSpec
+
 from .messages import safe_log
 from .bp_core import compute_obs_pref_to_x_msgs
 
@@ -145,16 +147,32 @@ def resolve_goal(
     goal: Goal,
     B_list: list[jnp.ndarray],
     q_static: jnp.ndarray,
-    theta_mask: list[bool] | tuple[bool, ...],
+    theta_spec: ThetaSpec,
+    b_factor_specs: tuple[FactorSpec, ...],
 ) -> jnp.ndarray:
     """Convert Goal object to raw goal array.
 
     Combines state preferences and observation preferences into a single
-    state-space goal tensor.
+    state-space goal tensor. Spec-aware: requires `theta_spec` and
+    `b_factor_specs` to describe the factor structure of θ.
     """
     n_states = B_list[0].shape[1]
     log_B_list = [safe_log(B_c) for B_c in B_list]
-    log_theta = safe_log(q_static)
+
+    # Build per-component log marginals. q_static may arrive flat
+    # (n_static,) or already factored (*component_sizes,); reshape works
+    # either way. Under the single-component default this is just the
+    # original log q_static.
+    q_static_factored = q_static.reshape(theta_spec.component_sizes)
+    log_theta_components = []
+    for k in range(theta_spec.n_components):
+        marginal_axes = tuple(j for j in range(theta_spec.n_components) if j != k)
+        if marginal_axes:
+            marginal = q_static_factored.sum(axis=marginal_axes)
+        else:
+            marginal = q_static_factored
+        log_theta_components.append(safe_log(marginal))
+    log_theta_components = tuple(log_theta_components)
 
     # Start with zeros or C_state
     if goal.C_state is not None:
@@ -168,7 +186,9 @@ def resolve_goal(
 
     # Add observation preference contribution
     if goal.C_obs is not None:
-        log_obs_pref = compute_obs_pref_to_x_msgs(goal.C_obs, log_B_list, log_theta, theta_mask)
+        log_obs_pref = compute_obs_pref_to_x_msgs(
+            goal.C_obs, log_B_list, log_theta_components, b_factor_specs
+        )
         if goal_array.ndim == 1:
             # 1D state goal: add obs pref directly
             goal_array = safe_log(goal_array) + log_obs_pref

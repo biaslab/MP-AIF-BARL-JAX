@@ -152,6 +152,9 @@ def run_episode(
     goal = jnp.asarray(env.get_goal(), dtype=jnp.float32)
     registry = env.get_modality_registry()
     theta_mask = registry.theta_dependent_mask
+    theta_spec = env.theta_spec
+    t_factor_spec = env.t_factor_spec
+    b_factor_specs = env.b_factor_specs
     n_actions = env.n_actions
     probe_state_set = registry.get_modality_by_name("probe").informative_states or frozenset()
 
@@ -178,6 +181,9 @@ def run_episode(
         action_dist = planner.plan(
             q_state, q_static, T, B_list, goal, effective_horizon,
             theta_mask=theta_mask,
+            theta_spec=theta_spec,
+            t_factor_spec=t_factor_spec,
+            b_factor_specs=b_factor_specs,
         )
         action = _select_action(action_dist, deterministic, rng)
 
@@ -198,7 +204,11 @@ def run_episode(
         if learn_on_failure or env_step.reward >= 0:
             action_onehot = jnp.zeros(n_actions, dtype=jnp.float32).at[action].set(1.0)
             q_state, q_static = bayesian_state_update(
-                q_state, q_static, T, B_list, obs, action_onehot, registry=registry,
+                q_state, q_static, T, B_list, obs, action_onehot,
+                registry=registry,
+                theta_spec=theta_spec,
+                t_factor_spec=t_factor_spec,
+                b_factor_specs=b_factor_specs,
             )
 
         # Optional post-step hook for RL agents (e.g. belief-state Q-learning
@@ -215,7 +225,12 @@ def run_episode(
     if frames is not None and video_path is not None and len(frames) > 0:
         _write_video(frames, video_path, fps=video_fps)
 
+    # q_static is rank-K (theta_spec.component_sizes); flatten for the
+    # single-int theta_true index used by M1/M2. Multi-component envs
+    # would need a tuple-index, but those aren't yet wired into the
+    # outer-loop driver.
     q_static_np = np.asarray(q_static)
+    q_static_flat = q_static_np.reshape(-1)
     return EpisodeResult(
         success=(env.agent_state == SUCCESS),
         n_steps=len(actions),
@@ -223,8 +238,8 @@ def run_episode(
         states_visited=tuple(states_visited),
         probe_visits=len(probes_visited),
         final_q_static=q_static_np.copy(),
-        posterior_mass_on_true_theta=float(q_static_np[theta_true]),
-        posterior_entropy=_entropy(q_static_np),
+        posterior_mass_on_true_theta=float(q_static_flat[theta_true]),
+        posterior_entropy=_entropy(q_static_flat),
         terminal_reward=float(terminal_reward),
     )
 
@@ -428,11 +443,6 @@ def run_outer_loop(
             theta_true = int(theta_seeds[s])
         else:
             theta_true = int(rng.integers(0, env.n_static))
-        # New trial (new theta_true / new task): reset trial-level
-        # planner state. RL² uses this to clear its hidden state between
-        # trials; AIF/VBP/PSRL/BeliefQ don't implement it.
-        if hasattr(planner, "prepare_trial"):
-            planner.prepare_trial(rng)
         ep_video_path = (
             (lambda ep, _s=s: video_path_for(_s, ep))
             if video_path_for is not None else None

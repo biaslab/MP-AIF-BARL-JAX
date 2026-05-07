@@ -12,10 +12,10 @@ walking to a `Goal()` cell behind the partition wall after opening all
 lock doors.
 
 Same planner slate as M1: AIF, VBP, PSRL, BAMCP/BA-POMCP, literal-POMCP
-ablation, BOSS, BeliefQ, Oracle, Random. RL² stays in run_door_code.py
-only (off-canonical scaffolding). The planners are environment-agnostic
-(they consume T / B / goal / q_state / q_static plus optional
-prepare_episode hooks), so they port 1:1 to the spatial sibling.
+ablation, BOSS, BeliefQ, Oracle, Random. The planners are
+environment-agnostic (they consume T / B / goal / q_state / q_static
+plus optional prepare_episode hooks), so they port 1:1 to the spatial
+sibling.
 
 Standard config (K, M, lock_length, probe_noise, grid_size, slip_prob,
 agent_view_size, max_steps, horizon, n_seeds, n_episodes, seed,

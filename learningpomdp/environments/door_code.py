@@ -49,6 +49,7 @@ from typing import Callable
 import numpy as np
 
 from learningpomdp.environments.base import StepResult
+from learningpomdp.factors import FactorSpec, ThetaSpec
 from learningpomdp.observations import (
     ModalityRegistry,
     ObservationModality,
@@ -471,6 +472,16 @@ class DoorCodeEnv:
         self.n_states = n_states_for(M, lock_length)
         self.n_actions = n_actions_for(M, K)
         self.n_static = n_static_for_K(K)
+        # M1 degenerate single-component factor structure: theta = S_K is
+        # one component of size K!; T and the probe channel see it,
+        # position and outcome are theta-independent.
+        self.theta_spec = ThetaSpec(component_sizes=(self.n_static,))
+        self.t_factor_spec = FactorSpec(theta_components=(0,))
+        self.b_factor_specs: tuple[FactorSpec, ...] = (
+            FactorSpec(theta_components=()),       # B_position
+            FactorSpec(theta_components=(0,)),     # B_probe
+            FactorSpec(theta_components=()),       # B_outcome
+        )
         self._lock_doors_fn = lock_doors_fn
 
         self._layout = state_indices(M, lock_length)

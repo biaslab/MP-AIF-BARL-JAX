@@ -17,7 +17,6 @@ learningpomdp/
   planning/       {aif,vbp,psrl,belief_q,boss,bamcp,oracle,
                    random}_planner.py; bamcp also serves the literal-
                    POMCP ablation via resample_theta_per_sim=False;
-                   rl2_*.py (off-canonical meta-RL scaffolding);
                    bp_core.py, messages.py — BP primitives
   inference/      state_inference.py — Bayesian filter over (x, θ)
   experiment/     door_code_runner.py — m × n outer/inner loop driver
@@ -28,7 +27,6 @@ scripts/
   run_minigrid_door_code.py   spatial sibling CLI
   plot_door_code.py           paper figure
   plot_minigrid_door_code.py
-  train_rl2.py                PPO meta-training (off-canonical)
 
 tests/                        uv run pytest
 dvc.yaml, params.yaml         canonical pipeline + hyperparams
@@ -66,8 +64,7 @@ Goal:   (n_states, n_static)
 ## Constraints
 
 - **Planners**: only inference-based or RL — see `roadmap.md` for the
-  BA-RL slate. No greedy / heuristic stubs. RL² / VariBAD kept as
-  future-work scaffolding, not in canonical runs.
+  BA-RL slate. No greedy / heuristic stubs.
 - **Package manager**: `uv` only, never pip.
 - **Run scripts**: always `uv run`, never `python` / `python3`.
 - **Experiments**: use `dvc repro`; add new ablations as DVC stages,

@@ -11,9 +11,9 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: ccf3d96a81f88da9a33290075bfb57f4.dir
-      size: 718284
-      nfiles: 89
+      md5: eb08885ca1efda8bcef1b485f604546f.dir
+      size: 766754
+      nfiles: 91
     - path: scripts/run_door_code.py
       hash: md5
       md5: 976250ad15482a2412487b735af2fb40
@@ -59,9 +59,9 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: ccf3d96a81f88da9a33290075bfb57f4.dir
-      size: 718284
-      nfiles: 89
+      md5: eb08885ca1efda8bcef1b485f604546f.dir
+      size: 766754
+      nfiles: 91
     - path: scripts/run_door_code.py
       hash: md5
       md5: 976250ad15482a2412487b735af2fb40
@@ -107,9 +107,9 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: ccf3d96a81f88da9a33290075bfb57f4.dir
-      size: 718284
-      nfiles: 89
+      md5: eb08885ca1efda8bcef1b485f604546f.dir
+      size: 766754
+      nfiles: 91
     - path: scripts/run_door_code.py
       hash: md5
       md5: 976250ad15482a2412487b735af2fb40
@@ -155,9 +155,9 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: ccf3d96a81f88da9a33290075bfb57f4.dir
-      size: 718284
-      nfiles: 89
+      md5: eb08885ca1efda8bcef1b485f604546f.dir
+      size: 766754
+      nfiles: 91
     - path: scripts/run_door_code.py
       hash: md5
       md5: 976250ad15482a2412487b735af2fb40
@@ -190,8 +190,8 @@ stages:
     outs:
     - path: output/door_code/belief_q.json
       hash: md5
-      md5: 612a5bc9e529c27ce879b759285e4205
-      size: 219764
+      md5: 1f22d446747d849dda401f20e3e1c398
+      size: 217177
   door_code@boss:
     cmd: uv run python scripts/run_door_code.py --planner boss --K 3 
       --lock-length 1 --probe-noise 0.2 --n-seeds 50 --n-episodes 40 --max-steps
@@ -203,9 +203,9 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: ccf3d96a81f88da9a33290075bfb57f4.dir
-      size: 718284
-      nfiles: 89
+      md5: eb08885ca1efda8bcef1b485f604546f.dir
+      size: 766754
+      nfiles: 91
     - path: scripts/run_door_code.py
       hash: md5
       md5: 976250ad15482a2412487b735af2fb40
@@ -251,9 +251,9 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: ccf3d96a81f88da9a33290075bfb57f4.dir
-      size: 718284
-      nfiles: 89
+      md5: eb08885ca1efda8bcef1b485f604546f.dir
+      size: 766754
+      nfiles: 91
     - path: scripts/run_door_code.py
       hash: md5
       md5: 976250ad15482a2412487b735af2fb40
@@ -286,8 +286,8 @@ stages:
     outs:
     - path: output/door_code/bamcp.json
       hash: md5
-      md5: 7e5899546f1ef7334d916d612f455e45
-      size: 199724
+      md5: 1a3ee9530bda632b4678b6dd18cb5758
+      size: 200015
   door_code@pomcp:
     cmd: uv run python scripts/run_door_code.py --planner pomcp --K 3 
       --lock-length 1 --probe-noise 0.2 --n-seeds 50 --n-episodes 40 --max-steps
@@ -299,9 +299,9 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: ccf3d96a81f88da9a33290075bfb57f4.dir
-      size: 718284
-      nfiles: 89
+      md5: eb08885ca1efda8bcef1b485f604546f.dir
+      size: 766754
+      nfiles: 91
     - path: scripts/run_door_code.py
       hash: md5
       md5: 976250ad15482a2412487b735af2fb40
@@ -334,8 +334,8 @@ stages:
     outs:
     - path: output/door_code/pomcp.json
       hash: md5
-      md5: d5593ebcd790a817d59afcdbd8576e03
-      size: 191268
+      md5: d5475dd4ac2ab7f13eb1de1e31626ed2
+      size: 192299
   door_code@oracle:
     cmd: uv run python scripts/run_door_code.py --planner oracle --K 3 
       --lock-length 1 --probe-noise 0.2 --n-seeds 50 --n-episodes 40 --max-steps
@@ -347,9 +347,9 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: ccf3d96a81f88da9a33290075bfb57f4.dir
-      size: 718284
-      nfiles: 89
+      md5: eb08885ca1efda8bcef1b485f604546f.dir
+      size: 766754
+      nfiles: 91
     - path: scripts/run_door_code.py
       hash: md5
       md5: 976250ad15482a2412487b735af2fb40
@@ -395,9 +395,9 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: ccf3d96a81f88da9a33290075bfb57f4.dir
-      size: 718284
-      nfiles: 89
+      md5: eb08885ca1efda8bcef1b485f604546f.dir
+      size: 766754
+      nfiles: 91
     - path: scripts/run_door_code.py
       hash: md5
       md5: 976250ad15482a2412487b735af2fb40
@@ -442,12 +442,12 @@ stages:
       size: 223782
     - path: output/door_code/bamcp.json
       hash: md5
-      md5: 7e5899546f1ef7334d916d612f455e45
-      size: 199724
+      md5: 1a3ee9530bda632b4678b6dd18cb5758
+      size: 200015
     - path: output/door_code/belief_q.json
       hash: md5
-      md5: 612a5bc9e529c27ce879b759285e4205
-      size: 219764
+      md5: 1f22d446747d849dda401f20e3e1c398
+      size: 217177
     - path: output/door_code/boss.json
       hash: md5
       md5: 9d1a26128bddb5d62a96394e00072dc7
@@ -458,8 +458,8 @@ stages:
       size: 189840
     - path: output/door_code/pomcp.json
       hash: md5
-      md5: d5593ebcd790a817d59afcdbd8576e03
-      size: 191268
+      md5: d5475dd4ac2ab7f13eb1de1e31626ed2
+      size: 192299
     - path: output/door_code/psrl.json
       hash: md5
       md5: 7f7a89b647b91625eb47513b419bd8a7
@@ -479,8 +479,8 @@ stages:
     outs:
     - path: output/door_code/figure.pdf
       hash: md5
-      md5: 5cd5ae8fdd0a828c3a9c1066409f268d
-      size: 31736
+      md5: 04facc4def74ebc7b8fca4df6a88cc22
+      size: 31685
   minigrid_door_code@aif:
     cmd: uv run python scripts/run_minigrid_door_code.py --planner aif --K 2 
       --lock-length 1 --probe-noise 0.1 --grid-size 5 --slip-prob 0.1 
@@ -494,9 +494,9 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: ccf3d96a81f88da9a33290075bfb57f4.dir
-      size: 718284
-      nfiles: 89
+      md5: eb08885ca1efda8bcef1b485f604546f.dir
+      size: 766754
+      nfiles: 91
     - path: scripts/run_minigrid_door_code.py
       hash: md5
       md5: 9cab1eb88884a7722f63b26a9825833b
@@ -534,12 +534,12 @@ stages:
     outs:
     - path: output/minigrid_door_code/aif.json
       hash: md5
-      md5: 959a6cb622cb6804914764d476bb64f4
-      size: 6570
+      md5: e2cc9dcc22926769e9da729524292a98
+      size: 6571
     - path: output/minigrid_door_code/aif/videos
       hash: md5
-      md5: 155ec66ee69e71eb90e4e0c16f48ce61.dir
-      size: 248962
+      md5: ac9850e561fc123bcb8a5b4ee93f0e6f.dir
+      size: 248319
       nfiles: 32
   minigrid_door_code@vbp:
     cmd: uv run python scripts/run_minigrid_door_code.py --planner vbp --K 2 
@@ -554,9 +554,9 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: ccf3d96a81f88da9a33290075bfb57f4.dir
-      size: 718284
-      nfiles: 89
+      md5: eb08885ca1efda8bcef1b485f604546f.dir
+      size: 766754
+      nfiles: 91
     - path: scripts/run_minigrid_door_code.py
       hash: md5
       md5: 9cab1eb88884a7722f63b26a9825833b
@@ -598,8 +598,8 @@ stages:
       size: 7144
     - path: output/minigrid_door_code/vbp/videos
       hash: md5
-      md5: 05519fc5a24e337b420250beb57ad3c8.dir
-      size: 136470
+      md5: 2766816bc58e39f657eac65a50cc79f4.dir
+      size: 136118
       nfiles: 32
   minigrid_door_code@psrl:
     cmd: uv run python scripts/run_minigrid_door_code.py --planner psrl --K 2 
@@ -614,8 +614,8 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: ccf3d96a81f88da9a33290075bfb57f4.dir
-      size: 718284
+      md5: adbe9cb5efb0b843ef3e14d5f1b559ca.dir
+      size: 720934
       nfiles: 89
     - path: scripts/run_minigrid_door_code.py
       hash: md5
@@ -674,8 +674,8 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: ccf3d96a81f88da9a33290075bfb57f4.dir
-      size: 718284
+      md5: adbe9cb5efb0b843ef3e14d5f1b559ca.dir
+      size: 720934
       nfiles: 89
     - path: scripts/run_minigrid_door_code.py
       hash: md5
@@ -714,12 +714,12 @@ stages:
     outs:
     - path: output/minigrid_door_code/belief_q.json
       hash: md5
-      md5: 20052d9c19841ff2bc3a867495adfb8d
-      size: 7017
+      md5: 60c94aab9a8310f5ad53a31a7f64b7e7
+      size: 6714
     - path: output/minigrid_door_code/belief_q/videos
       hash: md5
-      md5: b8a7a28c34413ff6bbd487b4c1e9977e.dir
-      size: 239676
+      md5: f638d86feefe84acd057431601bf1b06.dir
+      size: 237518
       nfiles: 32
   minigrid_door_code@boss:
     cmd: uv run python scripts/run_minigrid_door_code.py --planner boss --K 2 
@@ -734,8 +734,8 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: ccf3d96a81f88da9a33290075bfb57f4.dir
-      size: 718284
+      md5: adbe9cb5efb0b843ef3e14d5f1b559ca.dir
+      size: 720934
       nfiles: 89
     - path: scripts/run_minigrid_door_code.py
       hash: md5
@@ -774,12 +774,12 @@ stages:
     outs:
     - path: output/minigrid_door_code/boss.json
       hash: md5
-      md5: f8f09e7db04769d300f58f7cb3471b9c
-      size: 6435
+      md5: 324fdfbd8f2a32115ec3a0038428fda4
+      size: 6470
     - path: output/minigrid_door_code/boss/videos
       hash: md5
-      md5: 811b4d898e47180c8c30a402e17f8419.dir
-      size: 155152
+      md5: 28a16c472732859889239b4f97c9c8bf.dir
+      size: 159077
       nfiles: 32
   minigrid_door_code@bamcp:
     cmd: uv run python scripts/run_minigrid_door_code.py --planner bamcp --K 2 
@@ -794,9 +794,9 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: ccf3d96a81f88da9a33290075bfb57f4.dir
-      size: 718284
-      nfiles: 89
+      md5: eb08885ca1efda8bcef1b485f604546f.dir
+      size: 766754
+      nfiles: 91
     - path: scripts/run_minigrid_door_code.py
       hash: md5
       md5: 9cab1eb88884a7722f63b26a9825833b
@@ -834,12 +834,12 @@ stages:
     outs:
     - path: output/minigrid_door_code/bamcp.json
       hash: md5
-      md5: 4d4a231b6f7426995d7f59236cb5c641
+      md5: 13de088b0613d36faf021057fc08329b
       size: 6588
     - path: output/minigrid_door_code/bamcp/videos
       hash: md5
-      md5: c2bbc7481507e6c5caea825eb6b014ee.dir
-      size: 210889
+      md5: 386be4075038b03404d801e644ddc6a2.dir
+      size: 204418
       nfiles: 32
   minigrid_door_code@pomcp:
     cmd: uv run python scripts/run_minigrid_door_code.py --planner pomcp --K 2 
@@ -854,8 +854,8 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: ccf3d96a81f88da9a33290075bfb57f4.dir
-      size: 718284
+      md5: adbe9cb5efb0b843ef3e14d5f1b559ca.dir
+      size: 720934
       nfiles: 89
     - path: scripts/run_minigrid_door_code.py
       hash: md5
@@ -894,12 +894,12 @@ stages:
     outs:
     - path: output/minigrid_door_code/pomcp.json
       hash: md5
-      md5: 3a54b5f226b4c6f1e749326db32b5fc5
-      size: 6471
+      md5: 9fd504f8cd217945e6bfae225905dcb5
+      size: 6480
     - path: output/minigrid_door_code/pomcp/videos
       hash: md5
-      md5: 6120715d80ffd55e9aa8dd72f72d8834.dir
-      size: 161530
+      md5: 53bfe692651ad6c580299e2adc49a4bb.dir
+      size: 162402
       nfiles: 32
   minigrid_door_code@oracle:
     cmd: uv run python scripts/run_minigrid_door_code.py --planner oracle --K 2 
@@ -914,8 +914,8 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: 8fe79de53f5884f8bd23d0fa4cce5660.dir
-      size: 719176
+      md5: adbe9cb5efb0b843ef3e14d5f1b559ca.dir
+      size: 720934
       nfiles: 89
     - path: scripts/run_minigrid_door_code.py
       hash: md5
@@ -974,9 +974,9 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: 572c6a16781a4aea9784af7d0038b319.dir
-      size: 719496
-      nfiles: 89
+      md5: eb08885ca1efda8bcef1b485f604546f.dir
+      size: 766754
+      nfiles: 91
     - path: scripts/run_minigrid_door_code.py
       hash: md5
       md5: 9cab1eb88884a7722f63b26a9825833b
@@ -1031,24 +1031,24 @@ stages:
       size: 6570
     - path: output/minigrid_door_code/bamcp.json
       hash: md5
-      md5: 4d4a231b6f7426995d7f59236cb5c641
+      md5: 13de088b0613d36faf021057fc08329b
       size: 6588
     - path: output/minigrid_door_code/belief_q.json
       hash: md5
-      md5: 20052d9c19841ff2bc3a867495adfb8d
-      size: 7017
+      md5: 60c94aab9a8310f5ad53a31a7f64b7e7
+      size: 6714
     - path: output/minigrid_door_code/boss.json
       hash: md5
-      md5: f8f09e7db04769d300f58f7cb3471b9c
-      size: 6435
+      md5: 324fdfbd8f2a32115ec3a0038428fda4
+      size: 6470
     - path: output/minigrid_door_code/oracle.json
       hash: md5
       md5: 9ba499c9e9aa6b617f08a2154997be46
       size: 6574
     - path: output/minigrid_door_code/pomcp.json
       hash: md5
-      md5: 3a54b5f226b4c6f1e749326db32b5fc5
-      size: 6471
+      md5: 9fd504f8cd217945e6bfae225905dcb5
+      size: 6480
     - path: output/minigrid_door_code/psrl.json
       hash: md5
       md5: 709f0fbabbb301afeb0604ae9a8e4900
@@ -1068,5 +1068,5 @@ stages:
     outs:
     - path: output/minigrid_door_code/figure.pdf
       hash: md5
-      md5: 474116783635e0508b1408b48f69669d
-      size: 27511
+      md5: 6093cd96a45a04b6853c3a402ea8376e
+      size: 27576

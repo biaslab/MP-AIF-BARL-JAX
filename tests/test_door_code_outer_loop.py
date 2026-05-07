@@ -153,6 +153,9 @@ def test_custom_lock_doors_fn_flows_through(planner: AIFPlanner) -> None:
         q_static = jnp.zeros(env.n_static, dtype=jnp.float32).at[theta_idx].set(1.0)
         action_dist = planner.plan(
             q_state, q_static, T, B_list, goal, 3, theta_mask=theta_mask,
+            theta_spec=env.theta_spec,
+            t_factor_spec=env.t_factor_spec,
+            b_factor_specs=env.b_factor_specs,
         )
         best = int(np.asarray(action_dist).argmax())
         assert best == env.M + expected_door, (

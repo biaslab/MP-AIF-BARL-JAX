@@ -87,6 +87,7 @@ from minigrid.core.world_object import Door, Floor, Goal, Wall
 from minigrid.minigrid_env import MiniGridEnv
 
 from learningpomdp.environments.base import StepResult
+from learningpomdp.factors import FactorSpec, ThetaSpec
 from learningpomdp.environments.door_code import (
     N_OUTCOME_OBS,
     N_PROBE_OBS,
@@ -843,6 +844,14 @@ class MiniGridDoorCodeEnv:
         self.n_states = n_reachable * N_DIRS * (lock_length + 1) + 2
         self.n_actions = N_ACTIONS
         self.n_static = n_static_for_K(K)
+        # M2 degenerate single-component factor structure (mirrors door-code).
+        self.theta_spec = ThetaSpec(component_sizes=(self.n_static,))
+        self.t_factor_spec = FactorSpec(theta_components=(0,))
+        self.b_factor_specs: tuple[FactorSpec, ...] = (
+            FactorSpec(theta_components=()),       # B_position (FOV)
+            FactorSpec(theta_components=(0,)),     # B_probe
+            FactorSpec(theta_components=()),       # B_outcome
+        )
 
         self._SUCCESS = _success_index(n_reachable, lock_length)
         self._FAILURE = _failure_index(n_reachable, lock_length)

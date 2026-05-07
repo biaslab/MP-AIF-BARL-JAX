@@ -29,6 +29,14 @@ def _planner_inputs(env: DoorCodeEnv):
     return T, B_list, goal, theta_mask
 
 
+def _spec_kwargs(env: DoorCodeEnv) -> dict:
+    return dict(
+        theta_spec=env.theta_spec,
+        t_factor_spec=env.t_factor_spec,
+        b_factor_specs=env.b_factor_specs,
+    )
+
+
 def _q_state_at_start(env: DoorCodeEnv) -> jnp.ndarray:
     layout = state_indices(env.M)
     q_state = jnp.zeros(env.n_states, dtype=jnp.float32).at[layout["START"]].set(1.0)
@@ -54,7 +62,8 @@ def test_aif_picks_correct_door_under_sharp_prior(K: int) -> None:
         q_static = jnp.zeros(env.n_static, dtype=jnp.float32).at[theta_idx].set(1.0)
 
         action_dist = planner.plan(
-            q_state, q_static, T, B_list, goal, horizon, theta_mask=theta_mask
+            q_state, q_static, T, B_list, goal, horizon,
+            theta_mask=theta_mask, **_spec_kwargs(env),
         )
         action_dist = np.asarray(action_dist)
 
@@ -81,7 +90,8 @@ def test_aif_prefers_probe_under_uniform_prior(K: int) -> None:
     q_static = jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static
 
     action_dist = planner.plan(
-        q_state, q_static, T, B_list, goal, horizon, theta_mask=theta_mask
+        q_state, q_static, T, B_list, goal, horizon,
+        theta_mask=theta_mask, **_spec_kwargs(env),
     )
     action_dist = np.asarray(action_dist)
 
@@ -107,7 +117,10 @@ def test_aif_action_dist_is_normalized() -> None:
 
     q_state = _q_state_at_start(env)
     q_static = jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static
-    action_dist = planner.plan(q_state, q_static, T, B_list, goal, 3, theta_mask=theta_mask)
+    action_dist = planner.plan(
+        q_state, q_static, T, B_list, goal, 3,
+        theta_mask=theta_mask, **_spec_kwargs(env),
+    )
     action_dist = np.asarray(action_dist)
 
     assert action_dist.shape == (env.n_actions,)
@@ -128,7 +141,8 @@ def test_aif_still_prefers_probe_with_noise(K: int, probe_noise: float) -> None:
     q_static = jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static
 
     action_dist = np.asarray(planner.plan(
-        q_state, q_static, T, B_list, goal, horizon, theta_mask=theta_mask
+        q_state, q_static, T, B_list, goal, horizon,
+        theta_mask=theta_mask, **_spec_kwargs(env),
     ))
 
     probe_mass = action_dist[:env.M].sum()

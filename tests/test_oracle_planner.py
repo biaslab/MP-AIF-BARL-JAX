@@ -50,6 +50,9 @@ def test_oracle_picks_correct_door_despite_misleading_belief() -> None:
         dist = np.asarray(planner.plan(
             q_state, q_static, T, B_list, goal, horizon=4,
             theta_mask=theta_mask,
+            theta_spec=env.theta_spec,
+            t_factor_spec=env.t_factor_spec,
+            b_factor_specs=env.b_factor_specs,
         ))
         best_action = int(dist.argmax())
         assert best_action == env.M + correct, (

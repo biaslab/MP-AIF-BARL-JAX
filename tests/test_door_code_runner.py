@@ -248,7 +248,7 @@ def test_clip_horizon_passes_decreasing_horizon_to_planner() -> None:
     class HorizonRecorder:
         """Stand-in planner that records the horizon arg and returns a
         valid one-hot action distribution."""
-        def plan(self, q_state, q_static, T, B_list, goal, horizon, theta_mask=None):
+        def plan(self, q_state, q_static, T, B_list, goal, horizon, theta_mask=None, **_):
             seen_horizons.append(int(horizon))
             n_actions = T.shape[3]
             d = np.zeros(n_actions, dtype=np.float32)
@@ -276,7 +276,7 @@ def test_clip_horizon_off_keeps_horizon_constant() -> None:
     seen_horizons: list[int] = []
 
     class HorizonRecorder:
-        def plan(self, q_state, q_static, T, B_list, goal, horizon, theta_mask=None):
+        def plan(self, q_state, q_static, T, B_list, goal, horizon, theta_mask=None, **_):
             seen_horizons.append(int(horizon))
             n_actions = T.shape[3]
             d = np.zeros(n_actions, dtype=np.float32)
