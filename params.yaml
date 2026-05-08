@@ -79,9 +79,9 @@ minigrid:
 # M4 — RockSample BA-POMDP. Factorized θ split into K rock-quality
 # components (per-episode reset) and K sensor-reliability components
 # (persistent across the block). Sensor accuracy decays with Chebyshev
-# distance to the rock. Sample-based BA-RL baselines are deferred until
-# their persistent-only sampling adapter is in place; we wire AIF, VBP,
-# Oracle, Random for now.
+# distance to the rock. Sample-based BA-RL baselines (PSRL, BAMCP, BOSS,
+# Factored BA-POMCP) are now wired alongside AIF/VBP/Oracle/Random.
+# BeliefQ is deferred (door-code-specific belief feature).
 rock_sample:
   env:
     K: 2              # number of rocks (start small per the M4 plan)
@@ -96,6 +96,23 @@ rock_sample:
     horizon: 4        # model-based planning horizon
     clip_horizon: true
     seed: 0
+    # Numba JIT for BAMCP/BOSS/Factored-BAMCP rollouts + spawn-pool
+    # multiprocessing across seeds. AIF/VBP/Oracle/PSRL/Random ignore
+    # both flags. Empirical speedup: ~5-6× wall-clock at 8 seeds with
+    # workers=4 (combined Numba ~1.4× + MP ~4×). Strings (lowercase) so
+    # DVC's `${...}` interpolation passes them to the CLI verbatim.
+    use_numba: "true"
+    workers: 4
   planner:
     iterations: 80
     damping: 0.9
+    # Sample-based BA-RL — BAMCP / BOSS / Factored BA-POMCP. 1024 sims
+    # is 4× the door-code default (256) — the figure-fairness bump
+    # enabled by the Numba + multiprocessing speedups. Still 10× below
+    # Guez 2012's 10000-sim literature norm; revisit if the figure
+    # pass time budget allows.
+    bamcp_n_simulations: 1024
+    bamcp_depth: 6
+    bamcp_ucb_c: 1.0
+    bamcp_gamma: 0.99
+    boss_n_samples: 4

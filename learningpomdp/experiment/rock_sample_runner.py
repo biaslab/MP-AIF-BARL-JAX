@@ -20,8 +20,11 @@ Per-episode reset: q(θ_quality), the env's θ_quality components.
 from __future__ import annotations
 
 import inspect
+import multiprocessing
+import warnings
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 
 import jax.numpy as jnp
 import numpy as np
@@ -37,7 +40,97 @@ from learningpomdp.inference.state_inference import (
     bayesian_state_update,
     reset_episode_theta,
 )
+from learningpomdp.planning import GPU_PLANNER_TYPES
 from learningpomdp.planning.base import Planner
+
+
+def _call_plan(planner: Planner, *args, **kwargs) -> jnp.ndarray:
+    """Filter kwargs to those the planner's plan() declares. Lets the
+    runner pass ``registry``, ``reward_fn``, ``terminal_fn`` to BAMCP/
+    BOSS without breaking AIF/VBP/Oracle/Random whose plan() doesn't
+    accept them."""
+    sig = inspect.signature(planner.plan)
+    accepted = set(sig.parameters.keys())
+    safe = {k: v for k, v in kwargs.items() if k in accepted}
+    return planner.plan(*args, **safe)
+
+
+def _build_rock_sample_reward_fn(env: RockSampleEnv) -> Callable[..., float]:
+    """Closure mirroring ``RockSampleEnv.step`` reward logic, parameterised
+    by (state, action, next_state, theta_components). Used by sample-based
+    planners' rollouts to compute per-step reward without touching env state.
+    """
+    K = env.K
+    n_events = env.layout.n_events
+    rock_set = set(env.layout.rock_cells)
+    cell_to_rock_idx = {c: i for i, c in enumerate(env.layout.rock_cells)}
+    sample_reward = env.sample_reward
+
+    def reward_fn(state: int, action: int, next_state: int, theta_components: tuple) -> float:
+        pos, mask, _ = decode_state(state, K, n_events)
+        role, _ = action_role(action, K)
+        if role == "sample" and pos in rock_set:
+            r = cell_to_rock_idx[pos]
+            if not ((mask >> r) & 1):
+                quality_r = theta_components[r]
+                return sample_reward if quality_r == 1 else -sample_reward
+        return 0.0
+
+    return reward_fn
+
+
+def _build_rock_sample_reward_table(env: RockSampleEnv) -> np.ndarray:
+    """Vectorised reward table ``[n_states, n_actions, n_static]``.
+
+    Equivalent to calling ``_build_rock_sample_reward_fn(env)`` over
+    every (state, action, theta_flat) triple but ~1000× faster — uses
+    numpy broadcasts instead of a Python triple loop. The Numba path
+    needs this; the NumPy generic path can also use it via the same
+    ``reward_table`` kwarg.
+    """
+    K = env.K
+    n_events = env.layout.n_events
+    n_states = env.n_states
+    n_actions = env.n_actions
+    n_static = env.n_static
+    sample_reward = env.sample_reward
+    rock_cells = env.layout.rock_cells
+    cell_to_rock_idx = {c: i for i, c in enumerate(rock_cells)}
+
+    # Decode (pos, mask) for each state in one pass.
+    states = np.arange(n_states)
+    block = (2 ** K) * n_events
+    rest = states % block
+    pos_per_state = states // block
+    mask_per_state = rest // n_events
+
+    # Action roles: only the SAMPLE action (action_idx == K + 4) ever
+    # generates non-zero reward. Other actions contribute zero.
+    sample_action = K + 4
+
+    # For each (state, action_sample, theta_flat): is reward triggered?
+    # Trigger: action == SAMPLE AND pos == rock_cell[r] AND mask[r] == 0,
+    # for some rock r. Reward sign: + if theta_quality_r == 1, else -.
+    table = np.zeros((n_states, n_actions, n_static), dtype=np.float64)
+    component_sizes = env.theta_spec.component_sizes
+    # Pre-decode theta_flat -> theta_components (just the K quality bits).
+    theta_grid = np.array([
+        np.unravel_index(t, component_sizes) for t in range(n_static)
+    ], dtype=np.int32)  # (n_static, 2*K)
+    quality_bits = theta_grid[:, :K]  # (n_static, K)
+
+    for s in range(n_states):
+        pos = int(pos_per_state[s])
+        if pos not in cell_to_rock_idx:
+            continue
+        r = cell_to_rock_idx[pos]
+        mask_bit = (int(mask_per_state[s]) >> r) & 1
+        if mask_bit == 1:
+            continue
+        # quality_bits[:, r] gives 0/1 for each θ; reward = ±sample_reward.
+        sign = quality_bits[:, r] * 2 - 1  # 0 -> -1, 1 -> +1
+        table[s, sample_action, :] = sign * sample_reward
+    return table
 
 
 def _entropy(p: np.ndarray) -> float:
@@ -64,19 +157,26 @@ def _call_prepare_episode(
     q_static: jnp.ndarray,
     rng: np.random.Generator,
     theta_true: int,
+    theta_spec: ThetaSpec,
 ) -> None:
-    """Dispatch on the planner's `prepare_episode` signature — pass
-    `theta_true` only to planners that declare it (Oracle); call with
-    `(q_static, rng)` otherwise. Explicit signature inspection so
+    """Dispatch on the planner's `prepare_episode` signature.
+
+    Pass ``theta_true`` only to planners that declare it (Oracle).
+    Pass ``theta_spec`` only to planners that declare it (PSRL/BOSS in
+    persistent-only sampling mode). Other planners get the legacy
+    ``(q_static, rng)`` call. Explicit signature inspection so
     unexpected TypeErrors from a planner's body are not silently
-    swallowed."""
+    swallowed.
+    """
     if not hasattr(planner, "prepare_episode"):
         return
     sig = inspect.signature(planner.prepare_episode)
+    extra: dict = {}
     if "theta_true" in sig.parameters:
-        planner.prepare_episode(q_static, rng, theta_true=theta_true)
-    else:
-        planner.prepare_episode(q_static, rng)
+        extra["theta_true"] = theta_true
+    if "theta_spec" in sig.parameters:
+        extra["theta_spec"] = theta_spec
+    planner.prepare_episode(q_static, rng, **extra)
 
 
 # --- Per-component posterior summaries --------------------------------------
@@ -203,7 +303,10 @@ def run_episode(
     — every step contributes to the posterior.
     """
     env.reset(theta=episode_theta_true)
-    _call_prepare_episode(planner, q_static_init, rng, episode_theta_true)
+    theta_spec = env.theta_spec
+    _call_prepare_episode(
+        planner, q_static_init, rng, episode_theta_true, theta_spec,
+    )
 
     T = jnp.asarray(env.get_transition_tensor(), dtype=jnp.float32)
     B_list = [
@@ -212,12 +315,19 @@ def run_episode(
     goal = jnp.asarray(env.get_goal(), dtype=jnp.float32)
     registry = env.get_modality_registry()
     theta_mask = registry.theta_dependent_mask
-    theta_spec = env.theta_spec
     t_factor_spec = env.t_factor_spec
     b_factor_specs = env.b_factor_specs
     n_actions = env.n_actions
     K = env.K
     n_events = env.layout.n_events
+    reward_fn = _build_rock_sample_reward_fn(env)
+    # Rock-sample is bounded-horizon (no terminal-state observation);
+    # terminal_fn=None tells BAMCP/BOSS to never short-circuit a rollout.
+    terminal_fn = None
+    # Precompute reward_table once per episode so the Numba path doesn't
+    # rebuild it per plan() call (a 30s+ saving at K=3+ where the table
+    # is a 1000×8×64 = 512k-cell triple loop). Vectorised builder.
+    reward_table = _build_rock_sample_reward_table(env)
 
     q_state = _start_q_state_for(env)
     q_static = q_static_init
@@ -233,12 +343,16 @@ def run_episode(
             effective_horizon = min(horizon, max_steps - step)
         else:
             effective_horizon = horizon
-        action_dist = planner.plan(
-            q_state, q_static, T, B_list, goal, effective_horizon,
+        action_dist = _call_plan(
+            planner, q_state, q_static, T, B_list, goal, effective_horizon,
             theta_mask=theta_mask,
             theta_spec=theta_spec,
             t_factor_spec=t_factor_spec,
             b_factor_specs=b_factor_specs,
+            registry=registry,
+            reward_fn=reward_fn,
+            terminal_fn=terminal_fn,
+            reward_table=reward_table,
         )
         action = _select_action(action_dist, deterministic, rng)
 
@@ -453,11 +567,34 @@ def _stack(blocks: list[RockSampleBlockResult], attr: str, dtype) -> np.ndarray:
     )
 
 
+def _run_one_seed_worker(
+    env_kwargs: dict[str, Any],
+    planner_factory: Callable[[], Planner],
+    block_theta: int,
+    n_episodes: int,
+    horizon: int,
+    max_steps: int,
+    deterministic: bool,
+    seed: int,
+    clip_horizon: bool,
+) -> RockSampleBlockResult:
+    """Subprocess entry point: builds a fresh env + planner, runs one
+    seed's block. Spawned workers can't share the parent's planner
+    instance (RNG state, JAX side effects), so this rebuilds locally."""
+    env = RockSampleEnv(**env_kwargs)
+    planner = planner_factory()
+    return run_block(
+        env, planner, block_theta_true=block_theta, n_episodes=n_episodes,
+        horizon=horizon, max_steps=max_steps, deterministic=deterministic,
+        seed=seed, clip_horizon=clip_horizon,
+    )
+
+
 def run_outer_loop(
     env_kwargs: dict[str, Any],
-    planner: Planner,
-    n_seeds: int,
-    n_episodes: int,
+    planner: Planner | None = None,
+    n_seeds: int = 1,
+    n_episodes: int = 1,
     horizon: int = 3,
     max_steps: int = 30,
     deterministic: bool = True,
@@ -467,6 +604,8 @@ def run_outer_loop(
     show_progress: bool = True,
     progress_desc: str = "rock-sample",
     env_factory: Callable[[dict[str, Any]], RockSampleEnv] | None = None,
+    workers: int = 1,
+    planner_factory: Optional[Callable[[], Planner]] = None,
 ) -> RockSampleOuterLoopResult:
     """Run n_seeds blocks of n_episodes. Each block samples a fresh
     block-level θ and constructs a fresh env (independent obs RNG per
@@ -477,43 +616,120 @@ def run_outer_loop(
     if env_factory is None:
         env_factory = lambda kw: RockSampleEnv(**kw)
 
+    if planner is None and planner_factory is None:
+        raise ValueError("must provide either `planner` or `planner_factory`")
+
+    # Decide whether to multiprocess. Force workers=1 for GPU planners
+    # — spawning subprocesses would re-init JAX/CUDA per worker and OOM.
+    # CPU-only planners (BAMCP/BOSS/Random) are safe to parallelise.
+    if workers > 1:
+        if planner_factory is None:
+            raise ValueError(
+                "`workers > 1` requires `planner_factory` since planner "
+                "instances are not pickle-safe across processes."
+            )
+        # Probe planner type via the factory.
+        probe = planner_factory()
+        if isinstance(probe, GPU_PLANNER_TYPES):
+            warnings.warn(
+                f"Planner type {type(probe).__name__} uses JAX/GPU; "
+                f"forcing workers=1 to avoid GPU re-init across spawned "
+                f"workers.",
+                stacklevel=2,
+            )
+            workers = 1
+
+    # Pre-resolve block thetas so the parallel and sequential paths agree.
     rng = np.random.default_rng(seed)
-    blocks: list[RockSampleBlockResult] = []
-    theta_trues: list[int] = []
-
-    iterator: Any = range(n_seeds)
-    if show_progress:
-        iterator = tqdm(iterator, desc=progress_desc, unit="seed")
-
-    cum_reward_sum = 0.0
-    cum_episodes = 0
-    for s in iterator:
-        kwargs = dict(env_kwargs)
-        kwargs["obs_seed"] = seed * 10_000 + s
-        env = env_factory(kwargs)
+    block_thetas: list[int] = []
+    probe_env = env_factory(dict(env_kwargs))  # cheap; for n_static
+    for s in range(n_seeds):
         if theta_seeds is not None:
             if len(theta_seeds) != n_seeds:
                 raise ValueError(
                     f"theta_seeds length {len(theta_seeds)} != n_seeds {n_seeds}"
                 )
-            block_theta = int(theta_seeds[s])
+            block_thetas.append(int(theta_seeds[s]))
         else:
-            block_theta = int(rng.integers(0, env.n_static))
-        block = run_block(
-            env, planner, block_theta_true=block_theta, n_episodes=n_episodes,
-            horizon=horizon, max_steps=max_steps, deterministic=deterministic,
-            seed=seed * 10_000 + s,
-            clip_horizon=clip_horizon,
-        )
-        blocks.append(block)
-        theta_trues.append(block_theta)
+            block_thetas.append(int(rng.integers(0, probe_env.n_static)))
 
-        cum_reward_sum += sum(ep.cumulative_reward for ep in block.episodes)
-        cum_episodes += n_episodes
+    blocks: list[RockSampleBlockResult] = []
+    theta_trues = list(block_thetas)
+
+    if workers > 1:
+        # Parallel path: ProcessPoolExecutor with spawn ctx so each worker
+        # re-imports JAX cleanly. Each worker owns its own env + planner.
+        ctx = multiprocessing.get_context("spawn")
+        worker_kwargs_list = []
+        for s in range(n_seeds):
+            wk = dict(env_kwargs)
+            wk["obs_seed"] = seed * 10_000 + s
+            worker_kwargs_list.append(wk)
+
+        iterator: Any = range(n_seeds)
         if show_progress:
-            iterator.set_postfix(
-                avg_rew=f"{cum_reward_sum / max(cum_episodes, 1):.2f}",
+            iterator = tqdm(iterator, desc=progress_desc, unit="seed")
+
+        with ProcessPoolExecutor(
+            max_workers=workers, mp_context=ctx,
+        ) as pool:
+            futures = [
+                pool.submit(
+                    _run_one_seed_worker,
+                    worker_kwargs_list[s],
+                    planner_factory,
+                    block_thetas[s],
+                    n_episodes,
+                    horizon,
+                    max_steps,
+                    deterministic,
+                    seed * 10_000 + s,
+                    clip_horizon,
+                )
+                for s in range(n_seeds)
+            ]
+            cum_reward_sum = 0.0
+            cum_episodes = 0
+            for s in iterator:
+                block = futures[s].result()
+                blocks.append(block)
+                cum_reward_sum += sum(ep.cumulative_reward for ep in block.episodes)
+                cum_episodes += n_episodes
+                if show_progress:
+                    iterator.set_postfix(
+                        avg_rew=f"{cum_reward_sum / max(cum_episodes, 1):.2f}",
+                    )
+    else:
+        # Sequential path. When `planner_factory` is provided, build a
+        # fresh planner per seed so workers=1 is a true sequential
+        # re-ordering of workers>1 (each seed sees an independent
+        # planner._rng). The legacy `planner=` direct-instance API
+        # retains single-instance reuse.
+        iterator = range(n_seeds)
+        if show_progress:
+            iterator = tqdm(iterator, desc=progress_desc, unit="seed")
+        cum_reward_sum = 0.0
+        cum_episodes = 0
+        for s in iterator:
+            kwargs = dict(env_kwargs)
+            kwargs["obs_seed"] = seed * 10_000 + s
+            env = env_factory(kwargs)
+            seed_planner = (
+                planner_factory() if planner_factory is not None else planner
             )
+            block = run_block(
+                env, seed_planner, block_theta_true=block_thetas[s],
+                n_episodes=n_episodes, horizon=horizon, max_steps=max_steps,
+                deterministic=deterministic, seed=seed * 10_000 + s,
+                clip_horizon=clip_horizon,
+            )
+            blocks.append(block)
+            cum_reward_sum += sum(ep.cumulative_reward for ep in block.episodes)
+            cum_episodes += n_episodes
+            if show_progress:
+                iterator.set_postfix(
+                    avg_rew=f"{cum_reward_sum / max(cum_episodes, 1):.2f}",
+                )
 
     config = {
         "env": env_kwargs,

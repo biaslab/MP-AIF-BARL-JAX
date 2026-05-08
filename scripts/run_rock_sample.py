@@ -6,10 +6,9 @@ episodes per block (with q(θ_sensor) carried, q(θ_quality) re-uniformed).
 Per-episode metric arrays plus mean / 5th / 95th percentile curves are
 written as JSON.
 
-Wired planners: AIF, VBP, Random, Oracle. Sample-based BA-RL baselines
-(PSRL, BAMCP, BOSS, BeliefQ) are not yet adapted to the factored-θ
-lifetime split — they will land alongside the M4 sample_persistent_theta
-planner adapter.
+Wired planners: AIF, VBP, PSRL, BAMCP, BOSS, Factored BA-POMCP, Oracle,
+Random. BeliefQ is deferred (its belief feature is door-code-specific
+and needs a separate env-agnostic redesign).
 
 Example:
 
@@ -23,30 +22,89 @@ from __future__ import annotations
 
 import argparse
 import json
+from functools import partial
 from pathlib import Path
 
 from learningpomdp.experiment.rock_sample_runner import run_outer_loop
 from learningpomdp.planning.aif_planner import AIFPlanner
+from learningpomdp.planning.bamcp_planner import BAMCPPlanner
+from learningpomdp.planning.boss_planner import BOSSPlanner
 from learningpomdp.planning.oracle_planner import OraclePlanner
+from learningpomdp.planning.psrl_planner import PSRLPlanner
 from learningpomdp.planning.random_planner import RandomPlanner
 from learningpomdp.planning.vbp_planner import VBPPlanner
 
 
-def _build_planner(args):
+# Module-level factory helpers — must be top-level (not lambdas) so the
+# multiprocessing 'spawn' context can pickle them.
+
+def _make_aif(iterations, damping):
+    return AIFPlanner(n_iterations=iterations, damping=damping)
+
+
+def _make_vbp(iterations, damping):
+    return VBPPlanner(n_iterations=iterations, damping=damping)
+
+
+def _make_oracle(iterations, damping):
+    return OraclePlanner(VBPPlanner(n_iterations=iterations, damping=damping))
+
+
+def _make_random():
+    return RandomPlanner()
+
+
+def _make_psrl(iterations, damping):
+    return PSRLPlanner(VBPPlanner(n_iterations=iterations, damping=damping))
+
+
+def _make_bamcp(n_sims, depth, ucb_c, gamma, seed, factored, use_numba):
+    return BAMCPPlanner(
+        n_simulations=n_sims, depth=depth, ucb_c=ucb_c, gamma=gamma,
+        rollout_seed=seed, factored_root_sample=factored, use_numba=use_numba,
+    )
+
+
+def _make_boss(n_samples, n_sims, depth, ucb_c, gamma, seed, use_numba):
+    return BOSSPlanner(
+        n_samples=n_samples, n_simulations=n_sims, depth=depth,
+        ucb_c=ucb_c, gamma=gamma, rollout_seed=seed, use_numba=use_numba,
+    )
+
+
+def _build_planner_factory(args):
+    """Return a picklable factory callable that constructs a fresh
+    planner. ``functools.partial`` over top-level constructors so the
+    multiprocessing 'spawn' context can pickle them."""
+    use_numba = args.use_numba == "true"
     if args.planner == "aif":
-        return AIFPlanner(
-            n_iterations=args.planner_iterations, damping=args.planner_damping,
-        )
+        return partial(_make_aif, args.planner_iterations, args.planner_damping)
     if args.planner == "vbp":
-        return VBPPlanner(
-            n_iterations=args.planner_iterations, damping=args.planner_damping,
-        )
+        return partial(_make_vbp, args.planner_iterations, args.planner_damping)
     if args.planner == "oracle":
-        return OraclePlanner(VBPPlanner(
-            n_iterations=args.planner_iterations, damping=args.planner_damping,
-        ))
+        return partial(_make_oracle, args.planner_iterations, args.planner_damping)
     if args.planner == "random":
-        return RandomPlanner()
+        return _make_random
+    if args.planner == "psrl":
+        return partial(_make_psrl, args.planner_iterations, args.planner_damping)
+    if args.planner == "bamcp":
+        return partial(
+            _make_bamcp,
+            args.bamcp_n_simulations, args.bamcp_depth, args.bamcp_ucb_c,
+            args.bamcp_gamma, args.seed, False, use_numba,
+        )
+    if args.planner == "factored_bamcp":
+        return partial(
+            _make_bamcp,
+            args.bamcp_n_simulations, args.bamcp_depth, args.bamcp_ucb_c,
+            args.bamcp_gamma, args.seed, True, use_numba,
+        )
+    if args.planner == "boss":
+        return partial(
+            _make_boss,
+            args.boss_n_samples, args.bamcp_n_simulations, args.bamcp_depth,
+            args.bamcp_ucb_c, args.bamcp_gamma, args.seed, use_numba,
+        )
     raise ValueError(f"unknown planner: {args.planner}")
 
 
@@ -56,7 +114,10 @@ def main() -> None:
     )
     parser.add_argument(
         "--planner",
-        choices=["aif", "vbp", "oracle", "random"],
+        choices=[
+            "aif", "vbp", "psrl", "bamcp", "boss", "factored_bamcp",
+            "oracle", "random",
+        ],
         required=True,
     )
 
@@ -95,9 +156,28 @@ def main() -> None:
         help="cap per-step planning horizon at remaining episode steps",
     )
 
-    # ---- Planner hyperparams (AIF / VBP / Oracle) ----
+    # ---- Planner hyperparams (AIF / VBP / Oracle / PSRL inner) ----
     parser.add_argument("--planner-iterations", type=int, default=150)
     parser.add_argument("--planner-damping", type=float, default=0.9)
+    # ---- BAMCP / BOSS / Factored BA-POMCP hyperparams ----
+    parser.add_argument("--bamcp-n-simulations", type=int, default=256)
+    parser.add_argument("--bamcp-depth", type=int, default=6)
+    parser.add_argument("--bamcp-ucb-c", type=float, default=1.0)
+    parser.add_argument("--bamcp-gamma", type=float, default=0.99)
+    parser.add_argument("--boss-n-samples", type=int, default=4)
+
+    # ---- Numba / multiprocessing (CPU-only sample-based planners) ----
+    parser.add_argument(
+        "--use-numba", type=str, choices=["true", "false"], default="false",
+        help="JIT-compile BAMCP/BOSS/Factored-BAMCP rollouts via Numba "
+             "(no effect on AIF/VBP/Oracle/PSRL/Random)",
+    )
+    parser.add_argument(
+        "--workers", type=int, default=1,
+        help="parallel seed workers; >1 only effective for CPU-only "
+             "planners (BAMCP/BOSS/Factored-BAMCP/Random). Each spawn "
+             "worker re-imports JAX (~500 MB), so cap at memory budget.",
+    )
 
     # ---- Output ----
     parser.add_argument("--output", type=Path, required=True,
@@ -115,20 +195,21 @@ def main() -> None:
     if args.d0 is not None:
         env_kwargs["d0"] = args.d0
 
-    planner = _build_planner(args)
+    planner_factory = _build_planner_factory(args)
     clip_horizon = args.clip_horizon == "true"
 
     print(
         f"planner={args.planner}  K={args.K}  grid_size={args.grid_size}  "
         f"sensor_eta={args.sensor_noise_eta}  max_steps={args.max_steps}  "
         f"horizon={args.horizon}  n_episodes={args.n_episodes}  "
-        f"n_seeds={args.n_seeds}  deterministic={not args.stochastic}",
+        f"n_seeds={args.n_seeds}  deterministic={not args.stochastic}  "
+        f"use_numba={args.use_numba}  workers={args.workers}",
         flush=True,
     )
 
     result = run_outer_loop(
         env_kwargs=env_kwargs,
-        planner=planner,
+        planner_factory=planner_factory,
         n_seeds=args.n_seeds,
         n_episodes=args.n_episodes,
         horizon=args.horizon,
@@ -137,6 +218,7 @@ def main() -> None:
         seed=args.seed,
         clip_horizon=clip_horizon,
         progress_desc=args.planner,
+        workers=args.workers,
     )
 
     args.output.parent.mkdir(parents=True, exist_ok=True)

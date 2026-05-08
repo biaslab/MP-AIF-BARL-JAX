@@ -1,7 +1,7 @@
 """Plot the RockSample planner comparison (M4).
 
-Reads output/rock_sample/{aif,vbp,oracle,random}.json and produces a
-multi-panel figure:
+Reads output/rock_sample/{aif,vbp,psrl,bamcp,boss,factored_bamcp,oracle,
+random}.json and produces a multi-panel figure:
   - cumulative reward vs episode (mean ± 90% CI)
   - persistent posterior entropy q(θ_sensor) vs episode (the
     across-block / outer-loop epistemic curve)
@@ -9,10 +9,16 @@ multi-panel figure:
     / inner-loop epistemic curve at episode end)
   - successful samples per episode
 
-Sample-based BA-RL baselines (PSRL/BAMCP/BOSS/BeliefQ) are intentionally
-omitted until their factored-θ adapters land — see Task 4 in the M4
-plan. Adding them here without the adapter would compare apples to
-oranges.
+BeliefQ is omitted: its belief feature (per-stage permutation argmax,
+``belief_state_q.py:107-132``) is door-code-specific and is deferred
+to a follow-up env-agnostic feature redesign.
+
+BAMCP and Factored BA-POMCP curves typically overlap on this env: the
+persistent prior factorises across rocks by construction (independent
+rocks), so per-factor sampling = flat-marginal sampling
+distributionally. This is informative for the paper claim — even
+sample-based methods that explicitly exploit factor structure cannot
+match exact factor-aware BP.
 
 Usage:
     uv run python scripts/plot_rock_sample.py \\
@@ -36,17 +42,28 @@ import numpy as np
 PLANNER_LABELS = {
     "aif": "AIF",
     "vbp": "VBP",
+    "psrl": "PSRL",
+    "bamcp": "BAMCP",
+    "boss": "BOSS",
+    "factored_bamcp": "Factored BA-POMCP",
     "oracle": "Oracle",
     "random": "Random",
 }
 PLANNER_COLORS = {
     "aif": "#1f77b4",
     "vbp": "#ff7f0e",
+    "psrl": "#2ca02c",
+    "bamcp": "#d62728",
+    "boss": "#9467bd",
+    "factored_bamcp": "#8c564b",
     "oracle": "#000000",
     "random": "#7f7f7f",
 }
 PLANNER_LINESTYLES = {name: "--" for name in ("oracle", "random")}
-PLANNER_ORDER = ("aif", "vbp", "oracle", "random")
+PLANNER_ORDER = (
+    "aif", "vbp", "psrl", "bamcp", "boss", "factored_bamcp",
+    "oracle", "random",
+)
 
 
 def _load(input_dir: Path) -> dict[str, dict]:

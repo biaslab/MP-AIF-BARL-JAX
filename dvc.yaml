@@ -155,15 +155,23 @@ stages:
     outs:
       - output/minigrid_door_code/figure.pdf
 
-  # M4 — RockSample BA-POMDP. Factorized θ; only the planners with
-  # working factored-θ adapters are wired. Sample-based BA-RL baselines
-  # (PSRL/BAMCP/BOSS/BeliefQ) are deferred to the M4 adapter task.
+  # M4 — RockSample BA-POMDP. Factorized θ. Full sample-based BA-RL
+  # slate (PSRL/BAMCP/BOSS/Factored BA-POMCP) wired alongside AIF/VBP/
+  # Oracle/Random. BeliefQ deferred (door-code-specific belief feature).
   rock_sample:
     foreach:
       aif:
         planner: aif
       vbp:
         planner: vbp
+      psrl:
+        planner: psrl
+      bamcp:
+        planner: bamcp
+      boss:
+        planner: boss
+      factored_bamcp:
+        planner: factored_bamcp
       oracle:
         planner: oracle
       random:
@@ -185,6 +193,13 @@ stages:
         --clip-horizon ${rock_sample.runner.clip_horizon}
         --planner-iterations ${rock_sample.planner.iterations}
         --planner-damping ${rock_sample.planner.damping}
+        --bamcp-n-simulations ${rock_sample.planner.bamcp_n_simulations}
+        --bamcp-depth ${rock_sample.planner.bamcp_depth}
+        --bamcp-ucb-c ${rock_sample.planner.bamcp_ucb_c}
+        --bamcp-gamma ${rock_sample.planner.bamcp_gamma}
+        --boss-n-samples ${rock_sample.planner.boss_n_samples}
+        --use-numba ${rock_sample.runner.use_numba}
+        --workers ${rock_sample.runner.workers}
         --output output/rock_sample/${item.planner}.json
       deps:
         - scripts/run_rock_sample.py
@@ -203,6 +218,10 @@ stages:
       - scripts/plot_rock_sample.py
       - output/rock_sample/aif.json
       - output/rock_sample/vbp.json
+      - output/rock_sample/psrl.json
+      - output/rock_sample/bamcp.json
+      - output/rock_sample/boss.json
+      - output/rock_sample/factored_bamcp.json
       - output/rock_sample/oracle.json
       - output/rock_sample/random.json
     outs:

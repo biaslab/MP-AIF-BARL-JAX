@@ -25,6 +25,7 @@ import math
 from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
+import numpy as np
 from jax import nn
 from jax.scipy.special import logsumexp
 
@@ -56,6 +57,133 @@ def reset_episode_theta(
     q_marg = q.sum(axis=axes, keepdims=True)
     uniform_factor = math.prod(theta_spec.component_sizes[i] for i in axes)
     return jnp.broadcast_to(q_marg / uniform_factor, q.shape)
+
+
+def _condition_on_persistent(
+    q: jnp.ndarray,
+    persistent_idx_tuple: tuple[int, ...],
+    theta_spec: ThetaSpec,
+) -> tuple[jnp.ndarray, tuple]:
+    """Build conditioned q_static given a sampled persistent value tuple.
+
+    Returns
+    -------
+    q_cond : (*component_sizes,) tensor with persistent axes one-hot at the
+        sampled values and episodic axes equal to q(θ_episodic | θ̃_persistent).
+    theta_persistent_full : length-n_components tuple where persistent
+        positions hold the sampled int and episodic positions hold None.
+    """
+    persistent_axes = theta_spec.persistent_components
+    persistent_to_value = {
+        axis: int(persistent_idx_tuple[i]) for i, axis in enumerate(persistent_axes)
+    }
+    slicer = tuple(
+        persistent_to_value[k] if k in persistent_to_value else slice(None)
+        for k in range(theta_spec.n_components)
+    )
+    q_episodic_slice = q[slicer]
+    s = q_episodic_slice.sum()
+    # If the slice has zero mass (the sampled persistent value has zero
+    # marginal — possible only if upstream sampling gave it zero probability,
+    # which by construction it can't), fall back to uniform conditional to
+    # keep the conditioned q_static a valid distribution.
+    safe_size = max(int(np.prod(q_episodic_slice.shape)), 1)
+    q_episodic_cond = jnp.where(
+        s > 0, q_episodic_slice / (s + EPSILON), jnp.ones_like(q_episodic_slice) / safe_size
+    )
+
+    q_cond = jnp.zeros(theta_spec.component_sizes).at[slicer].set(q_episodic_cond)
+
+    theta_persistent_full = tuple(
+        persistent_to_value[k] if k in persistent_to_value else None
+        for k in range(theta_spec.n_components)
+    )
+    return q_cond, theta_persistent_full
+
+
+def sample_persistent_theta(
+    q_static: jnp.ndarray,
+    theta_spec: ThetaSpec,
+    rng: np.random.Generator,
+) -> tuple[jnp.ndarray, tuple]:
+    """Flat-sample θ̃_persistent ~ q(θ_persistent); return conditioned q_static.
+
+    Persistent axes of the returned tensor are one-hot at the sampled value;
+    episodic axes equal the *true conditional* q(θ_episodic | θ̃_persistent)
+    (slice + renormalise of the joint, not just the episodic marginal).
+
+    Returns
+    -------
+    q_static_cond : (*theta_spec.component_sizes,) tensor.
+    theta_persistent_full : length-n_components tuple, ints at persistent
+        positions and None at episodic positions.
+
+    When `theta_spec.persistent_components` is empty, returns (q_static, ())
+    as the degenerate identity.
+    """
+    persistent_axes = theta_spec.persistent_components
+    q = q_static.reshape(theta_spec.component_sizes)
+    if not persistent_axes:
+        return q, ()
+
+    episodic_axes = tuple(theta_spec.episode_reset_components)
+    if episodic_axes:
+        q_persistent = q.sum(axis=episodic_axes)
+    else:
+        q_persistent = q
+    # q_persistent shape = (component_sizes[k] for k in sorted(persistent_axes,))
+    # which matches persistent_axes since persistent_components is sorted.
+
+    p_flat = np.asarray(q_persistent, dtype=np.float64).reshape(-1)
+    total = p_flat.sum()
+    if total <= 0:
+        # Degenerate: uniform fallback over the persistent space.
+        p_flat = np.ones_like(p_flat) / p_flat.size
+    else:
+        p_flat = p_flat / total
+    flat_idx = int(rng.choice(p_flat.size, p=p_flat))
+    persistent_sizes = tuple(theta_spec.component_sizes[k] for k in persistent_axes)
+    persistent_idx_tuple = tuple(int(i) for i in np.unravel_index(flat_idx, persistent_sizes))
+
+    return _condition_on_persistent(q, persistent_idx_tuple, theta_spec)
+
+
+def sample_persistent_theta_factored(
+    q_static: jnp.ndarray,
+    theta_spec: ThetaSpec,
+    rng: np.random.Generator,
+) -> tuple[jnp.ndarray, tuple]:
+    """Per-component independent sample (Factored BA-POMCP).
+
+    Like ``sample_persistent_theta``, but each persistent axis is drawn
+    independently from its 1-D marginal q(θ_persistent_k). On environments
+    where the persistent posterior factorises (e.g. RockSample's independent
+    rocks) this is distributionally equivalent to flat sampling on the joint
+    persistent marginal; otherwise the two diverge.
+    """
+    persistent_axes = theta_spec.persistent_components
+    q = q_static.reshape(theta_spec.component_sizes)
+    if not persistent_axes:
+        return q, ()
+
+    n_components = theta_spec.n_components
+    persistent_idx_list: list[int] = []
+    for k_persist in persistent_axes:
+        marginal_axes = tuple(j for j in range(n_components) if j != k_persist)
+        if marginal_axes:
+            q_k = q.sum(axis=marginal_axes)
+        else:
+            q_k = q
+        p_k = np.asarray(q_k, dtype=np.float64)
+        total = p_k.sum()
+        if total <= 0:
+            p_k = np.ones_like(p_k) / p_k.size
+        else:
+            p_k = p_k / total
+        persistent_idx_list.append(int(rng.choice(p_k.size, p=p_k)))
+    persistent_idx_tuple = tuple(persistent_idx_list)
+
+    return _condition_on_persistent(q, persistent_idx_tuple, theta_spec)
 
 
 def bayesian_state_update(

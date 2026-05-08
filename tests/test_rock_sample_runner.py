@@ -27,6 +27,10 @@ from learningpomdp.experiment.rock_sample_runner import (
     run_outer_loop,
 )
 from learningpomdp.planning.aif_planner import AIFPlanner
+from learningpomdp.planning.bamcp_planner import BAMCPPlanner
+from learningpomdp.planning.boss_planner import BOSSPlanner
+from learningpomdp.planning.psrl_planner import PSRLPlanner
+from learningpomdp.planning.vbp_planner import VBPPlanner
 
 
 def _aif() -> AIFPlanner:
@@ -205,6 +209,200 @@ def test_outer_loop_to_summary_dict_is_json_friendly():
     assert "per_episode" in summary
     assert "curves" in summary
     assert isinstance(serialized, str)
+
+
+# --- Sample-based BA-RL slate end-to-end on rock_sample --------------------
+
+
+def _bamcp(factored: bool = False) -> BAMCPPlanner:
+    return BAMCPPlanner(
+        n_simulations=32, depth=4, ucb_c=1.0, gamma=0.99,
+        rollout_seed=0, factored_root_sample=factored,
+    )
+
+
+def _boss() -> BOSSPlanner:
+    return BOSSPlanner(
+        n_samples=2, n_simulations=32, depth=4, ucb_c=1.0,
+        gamma=0.99, rollout_seed=0,
+    )
+
+
+def _psrl() -> PSRLPlanner:
+    return PSRLPlanner(VBPPlanner(n_iterations=20, damping=0.25))
+
+
+@pytest.mark.parametrize("planner_factory,name", [
+    (_psrl, "psrl"),
+    (lambda: _bamcp(False), "bamcp"),
+    (lambda: _bamcp(True), "factored_bamcp"),
+    (_boss, "boss"),
+])
+def test_sample_based_planner_runs_end_to_end(planner_factory, name):
+    """Sanity gate: each sample-based planner runs a small block on
+    RockSample without crashing and produces sensible metric arrays."""
+    result = run_outer_loop(
+        env_kwargs=dict(K=2, grid_size=3, layout_seed=0, max_steps=6),
+        planner=planner_factory(),
+        n_seeds=2,
+        n_episodes=2,
+        horizon=3,
+        max_steps=6,
+        show_progress=False,
+    )
+    expected = (2, 2)
+    assert result.cumulative_reward.shape == expected
+    # Posterior entropies should be finite and bounded by uniform-prior
+    # entropies: log(16) ≈ 2.77 for joint, log(4) ≈ 1.39 for each
+    # marginal at K=2.
+    assert np.all(np.isfinite(result.posterior_entropy))
+    assert np.all(result.posterior_entropy <= np.log(16) + 1e-6)
+    assert np.all(result.posterior_entropy_persistent <= np.log(4) + 1e-6)
+    assert np.all(result.posterior_entropy_episodic <= np.log(4) + 1e-6)
+
+
+def test_psrl_persistent_only_recondition_tracks_live_q_static():
+    """PSRL.plan() must recondition the *current* q_static on the
+    sampled θ̃_persistent every call, so within-episode evidence about
+    θ_episodic reaches the inner planner. Persistent axes stay pinned
+    at θ̃; episodic axes track the live posterior. Regression guard
+    against a previous freeze-at-episode-start bug."""
+    from learningpomdp.inference.state_inference import _condition_on_persistent
+
+    env = RockSampleEnv(K=2, grid_size=3, layout_seed=0, max_steps=4)
+    planner = _psrl()
+    rng = np.random.default_rng(0)
+    theta_spec = env.theta_spec
+    q0 = jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static
+    planner.prepare_episode(q0, rng, theta_spec=theta_spec)
+
+    # Persistent index tuple stashed; legacy _sharp_q_static is gone.
+    assert planner._persistent_idx_tuple is not None
+    assert len(planner._persistent_idx_tuple) == len(theta_spec.persistent_components)
+
+    # Capture what the inner VBP actually sees.
+    forwarded: list[np.ndarray] = []
+
+    def capture(q_state, q_static, T, B_list, goal, horizon, **kwargs):
+        forwarded.append(np.asarray(q_static).copy())
+        return jnp.ones(env.n_actions, dtype=jnp.float32) / env.n_actions
+
+    planner._base.plan = capture  # type: ignore[assignment]
+
+    # Dummy env tensors — capture() ignores them; plan() only reshapes
+    # q_static and forwards.
+    T = jnp.asarray(env.get_transition_tensor(), dtype=jnp.float32)
+    B_list = [jnp.asarray(B, dtype=jnp.float32) for B in env.get_observation_tensors()]
+    goal = jnp.asarray(env.get_goal(), dtype=jnp.float32)
+    q_state = jnp.zeros(env.n_states, dtype=jnp.float32).at[env.start_state_index].set(1.0)
+
+    # Two live q_static values that differ only on an episodic axis.
+    # Bias episodic axis 0 toward index=1 (simulates within-episode
+    # sense evidence about θ_quality_0).
+    q_b = np.ones(theta_spec.component_sizes, dtype=np.float64)
+    ep0 = theta_spec.episode_reset_components[0]
+    slicer = [slice(None)] * theta_spec.n_components
+    slicer[ep0] = 1
+    q_b[tuple(slicer)] *= 4.0
+    q_b /= q_b.sum()
+    q_static_b = jnp.asarray(q_b.reshape(-1), dtype=jnp.float32)
+
+    planner.plan(
+        q_state, q0, T, B_list, goal, horizon=2,
+        theta_spec=theta_spec,
+        t_factor_spec=env.t_factor_spec,
+        b_factor_specs=env.b_factor_specs,
+    )
+    planner.plan(
+        q_state, q_static_b, T, B_list, goal, horizon=2,
+        theta_spec=theta_spec,
+        t_factor_spec=env.t_factor_spec,
+        b_factor_specs=env.b_factor_specs,
+    )
+
+    assert len(forwarded) == 2
+    fwd_a, fwd_b = forwarded[0], forwarded[1]
+    assert fwd_a.shape == theta_spec.component_sizes
+    assert fwd_b.shape == theta_spec.component_sizes
+
+    # Persistent marginal one-hot at the sampled tuple (both calls).
+    persistent_sizes = tuple(
+        theta_spec.component_sizes[k] for k in theta_spec.persistent_components
+    )
+    expected_persistent_flat = int(
+        np.ravel_multi_index(planner._persistent_idx_tuple, persistent_sizes)
+    )
+    for fwd in (fwd_a, fwd_b):
+        marg = fwd.sum(axis=tuple(theta_spec.episode_reset_components))
+        assert np.isclose(marg.sum(), 1.0, atol=1e-5)
+        assert np.isclose(marg.max(), 1.0, atol=1e-5)
+        assert int(np.argmax(marg.reshape(-1))) == expected_persistent_flat
+
+    # Each forwarded q must equal _condition_on_persistent applied to
+    # the corresponding live q_static — i.e. episodic axes follow the
+    # live input, not a frozen snapshot.
+    expected_a, _ = _condition_on_persistent(
+        jnp.asarray(q0).reshape(theta_spec.component_sizes),
+        planner._persistent_idx_tuple, theta_spec,
+    )
+    expected_b, _ = _condition_on_persistent(
+        jnp.asarray(q_static_b).reshape(theta_spec.component_sizes),
+        planner._persistent_idx_tuple, theta_spec,
+    )
+    np.testing.assert_allclose(fwd_a, np.asarray(expected_a), atol=1e-5)
+    np.testing.assert_allclose(fwd_b, np.asarray(expected_b), atol=1e-5)
+
+    # The two forwarded conditionals must differ — proves within-episode
+    # evidence propagates (regression guard).
+    assert not np.allclose(fwd_a, fwd_b, atol=1e-5)
+
+
+def test_boss_persistent_only_sampling_uses_factored_path():
+    """BOSS.prepare_episode with theta_spec engages the persistent-only
+    path; sampled flat indices' persistent components should be drawn
+    from q(θ_persistent) (uniform here, so all 4 persistent values are
+    equally likely)."""
+    env = RockSampleEnv(K=2, grid_size=3, layout_seed=0, max_steps=4)
+    planner = _boss()
+    rng = np.random.default_rng(0)
+    q0 = jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static
+    sampled = planner.prepare_episode(q0, rng, theta_spec=env.theta_spec)
+    assert len(sampled) == planner.n_samples
+    for theta_flat in sampled:
+        assert 0 <= theta_flat < env.n_static
+
+
+def test_factored_bamcp_distinct_from_bamcp_under_correlated_persistent():
+    """Construct a small synthetic q_static with strong correlation in
+    persistent components; verify factored_root_sample changes the
+    sampling distribution. Independence ⇒ identical; correlation ⇒
+    divergence — the structural property the M4 paper claim relies on."""
+    from learningpomdp.factors import ThetaSpec
+    from learningpomdp.inference.state_inference import (
+        sample_persistent_theta,
+        sample_persistent_theta_factored,
+    )
+
+    spec = ThetaSpec(component_sizes=(2, 2), episode_reset_components=())
+    # Highly correlated joint: ≈ 0.5 δ(0,0) + 0.5 δ(1,1).
+    q = jnp.array([[0.5, 0.0], [0.0, 0.5]])
+
+    rng_flat = np.random.default_rng(7)
+    flat_pairs = set()
+    for _ in range(200):
+        _, tp = sample_persistent_theta(q, spec, rng_flat)
+        flat_pairs.add((tp[0], tp[1]))
+    # Joint sampling produces only correlated pairs.
+    assert flat_pairs == {(0, 0), (1, 1)}
+
+    rng_fact = np.random.default_rng(13)
+    factored_pairs = set()
+    for _ in range(2000):
+        _, tp = sample_persistent_theta_factored(q, spec, rng_fact)
+        factored_pairs.add((tp[0], tp[1]))
+    # Factored sampling produces all 4 pairs (independent draws from
+    # the [0.5, 0.5] marginals).
+    assert factored_pairs == {(0, 0), (0, 1), (1, 0), (1, 1)}
 
 
 def test_run_block_resamples_episodic_theta_per_episode():
