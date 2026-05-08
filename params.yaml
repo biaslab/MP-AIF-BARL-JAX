@@ -61,7 +61,7 @@ minigrid:
     video_fps: 4      # mp4 frame rate for the per-episode recordings
   planner:
     # Model-based planners (AIF, VBP, PSRL, BOSS, Oracle):
-    iterations: 80
+    iterations: 150
     damping: 0.9
     # Tabular Bayes-adaptive Q (BeliefQ):
     q_lr: 0.2
@@ -88,12 +88,18 @@ rock_sample:
     grid_size: 3      # square grid side length
     sensor_noise_eta: 0.3  # noisy-sensor (θ_s=1) accuracy attenuation
     sample_reward: 1.0     # ±reward magnitude for a successful SAMPLE
+    # Asymmetric goal prior so AIF/VBP can't exploit SAMPLE for free
+    # info gain under uniform quality belief. With bad_logit > good_logit,
+    # E[log C | sample under uniform] < 0, forcing SENSE-first behaviour.
+    # Sample-based planners (PSRL/BAMCP/BOSS/Factored-BAMCP) ignore C.
+    good_logit: 2.0
+    bad_logit: 4.0
     layout_seed: 0
   runner:
     n_seeds: 8        # outer-loop blocks (m)
     n_episodes: 10    # episodes per block (n)
-    max_steps: 12     # bounded-horizon termination
-    horizon: 4        # model-based planning horizon
+    max_steps: 10     # bounded-horizon termination
+    horizon: 10        # model-based planning horizon
     clip_horizon: true
     seed: 0
     # Numba JIT for BAMCP/BOSS/Factored-BAMCP rollouts + spawn-pool
@@ -104,7 +110,7 @@ rock_sample:
     use_numba: "true"
     workers: 4
   planner:
-    iterations: 80
+    iterations: 150
     damping: 0.9
     # Sample-based BA-RL — BAMCP / BOSS / Factored BA-POMCP. 1024 sims
     # is 4× the door-code default (256) — the figure-fairness bump

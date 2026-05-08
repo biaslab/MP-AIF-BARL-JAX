@@ -263,6 +263,10 @@ class RockSampleEpisodeResult:
     cumulative_reward: float
     n_senses: int
     n_samples_successful: int
+    n_good_sampled: int
+    n_bad_sampled: int
+    n_good_in_episode: int
+    max_possible_reward: float
     episode_theta_true: int
     posterior_mass_on_episode_theta: float
     posterior_mass_on_persistent_theta: float
@@ -312,6 +316,11 @@ def run_episode(
     B_list = [
         jnp.asarray(B_c, dtype=jnp.float32) for B_c in env.get_observation_tensors()
     ]
+    # Precompute log(B) once per episode so the per-step Bayesian filter
+    # doesn't recompute it on every call. Tuple — JAX treats it as a stable
+    # PyTree key so the jitted filter doesn't retrace per call. EPSILON
+    # matches state_inference.py.
+    log_B_list = tuple(jnp.log(B_c + 1e-12) for B_c in B_list)
     goal = jnp.asarray(env.get_goal(), dtype=jnp.float32)
     registry = env.get_modality_registry()
     theta_mask = registry.theta_dependent_mask
@@ -337,6 +346,8 @@ def run_episode(
     cumulative_reward = 0.0
     n_senses = 0
     n_samples_successful = 0
+    n_good_sampled = 0
+    n_bad_sampled = 0
 
     for step in range(max_steps):
         if clip_horizon:
@@ -373,12 +384,18 @@ def run_episode(
             _, post_mask, _ = decode_state(env.agent_state, K, n_events)
             if post_mask != pre_mask:
                 n_samples_successful += 1
+                # Reward sign disambiguates good (+sample_reward) from
+                # bad (-sample_reward); no-op SAMPLEs (no mask change)
+                # are excluded by the outer guard.
+                if env_step.reward > 0:
+                    n_good_sampled += 1
+                else:
+                    n_bad_sampled += 1
 
         obs = jnp.asarray(env_step.obs, dtype=jnp.float32)
         action_onehot = jnp.zeros(n_actions, dtype=jnp.float32).at[action].set(1.0)
         q_state, q_static = bayesian_state_update(
-            q_state, q_static, T, B_list, obs, action_onehot,
-            registry=registry,
+            q_state, q_static, T, log_B_list, obs, action_onehot,
             theta_spec=theta_spec,
             t_factor_spec=t_factor_spec,
             b_factor_specs=b_factor_specs,
@@ -397,6 +414,12 @@ def run_episode(
     )
     summaries = _posterior_summaries(q_static_np, theta_spec, ep_components)
 
+    # ep_components layout: (quality_0..quality_K-1, sensor_0..sensor_K-1).
+    # Episodic axes are the K quality bits; sum gives n_good rocks present
+    # this episode. Optimal reward = sample every good, sample no bad.
+    n_good_in_episode = int(sum(ep_components[:K]))
+    max_possible_reward = float(n_good_in_episode * env.sample_reward)
+
     return RockSampleEpisodeResult(
         n_steps=len(actions),
         actions=tuple(actions),
@@ -405,6 +428,10 @@ def run_episode(
         cumulative_reward=float(cumulative_reward),
         n_senses=n_senses,
         n_samples_successful=n_samples_successful,
+        n_good_sampled=n_good_sampled,
+        n_bad_sampled=n_bad_sampled,
+        n_good_in_episode=n_good_in_episode,
+        max_possible_reward=max_possible_reward,
         episode_theta_true=int(episode_theta_true),
         **summaries,
     )
@@ -507,6 +534,11 @@ class RockSampleOuterLoopResult:
     cumulative_reward: np.ndarray
     n_senses: np.ndarray
     n_samples_successful: np.ndarray
+    n_good_sampled: np.ndarray
+    n_bad_sampled: np.ndarray
+    n_good_in_episode: np.ndarray
+    max_possible_reward: np.ndarray
+    reward_normalised: np.ndarray
     posterior_mass_on_episode_theta: np.ndarray
     posterior_mass_on_persistent_theta: np.ndarray
     posterior_entropy: np.ndarray
@@ -519,6 +551,11 @@ class RockSampleOuterLoopResult:
             "cumulative_reward": self.cumulative_reward.tolist(),
             "n_senses": self.n_senses.tolist(),
             "n_samples_successful": self.n_samples_successful.tolist(),
+            "n_good_sampled": self.n_good_sampled.tolist(),
+            "n_bad_sampled": self.n_bad_sampled.tolist(),
+            "n_good_in_episode": self.n_good_in_episode.tolist(),
+            "max_possible_reward": self.max_possible_reward.tolist(),
+            "reward_normalised": self.reward_normalised.tolist(),
             "posterior_mass_on_episode_theta":
                 self.posterior_mass_on_episode_theta.tolist(),
             "posterior_mass_on_persistent_theta":
@@ -535,6 +572,11 @@ class RockSampleOuterLoopResult:
             ("cumulative_reward", self.cumulative_reward),
             ("n_senses", self.n_senses.astype(float)),
             ("n_samples_successful", self.n_samples_successful.astype(float)),
+            ("n_good_sampled", self.n_good_sampled.astype(float)),
+            ("n_bad_sampled", self.n_bad_sampled.astype(float)),
+            ("n_good_in_episode", self.n_good_in_episode.astype(float)),
+            ("max_possible_reward", self.max_possible_reward),
+            ("reward_normalised", self.reward_normalised),
             ("posterior_mass_on_episode_theta",
                 self.posterior_mass_on_episode_theta),
             ("posterior_mass_on_persistent_theta",
@@ -545,10 +587,13 @@ class RockSampleOuterLoopResult:
             ("posterior_entropy_episodic",
                 self.posterior_entropy_episodic),
         ]:
+            # nanmean/nanpercentile for reward_normalised: episodes with
+            # n_good_in_episode == 0 yield NaN (no max_possible_reward to
+            # divide by) and should not pull the average to 0 or inf.
             curves[name] = {
-                "mean": arr.mean(axis=0).tolist(),
-                "p05": np.percentile(arr, 5, axis=0).tolist(),
-                "p95": np.percentile(arr, 95, axis=0).tolist(),
+                "mean": np.nanmean(arr, axis=0).tolist(),
+                "p05": np.nanpercentile(arr, 5, axis=0).tolist(),
+                "p95": np.nanpercentile(arr, 95, axis=0).tolist(),
             }
         return {
             "config": self.config,
@@ -741,6 +786,17 @@ def run_outer_loop(
         "seed": seed,
         "clip_horizon": clip_horizon,
     }
+    cumulative_reward = _stack(blocks, "cumulative_reward", float)
+    max_possible_reward = _stack(blocks, "max_possible_reward", float)
+    # Episodes with no good rocks have max_possible_reward == 0; emit
+    # NaN there so they're excluded from the curve aggregates rather
+    # than dragging the mean to ±∞.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        reward_normalised = np.where(
+            max_possible_reward > 0,
+            cumulative_reward / max_possible_reward,
+            np.nan,
+        )
     return RockSampleOuterLoopResult(
         config=config,
         n_seeds=n_seeds,
@@ -748,9 +804,14 @@ def run_outer_loop(
         theta_trues=tuple(theta_trues),
         blocks=tuple(blocks),
         n_steps=_stack(blocks, "n_steps", int),
-        cumulative_reward=_stack(blocks, "cumulative_reward", float),
+        cumulative_reward=cumulative_reward,
         n_senses=_stack(blocks, "n_senses", int),
         n_samples_successful=_stack(blocks, "n_samples_successful", int),
+        n_good_sampled=_stack(blocks, "n_good_sampled", int),
+        n_bad_sampled=_stack(blocks, "n_bad_sampled", int),
+        n_good_in_episode=_stack(blocks, "n_good_in_episode", int),
+        max_possible_reward=max_possible_reward,
+        reward_normalised=reward_normalised,
         posterior_mass_on_episode_theta=_stack(
             blocks, "posterior_mass_on_episode_theta", float),
         posterior_mass_on_persistent_theta=_stack(

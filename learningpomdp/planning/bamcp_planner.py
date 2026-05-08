@@ -52,11 +52,6 @@ from typing import TYPE_CHECKING, Callable, Optional
 import jax.numpy as jnp
 import numpy as np
 
-from learningpomdp.inference.state_inference import (
-    sample_persistent_theta,
-    sample_persistent_theta_factored,
-)
-
 if TYPE_CHECKING:
     from learningpomdp.factors import FactorSpec, ThetaSpec
     from learningpomdp.observations import ModalityRegistry
@@ -123,7 +118,6 @@ class BAMCPPlanner:
         rollout_seed: int = 0,
         resample_theta_per_sim: bool = True,
         factored_root_sample: bool = False,
-        use_numba: bool = False,
     ) -> None:
         self.n_simulations = n_simulations
         self.depth = depth
@@ -131,7 +125,6 @@ class BAMCPPlanner:
         self.gamma = gamma
         self.resample_theta_per_sim = resample_theta_per_sim
         self.factored_root_sample = factored_root_sample
-        self.use_numba = use_numba
         self._rng = np.random.default_rng(rollout_seed)
 
     # ----- runner hooks (BAMCP is stateless across episodes) -----
@@ -220,18 +213,7 @@ class BAMCPPlanner:
             return self._plan_legacy(
                 q_state, q_static, T, B_list, horizon,
             )
-        if self.use_numba:
-            return self._plan_numba(
-                q_state, q_static, T, B_list, horizon,
-                theta_spec=theta_spec,
-                t_factor_spec=t_factor_spec,
-                b_factor_specs=b_factor_specs,
-                registry=registry,
-                reward_fn=reward_fn,
-                terminal_fn=terminal_fn,
-                reward_table=reward_table,
-            )
-        return self._plan_generic(
+        return self._plan_numba(
             q_state, q_static, T, B_list, horizon,
             theta_spec=theta_spec,
             t_factor_spec=t_factor_spec,
@@ -239,6 +221,7 @@ class BAMCPPlanner:
             registry=registry,
             reward_fn=reward_fn,
             terminal_fn=terminal_fn,
+            reward_table=reward_table,
         )
 
     # ----- legacy path: door-code / minigrid (theta-as-flat-int) -----
@@ -405,284 +388,95 @@ class BAMCPPlanner:
 
     # ----- generic path: env-agnostic via registry + reward_fn -----
 
-    def _sample_root_theta(
-        self, q_static: jnp.ndarray, theta_spec: "ThetaSpec",
-    ) -> int:
-        """Sample θ̃ at simulation root, returning a flat θ-index.
-
-        Persistent components are sampled per ``factored_root_sample`` —
-        flat draw from q(θ_persistent) (vanilla BAMCP) or component-wise
-        from each 1-D marginal (Factored BA-POMCP). Episodic components
-        are then drawn from q(θ_episodic | θ̃_persistent), and the full
-        θ̃ is combined into a flat index that ``_step_generic`` can use
-        for B-channel slicing.
-        """
-        if self.factored_root_sample:
-            q_cond, theta_persistent_full = sample_persistent_theta_factored(
-                q_static, theta_spec, self._rng
-            )
-        else:
-            q_cond, theta_persistent_full = sample_persistent_theta(
-                q_static, theta_spec, self._rng
-            )
-        # q_cond's persistent axes are one-hot; episodic axes hold the
-        # conditional q(θ_episodic | θ̃_persistent). Sample θ̃_episodic
-        # by collapsing to a flat distribution over the full component
-        # space and drawing once. Mathematically: persistent indices are
-        # determined (probability mass concentrated there), episodic
-        # indices follow the conditional.
-        q_cond_flat = np.asarray(q_cond, dtype=np.float64).reshape(-1)
-        s = q_cond_flat.sum()
-        if s <= 0:
-            q_cond_flat = np.ones_like(q_cond_flat) / q_cond_flat.size
-        else:
-            q_cond_flat = q_cond_flat / s
-        return int(self._rng.choice(q_cond_flat.size, p=q_cond_flat))
-
-    def _step_generic(
+    def _batch_sample_root_thetas(
         self,
-        state: int,
-        theta_flat: int,
-        theta_components: tuple[int, ...],
-        action: int,
-        T: np.ndarray,
-        t_is_theta_independent: bool,
-        B_list_np: list[np.ndarray],
-        b_factor_specs: tuple,
-        pos_idx: int,
-        likelihood_indices: list[int],
-        likelihood_obs_strides: list[int],
-        reward_fn: Callable[..., float],
-        terminal_fn: Optional[Callable[..., bool]],
-        rng: np.random.Generator,
-    ) -> tuple[int, int, float, bool]:
-        """Env-agnostic rollout step.
-
-        Returns (next_state, obs_idx, reward, terminal). obs_idx packs the
-        position observation and each likelihood channel's observation into
-        a single int via mixed-radix encoding so the tree key reflects
-        what the agent actually observes.
-        """
-        # 1. Sample successor.
-        if t_is_theta_independent:
-            next_state_dist = T[:, state, action]
-        else:
-            next_state_dist = T[:, state, theta_flat, action]
-        s = next_state_dist.sum()
-        if s > 0:
-            next_state_dist = next_state_dist / s
-        next_state = int(rng.choice(next_state_dist.shape[0], p=next_state_dist))
-
-        # 2. Position channel — argmax (deterministic identity in flat envs).
-        B_pos = B_list_np[pos_idx]
-        view_idx = int(np.argmax(B_pos[:, next_state]))
-
-        # 3. Likelihood channels — sample per-channel observations and pack.
-        obs_idx = view_idx
-        per_channel_obs: list[int] = []
-        for c in likelihood_indices:
-            B_c = B_list_np[c]
-            spec = b_factor_specs[c]
-            if spec.is_theta_independent:
-                obs_dist = B_c[:, next_state]
-            else:
-                slice_indices = tuple(
-                    theta_components[k] for k in spec.theta_components
-                )
-                obs_dist = B_c[(slice(None), next_state, *slice_indices)]
-            s = obs_dist.sum()
-            if s > 0:
-                obs_dist = obs_dist / s
-            else:
-                obs_dist = np.ones_like(obs_dist) / obs_dist.size
-            obs_c = int(rng.choice(obs_dist.shape[0], p=obs_dist))
-            per_channel_obs.append(obs_c)
-        # Mixed-radix pack: view_idx as MSB, then likelihood obs in order.
-        obs_idx = view_idx
-        for c_pos, c in enumerate(likelihood_indices):
-            obs_idx = obs_idx * likelihood_obs_strides[c_pos] + per_channel_obs[c_pos]
-
-        # 4. Reward + terminal.
-        reward = float(reward_fn(state, action, next_state, theta_components))
-        terminal = (
-            bool(terminal_fn(state, action, next_state, theta_components))
-            if terminal_fn is not None else False
-        )
-        return next_state, obs_idx, reward, terminal
-
-    def _simulate_generic(
-        self,
-        node: _Node,
-        state: int,
-        theta_flat: int,
-        theta_components: tuple[int, ...],
-        depth: int,
-        T: np.ndarray,
-        t_is_theta_independent: bool,
-        B_list_np: list[np.ndarray],
-        b_factor_specs: tuple,
-        pos_idx: int,
-        likelihood_indices: list[int],
-        likelihood_obs_strides: list[int],
-        reward_fn: Callable[..., float],
-        terminal_fn: Optional[Callable[..., bool]],
-        n_actions: int,
-    ) -> float:
-        if depth <= 0:
-            return 0.0
-
-        unvisited = [a for a in range(n_actions) if a not in node.action_visits]
-        if unvisited:
-            action = int(self._rng.choice(unvisited))
-        else:
-            action = max(range(n_actions), key=lambda a: node.ucb_score(a, self.ucb_c))
-
-        next_state, obs_idx, reward, terminal = self._step_generic(
-            state, theta_flat, theta_components, action,
-            T, t_is_theta_independent,
-            B_list_np, b_factor_specs, pos_idx, likelihood_indices,
-            likelihood_obs_strides, reward_fn, terminal_fn, self._rng,
-        )
-
-        if terminal:
-            value = reward
-        else:
-            child_key = (action, obs_idx)
-            if child_key not in node.children:
-                node.children[child_key] = _Node()
-                rollout_value = self._rollout_generic(
-                    next_state, theta_flat, theta_components, depth - 1,
-                    T, t_is_theta_independent,
-                    B_list_np, b_factor_specs, pos_idx, likelihood_indices,
-                    likelihood_obs_strides, reward_fn, terminal_fn, n_actions,
-                )
-                value = reward + self.gamma * rollout_value
-            else:
-                child = node.children[child_key]
-                future_value = self._simulate_generic(
-                    child, next_state, theta_flat, theta_components, depth - 1,
-                    T, t_is_theta_independent,
-                    B_list_np, b_factor_specs, pos_idx, likelihood_indices,
-                    likelihood_obs_strides, reward_fn, terminal_fn, n_actions,
-                )
-                value = reward + self.gamma * future_value
-
-        node.visit_count += 1
-        node.total_value += value
-        node.action_visits[action] = node.action_visits.get(action, 0) + 1
-        node.action_values[action] = node.action_values.get(action, 0.0) + value
-        return value
-
-    def _rollout_generic(
-        self,
-        state: int,
-        theta_flat: int,
-        theta_components: tuple[int, ...],
-        depth: int,
-        T: np.ndarray,
-        t_is_theta_independent: bool,
-        B_list_np: list[np.ndarray],
-        b_factor_specs: tuple,
-        pos_idx: int,
-        likelihood_indices: list[int],
-        likelihood_obs_strides: list[int],
-        reward_fn: Callable[..., float],
-        terminal_fn: Optional[Callable[..., bool]],
-        n_actions: int,
-    ) -> float:
-        total = 0.0
-        gamma_t = 1.0
-        for _ in range(depth):
-            action = int(self._rng.integers(0, n_actions))
-            next_state, _, reward, terminal = self._step_generic(
-                state, theta_flat, theta_components, action,
-                T, t_is_theta_independent,
-                B_list_np, b_factor_specs, pos_idx, likelihood_indices,
-                likelihood_obs_strides, reward_fn, terminal_fn, self._rng,
-            )
-            total += gamma_t * reward
-            if terminal:
-                return total
-            state = next_state
-            gamma_t *= self.gamma
-        return total
-
-    def _plan_generic(
-        self,
-        q_state: jnp.ndarray,
         q_static: jnp.ndarray,
-        T: jnp.ndarray,
-        B_list: list,
-        horizon: int,
         theta_spec: "ThetaSpec",
-        t_factor_spec: "FactorSpec",
-        b_factor_specs: tuple,
-        registry: "Optional[ModalityRegistry]",
-        reward_fn: Callable[..., float],
-        terminal_fn: Optional[Callable[..., bool]],
-    ) -> jnp.ndarray:
-        T_np = np.asarray(T, dtype=np.float64)
-        B_list_np = [np.asarray(B_c, dtype=np.float64) for B_c in B_list]
-        q_state_np = np.asarray(q_state, dtype=np.float64)
-        q_state_np = q_state_np / q_state_np.sum()
+        n_samples: int,
+    ) -> np.ndarray:
+        """Sample ``n_samples`` root θ̃'s, returning flat θ indices.
 
-        n_states = q_state_np.shape[0]
-        # Last axis of T is always actions; rank distinguishes theta-dep
-        # (4D = states_new, states_old, n_static, actions) from theta-indep
-        # (3D = states_new, states_old, actions).
-        t_is_theta_independent = (
-            t_factor_spec is not None and t_factor_spec.is_theta_independent
-        ) or T_np.ndim == 3
-        n_actions = T_np.shape[-1]
+        Persistent components are drawn from their (factored or joint)
+        marginal; episodic components are drawn from the conditional
+        ``q(θ_episodic | θ̃_persistent)``. All draws are vectorised over
+        ``n_samples`` so the planner does not pay JAX-dispatch overhead
+        per simulation.
+        """
+        q = np.asarray(q_static, dtype=np.float64).reshape(theta_spec.component_sizes)
+        n_components = theta_spec.n_components
+        persistent_axes = theta_spec.persistent_components
+        episodic_axes = tuple(theta_spec.episode_reset_components)
 
-        # Position-channel index from the registry, with default 0.
-        pos_idx = (
-            registry.get_channel_index("position") if registry is not None else 0
-        )
-        likelihood_indices = [i for i in range(len(B_list_np)) if i != pos_idx]
-        likelihood_obs_strides = [B_list_np[c].shape[0] for c in likelihood_indices]
+        if not persistent_axes:
+            p_flat = q.reshape(-1)
+            total = p_flat.sum()
+            p_flat = (p_flat / total) if total > 0 else (np.ones_like(p_flat) / p_flat.size)
+            return self._rng.choice(p_flat.size, size=n_samples, p=p_flat).astype(np.int32)
 
-        # Renormalize T along its first axis (next_state dist).
-        T_np = T_np / (T_np.sum(axis=0, keepdims=True) + 1e-30)
+        persistent_sizes = tuple(theta_spec.component_sizes[k] for k in persistent_axes)
+        episodic_sizes = tuple(theta_spec.component_sizes[k] for k in episodic_axes)
+        n_persistent_flat = int(np.prod(persistent_sizes)) if persistent_sizes else 1
+        n_episodic_flat = int(np.prod(episodic_sizes)) if episodic_sizes else 1
 
-        max_depth = min(self.depth, max(horizon, 1))
-
-        # Sample theta + root state once if not resampling per simulation.
-        theta_fixed_flat = None
-        theta_fixed_components: Optional[tuple[int, ...]] = None
-        root_state_fixed = None
-        if not self.resample_theta_per_sim:
-            theta_fixed_flat = self._sample_root_theta(q_static, theta_spec)
-            theta_fixed_components = theta_spec.unravel(theta_fixed_flat)
-            root_state_fixed = int(self._rng.choice(n_states, p=q_state_np))
-
-        root = _Node()
-        for _ in range(self.n_simulations):
-            if self.resample_theta_per_sim:
-                theta_flat = self._sample_root_theta(q_static, theta_spec)
-                theta_components = theta_spec.unravel(theta_flat)
-                root_state = int(self._rng.choice(n_states, p=q_state_np))
-            else:
-                theta_flat = theta_fixed_flat
-                theta_components = theta_fixed_components
-                root_state = root_state_fixed
-            self._simulate_generic(
-                root, root_state, theta_flat, theta_components, max_depth,
-                T_np, t_is_theta_independent,
-                B_list_np, b_factor_specs, pos_idx, likelihood_indices,
-                likelihood_obs_strides, reward_fn, terminal_fn, n_actions,
-            )
-
-        visits = np.zeros(n_actions, dtype=np.float64)
-        for a, n in root.action_visits.items():
-            visits[a] = float(n)
-        if visits.sum() > 0:
-            dist = visits / visits.sum()
+        # 1. Persistent draws (per sim).
+        if self.factored_root_sample:
+            per_pers_idx = np.zeros((n_samples, len(persistent_axes)), dtype=np.int64)
+            for ki, k in enumerate(persistent_axes):
+                marg_axes = tuple(j for j in range(n_components) if j != k)
+                q_k = q.sum(axis=marg_axes) if marg_axes else q
+                p_k = q_k.reshape(-1)
+                total = p_k.sum()
+                p_k = (p_k / total) if total > 0 else (np.ones_like(p_k) / p_k.size)
+                per_pers_idx[:, ki] = self._rng.choice(p_k.size, size=n_samples, p=p_k)
+            persistent_flat_idx = np.ravel_multi_index(
+                tuple(per_pers_idx[:, i] for i in range(len(persistent_axes))),
+                persistent_sizes,
+            ) if persistent_sizes else np.zeros(n_samples, dtype=np.int64)
         else:
-            dist = np.ones(n_actions) / n_actions
-        return jnp.asarray(dist, dtype=jnp.float32)
+            q_persistent = q.sum(axis=episodic_axes) if episodic_axes else q
+            p = q_persistent.reshape(-1)
+            total = p.sum()
+            p = (p / total) if total > 0 else (np.ones_like(p) / p.size)
+            persistent_flat_idx = self._rng.choice(p.size, size=n_samples, p=p)
 
-    # ----- Numba path: same semantics as _plan_generic, JIT'd inner loop -----
+        # 2. Episodic draws conditional on persistent — vectorised inverse-CDF.
+        if not episodic_axes:
+            episodic_flat_idx = np.zeros(n_samples, dtype=np.int64)
+        else:
+            perm = list(persistent_axes) + list(episodic_axes)
+            q_perm = q.transpose(perm).reshape(n_persistent_flat, n_episodic_flat)
+            row_sums = q_perm.sum(axis=1, keepdims=True)
+            safe_sums = np.where(row_sums > 0, row_sums, 1.0)
+            q_cond = np.where(
+                row_sums > 0, q_perm / safe_sums, 1.0 / n_episodic_flat,
+            )
+            cdf = np.cumsum(q_cond, axis=1)
+            sim_cdfs = cdf[persistent_flat_idx]
+            us = self._rng.random(size=n_samples)
+            # cdf[:, -1] == 1.0 by construction; us is in [0, 1) so argmax always hits.
+            episodic_flat_idx = (sim_cdfs >= us[:, None]).argmax(axis=1)
+
+        # 3. Combine into full θ-flat index in original component order.
+        full_components = np.zeros((n_samples, n_components), dtype=np.int64)
+        if persistent_sizes:
+            pers_components = np.array(
+                np.unravel_index(persistent_flat_idx, persistent_sizes)
+            ).reshape(len(persistent_axes), n_samples).T
+            for i, k in enumerate(persistent_axes):
+                full_components[:, k] = pers_components[:, i]
+        if episodic_sizes:
+            epi_components = np.array(
+                np.unravel_index(episodic_flat_idx, episodic_sizes)
+            ).reshape(len(episodic_axes), n_samples).T
+            for i, k in enumerate(episodic_axes):
+                full_components[:, k] = epi_components[:, i]
+
+        return np.ravel_multi_index(
+            tuple(full_components[:, k] for k in range(n_components)),
+            theta_spec.component_sizes,
+        ).astype(np.int32)
+
+    # ----- Numba path: env-agnostic via registry + reward_fn -----
 
     def _plan_numba(
         self,
@@ -794,21 +588,22 @@ class BAMCPPlanner:
 
         max_depth = min(self.depth, max(horizon, 1))
 
-        # Sample θ̃ and root state per simulation in Python (preserves
-        # parent np.random.Generator semantics). Numba consumes the arrays.
-        theta_samples = np.zeros(self.n_simulations, dtype=np.int32)
-        root_states = np.zeros(self.n_simulations, dtype=np.int32)
+        # Batch-sample θ̃ and root state for all simulations in one shot
+        # (avoids 1024 JAX dispatches per plan() call).
         if self.resample_theta_per_sim:
-            for sim_idx in range(self.n_simulations):
-                theta_samples[sim_idx] = self._sample_root_theta(q_static, theta_spec)
-                root_states[sim_idx] = int(
-                    self._rng.choice(n_states, p=q_state_np)
-                )
+            theta_samples = self._batch_sample_root_thetas(
+                q_static, theta_spec, self.n_simulations,
+            )
+            root_states = self._rng.choice(
+                n_states, size=self.n_simulations, p=q_state_np,
+            ).astype(np.int32)
         else:
-            fixed_theta = self._sample_root_theta(q_static, theta_spec)
+            fixed_theta = int(
+                self._batch_sample_root_thetas(q_static, theta_spec, 1)[0]
+            )
             fixed_state = int(self._rng.choice(n_states, p=q_state_np))
-            theta_samples[:] = fixed_theta
-            root_states[:] = fixed_state
+            theta_samples = np.full(self.n_simulations, fixed_theta, dtype=np.int32)
+            root_states = np.full(self.n_simulations, fixed_state, dtype=np.int32)
 
         # obs_stride_total = n_views * prod(card_c).
         obs_stride_total = n_views

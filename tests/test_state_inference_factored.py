@@ -24,8 +24,9 @@ def _flat_reference_update(q_state, q_static_flat, T_flat, B_flat_list, obs, act
         FactorSpec(theta_components=(0,) if B.ndim == 3 else ())
         for B in B_flat_list
     )
+    log_B_flat_list = tuple(jnp.log(B + 1e-12) for B in B_flat_list)
     return bayesian_state_update(
-        q_state, q_static_flat, T_flat, B_flat_list, obs, action_onehot,
+        q_state, q_static_flat, T_flat, log_B_flat_list, obs, action_onehot,
         theta_spec=flat_theta_spec,
         t_factor_spec=flat_t_factor_spec,
         b_factor_specs=flat_b_factor_specs,
@@ -86,8 +87,12 @@ def test_factored_filter_matches_flat_joint_two_components():
         FactorSpec(theta_components=(0,)),
         FactorSpec(theta_components=(1,)),
     )
+    log_B_narrow_list = (
+        jnp.log(B0_narrow + 1e-12),
+        jnp.log(B1_narrow + 1e-12),
+    )
     q_state_new, q_static_new = bayesian_state_update(
-        q_state, q_static_flat, T_narrow, [B0_narrow, B1_narrow],
+        q_state, q_static_flat, T_narrow, log_B_narrow_list,
         obs, action_onehot,
         theta_spec=theta_spec,
         t_factor_spec=t_factor_spec,
@@ -158,8 +163,9 @@ def test_factored_filter_single_component_smoke():
         FactorSpec(theta_components=(0,)),
         FactorSpec(theta_components=()),
     )
+    log_B_list = (jnp.log(B_dep + 1e-12), jnp.log(B_indep + 1e-12))
     q_state_new, q_static_new = bayesian_state_update(
-        q_state, q_static, T, [B_dep, B_indep], obs, action_onehot,
+        q_state, q_static, T, log_B_list, obs, action_onehot,
         theta_spec=theta_spec,
         t_factor_spec=t_factor_spec,
         b_factor_specs=b_factor_specs,

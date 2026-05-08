@@ -149,6 +149,7 @@ def run_episode(
     B_list = [
         jnp.asarray(B_c, dtype=jnp.float32) for B_c in env.get_observation_tensors()
     ]
+    log_B_list = tuple(jnp.log(B_c + 1e-12) for B_c in B_list)
     goal = jnp.asarray(env.get_goal(), dtype=jnp.float32)
     registry = env.get_modality_registry()
     theta_mask = registry.theta_dependent_mask
@@ -204,8 +205,7 @@ def run_episode(
         if learn_on_failure or env_step.reward >= 0:
             action_onehot = jnp.zeros(n_actions, dtype=jnp.float32).at[action].set(1.0)
             q_state, q_static = bayesian_state_update(
-                q_state, q_static, T, B_list, obs, action_onehot,
-                registry=registry,
+                q_state, q_static, T, log_B_list, obs, action_onehot,
                 theta_spec=theta_spec,
                 t_factor_spec=t_factor_spec,
                 b_factor_specs=b_factor_specs,

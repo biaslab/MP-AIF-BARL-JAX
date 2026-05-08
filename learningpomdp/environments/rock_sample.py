@@ -344,13 +344,22 @@ def create_observation_tensors(
 
 def create_goal(
     layout: RockSampleLayout,
-    success_logit: float = 2.0,
+    good_logit: float = 2.0,
+    bad_logit: float = 4.0,
 ) -> np.ndarray:
     """(n_states, n_static) softmax preference over states for each θ.
 
-    Higher preference for states whose sampled_mask covers more good rocks
-    (and fewer bad ones), per the θ_quality_r components. Sensor θ does
+    Higher preference for states whose sampled_mask covers more good rocks;
+    lower preference for masks covering more bad rocks. Sensor θ does
     not affect the goal.
+
+    The asymmetry (``bad_logit > good_logit``) makes the *expected* log C
+    of "sample a rock under uniform quality belief" strictly negative,
+    so AIF / VBP planners cannot pick SAMPLE purely for info gain when
+    they don't know the rock's quality — they must reduce uncertainty
+    via SENSE first. Symmetric (``bad_logit == good_logit``) ties the
+    expected preference at zero and lets info gain dominate, which is
+    the failure mode this default avoids.
     """
     K = layout.K
     n_events = layout.n_events
@@ -370,7 +379,7 @@ def create_goal(
         quality = np.array(components[:K], dtype=np.int32)
         n_good = (mask_bits * quality[None, :]).sum(axis=1)
         n_bad = (mask_bits * (1 - quality[None, :])).sum(axis=1)
-        goal_logits[:, theta_flat] = success_logit * (n_good - n_bad)
+        goal_logits[:, theta_flat] = good_logit * n_good - bad_logit * n_bad
 
     logits_centered = goal_logits - goal_logits.max(axis=0, keepdims=True)
     g = np.exp(logits_centered)
@@ -454,6 +463,8 @@ class RockSampleEnv:
         d0: Optional[float] = None,
         sensor_noise_eta: float = 0.3,
         sample_reward: float = 1.0,
+        good_logit: float = 2.0,
+        bad_logit: float = 4.0,
         layout_seed: int = 0,
         obs_seed: int | None = 0,
         max_steps: int = 30,
@@ -496,7 +507,9 @@ class RockSampleEnv:
         self._B_list = create_observation_tensors(
             self._layout, d0=self.d0, sensor_noise_eta=self.sensor_noise_eta,
         )
-        self._goal = create_goal(self._layout)
+        self._goal = create_goal(
+            self._layout, good_logit=good_logit, bad_logit=bad_logit,
+        )
         self._registry = create_modality_registry(self._layout)
 
         self._rock_set = set(self._layout.rock_cells)

@@ -184,6 +184,8 @@ stages:
         --grid-size ${rock_sample.env.grid_size}
         --sensor-noise-eta ${rock_sample.env.sensor_noise_eta}
         --sample-reward ${rock_sample.env.sample_reward}
+        --good-logit ${rock_sample.env.good_logit}
+        --bad-logit ${rock_sample.env.bad_logit}
         --layout-seed ${rock_sample.env.layout_seed}
         --n-seeds ${rock_sample.runner.n_seeds}
         --n-episodes ${rock_sample.runner.n_episodes}
@@ -198,7 +200,6 @@ stages:
         --bamcp-ucb-c ${rock_sample.planner.bamcp_ucb_c}
         --bamcp-gamma ${rock_sample.planner.bamcp_gamma}
         --boss-n-samples ${rock_sample.planner.boss_n_samples}
-        --use-numba ${rock_sample.runner.use_numba}
         --workers ${rock_sample.runner.workers}
         --output output/rock_sample/${item.planner}.json
       deps:

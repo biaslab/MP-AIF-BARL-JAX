@@ -27,11 +27,11 @@ def _factory():
     # Module-level closure so it's pickle-friendly under spawn.
     return BAMCPPlanner(
         n_simulations=32, depth=3, ucb_c=1.0, gamma=0.99,
-        rollout_seed=0, use_numba=True,
+        rollout_seed=0,
     )
 
 
-def test_workers_4_matches_workers_1_for_bamcp_numba():
+def test_workers_4_matches_workers_1_for_bamcp():
     cfg = dict(
         env_kwargs=dict(K=2, grid_size=3, layout_seed=0, max_steps=6),
         n_seeds=4,

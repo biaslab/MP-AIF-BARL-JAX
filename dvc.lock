@@ -11,13 +11,13 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: eb08885ca1efda8bcef1b485f604546f.dir
-      size: 766754
-      nfiles: 91
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
     - path: scripts/run_door_code.py
       hash: md5
-      md5: 976250ad15482a2412487b735af2fb40
-      size: 11518
+      md5: 99027f631971ad7251bb1c68bf063672
+      size: 11066
     params:
       params.yaml:
         env:
@@ -59,13 +59,13 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: eb08885ca1efda8bcef1b485f604546f.dir
-      size: 766754
-      nfiles: 91
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
     - path: scripts/run_door_code.py
       hash: md5
-      md5: 976250ad15482a2412487b735af2fb40
-      size: 11518
+      md5: 99027f631971ad7251bb1c68bf063672
+      size: 11066
     params:
       params.yaml:
         env:
@@ -107,13 +107,13 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: eb08885ca1efda8bcef1b485f604546f.dir
-      size: 766754
-      nfiles: 91
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
     - path: scripts/run_door_code.py
       hash: md5
-      md5: 976250ad15482a2412487b735af2fb40
-      size: 11518
+      md5: 99027f631971ad7251bb1c68bf063672
+      size: 11066
     params:
       params.yaml:
         env:
@@ -155,13 +155,13 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: eb08885ca1efda8bcef1b485f604546f.dir
-      size: 766754
-      nfiles: 91
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
     - path: scripts/run_door_code.py
       hash: md5
-      md5: 976250ad15482a2412487b735af2fb40
-      size: 11518
+      md5: 99027f631971ad7251bb1c68bf063672
+      size: 11066
     params:
       params.yaml:
         env:
@@ -203,13 +203,13 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: eb08885ca1efda8bcef1b485f604546f.dir
-      size: 766754
-      nfiles: 91
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
     - path: scripts/run_door_code.py
       hash: md5
-      md5: 976250ad15482a2412487b735af2fb40
-      size: 11518
+      md5: 99027f631971ad7251bb1c68bf063672
+      size: 11066
     params:
       params.yaml:
         env:
@@ -251,13 +251,13 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: eb08885ca1efda8bcef1b485f604546f.dir
-      size: 766754
-      nfiles: 91
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
     - path: scripts/run_door_code.py
       hash: md5
-      md5: 976250ad15482a2412487b735af2fb40
-      size: 11518
+      md5: 99027f631971ad7251bb1c68bf063672
+      size: 11066
     params:
       params.yaml:
         env:
@@ -299,13 +299,13 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: eb08885ca1efda8bcef1b485f604546f.dir
-      size: 766754
-      nfiles: 91
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
     - path: scripts/run_door_code.py
       hash: md5
-      md5: 976250ad15482a2412487b735af2fb40
-      size: 11518
+      md5: 99027f631971ad7251bb1c68bf063672
+      size: 11066
     params:
       params.yaml:
         env:
@@ -347,13 +347,13 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: eb08885ca1efda8bcef1b485f604546f.dir
-      size: 766754
-      nfiles: 91
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
     - path: scripts/run_door_code.py
       hash: md5
-      md5: 976250ad15482a2412487b735af2fb40
-      size: 11518
+      md5: 99027f631971ad7251bb1c68bf063672
+      size: 11066
     params:
       params.yaml:
         env:
@@ -395,13 +395,13 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: eb08885ca1efda8bcef1b485f604546f.dir
-      size: 766754
-      nfiles: 91
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
     - path: scripts/run_door_code.py
       hash: md5
-      md5: 976250ad15482a2412487b735af2fb40
-      size: 11518
+      md5: 99027f631971ad7251bb1c68bf063672
+      size: 11066
     params:
       params.yaml:
         env:
@@ -486,7 +486,7 @@ stages:
       --lock-length 1 --probe-noise 0.1 --grid-size 5 --slip-prob 0.1 
       --agent-view-size 3 --n-seeds 4 --n-episodes 8 --max-steps 25 --horizon 10
       --seed 0 --learn-on-failure false --clip-horizon true --planner-iterations
-      80 --planner-damping 0.9 --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 
+      150 --planner-damping 0.9 --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 
       --boss-n-samples 4 --bamcp-n-simulations 256 --bamcp-depth 15 
       --bamcp-ucb-c 1.0 --bamcp-gamma 0.99 --output 
       output/minigrid_door_code/aif.json --video-dir 
@@ -494,13 +494,13 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: eb08885ca1efda8bcef1b485f604546f.dir
-      size: 766754
-      nfiles: 91
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
     - path: scripts/run_minigrid_door_code.py
       hash: md5
-      md5: 9cab1eb88884a7722f63b26a9825833b
-      size: 11963
+      md5: deadac65717060ca354a34817e429c2a
+      size: 11898
     params:
       params.yaml:
         minigrid:
@@ -521,7 +521,7 @@ stages:
             learn_on_failure: false
             video_fps: 4
           planner:
-            iterations: 80
+            iterations: 150
             damping: 0.9
             q_lr: 0.2
             q_epsilon: 0.2
@@ -546,7 +546,7 @@ stages:
       --lock-length 1 --probe-noise 0.1 --grid-size 5 --slip-prob 0.1 
       --agent-view-size 3 --n-seeds 4 --n-episodes 8 --max-steps 25 --horizon 10
       --seed 0 --learn-on-failure false --clip-horizon true --planner-iterations
-      80 --planner-damping 0.9 --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 
+      150 --planner-damping 0.9 --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 
       --boss-n-samples 4 --bamcp-n-simulations 256 --bamcp-depth 15 
       --bamcp-ucb-c 1.0 --bamcp-gamma 0.99 --output 
       output/minigrid_door_code/vbp.json --video-dir 
@@ -554,13 +554,13 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: eb08885ca1efda8bcef1b485f604546f.dir
-      size: 766754
-      nfiles: 91
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
     - path: scripts/run_minigrid_door_code.py
       hash: md5
-      md5: 9cab1eb88884a7722f63b26a9825833b
-      size: 11963
+      md5: deadac65717060ca354a34817e429c2a
+      size: 11898
     params:
       params.yaml:
         minigrid:
@@ -581,7 +581,7 @@ stages:
             learn_on_failure: false
             video_fps: 4
           planner:
-            iterations: 80
+            iterations: 150
             damping: 0.9
             q_lr: 0.2
             q_epsilon: 0.2
@@ -594,19 +594,19 @@ stages:
     outs:
     - path: output/minigrid_door_code/vbp.json
       hash: md5
-      md5: 81e50a842f3dfc6a066300471342355e
-      size: 7144
+      md5: 711a50285ee574ff03ace6736ecd0b04
+      size: 7143
     - path: output/minigrid_door_code/vbp/videos
       hash: md5
-      md5: 2766816bc58e39f657eac65a50cc79f4.dir
-      size: 136118
+      md5: 4c3bc8125284937f12fb5be319962914.dir
+      size: 136433
       nfiles: 32
   minigrid_door_code@psrl:
     cmd: uv run python scripts/run_minigrid_door_code.py --planner psrl --K 2 
       --lock-length 1 --probe-noise 0.1 --grid-size 5 --slip-prob 0.1 
       --agent-view-size 3 --n-seeds 4 --n-episodes 8 --max-steps 25 --horizon 10
       --seed 0 --learn-on-failure false --clip-horizon true --planner-iterations
-      80 --planner-damping 0.9 --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 
+      150 --planner-damping 0.9 --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 
       --boss-n-samples 4 --bamcp-n-simulations 256 --bamcp-depth 15 
       --bamcp-ucb-c 1.0 --bamcp-gamma 0.99 --output 
       output/minigrid_door_code/psrl.json --video-dir 
@@ -614,13 +614,13 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: adbe9cb5efb0b843ef3e14d5f1b559ca.dir
-      size: 720934
-      nfiles: 89
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
     - path: scripts/run_minigrid_door_code.py
       hash: md5
-      md5: 9cab1eb88884a7722f63b26a9825833b
-      size: 11963
+      md5: deadac65717060ca354a34817e429c2a
+      size: 11898
     params:
       params.yaml:
         minigrid:
@@ -641,7 +641,7 @@ stages:
             learn_on_failure: false
             video_fps: 4
           planner:
-            iterations: 80
+            iterations: 150
             damping: 0.9
             q_lr: 0.2
             q_epsilon: 0.2
@@ -666,7 +666,7 @@ stages:
       2 --lock-length 1 --probe-noise 0.1 --grid-size 5 --slip-prob 0.1 
       --agent-view-size 3 --n-seeds 4 --n-episodes 8 --max-steps 25 --horizon 10
       --seed 0 --learn-on-failure false --clip-horizon true --planner-iterations
-      80 --planner-damping 0.9 --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 
+      150 --planner-damping 0.9 --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 
       --boss-n-samples 4 --bamcp-n-simulations 256 --bamcp-depth 15 
       --bamcp-ucb-c 1.0 --bamcp-gamma 0.99 --output 
       output/minigrid_door_code/belief_q.json --video-dir 
@@ -674,13 +674,13 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: adbe9cb5efb0b843ef3e14d5f1b559ca.dir
-      size: 720934
-      nfiles: 89
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
     - path: scripts/run_minigrid_door_code.py
       hash: md5
-      md5: 9cab1eb88884a7722f63b26a9825833b
-      size: 11963
+      md5: deadac65717060ca354a34817e429c2a
+      size: 11898
     params:
       params.yaml:
         minigrid:
@@ -701,7 +701,7 @@ stages:
             learn_on_failure: false
             video_fps: 4
           planner:
-            iterations: 80
+            iterations: 150
             damping: 0.9
             q_lr: 0.2
             q_epsilon: 0.2
@@ -714,8 +714,8 @@ stages:
     outs:
     - path: output/minigrid_door_code/belief_q.json
       hash: md5
-      md5: 60c94aab9a8310f5ad53a31a7f64b7e7
-      size: 6714
+      md5: d0dc655463060db9218b778a2ed13945
+      size: 6712
     - path: output/minigrid_door_code/belief_q/videos
       hash: md5
       md5: f638d86feefe84acd057431601bf1b06.dir
@@ -726,7 +726,7 @@ stages:
       --lock-length 1 --probe-noise 0.1 --grid-size 5 --slip-prob 0.1 
       --agent-view-size 3 --n-seeds 4 --n-episodes 8 --max-steps 25 --horizon 10
       --seed 0 --learn-on-failure false --clip-horizon true --planner-iterations
-      80 --planner-damping 0.9 --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 
+      150 --planner-damping 0.9 --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 
       --boss-n-samples 4 --bamcp-n-simulations 256 --bamcp-depth 15 
       --bamcp-ucb-c 1.0 --bamcp-gamma 0.99 --output 
       output/minigrid_door_code/boss.json --video-dir 
@@ -734,13 +734,13 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: adbe9cb5efb0b843ef3e14d5f1b559ca.dir
-      size: 720934
-      nfiles: 89
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
     - path: scripts/run_minigrid_door_code.py
       hash: md5
-      md5: 9cab1eb88884a7722f63b26a9825833b
-      size: 11963
+      md5: deadac65717060ca354a34817e429c2a
+      size: 11898
     params:
       params.yaml:
         minigrid:
@@ -761,7 +761,7 @@ stages:
             learn_on_failure: false
             video_fps: 4
           planner:
-            iterations: 80
+            iterations: 150
             damping: 0.9
             q_lr: 0.2
             q_epsilon: 0.2
@@ -786,7 +786,7 @@ stages:
       --lock-length 1 --probe-noise 0.1 --grid-size 5 --slip-prob 0.1 
       --agent-view-size 3 --n-seeds 4 --n-episodes 8 --max-steps 25 --horizon 10
       --seed 0 --learn-on-failure false --clip-horizon true --planner-iterations
-      80 --planner-damping 0.9 --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 
+      150 --planner-damping 0.9 --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 
       --boss-n-samples 4 --bamcp-n-simulations 256 --bamcp-depth 15 
       --bamcp-ucb-c 1.0 --bamcp-gamma 0.99 --output 
       output/minigrid_door_code/bamcp.json --video-dir 
@@ -794,13 +794,13 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: eb08885ca1efda8bcef1b485f604546f.dir
-      size: 766754
-      nfiles: 91
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
     - path: scripts/run_minigrid_door_code.py
       hash: md5
-      md5: 9cab1eb88884a7722f63b26a9825833b
-      size: 11963
+      md5: deadac65717060ca354a34817e429c2a
+      size: 11898
     params:
       params.yaml:
         minigrid:
@@ -821,7 +821,7 @@ stages:
             learn_on_failure: false
             video_fps: 4
           planner:
-            iterations: 80
+            iterations: 150
             damping: 0.9
             q_lr: 0.2
             q_epsilon: 0.2
@@ -846,7 +846,7 @@ stages:
       --lock-length 1 --probe-noise 0.1 --grid-size 5 --slip-prob 0.1 
       --agent-view-size 3 --n-seeds 4 --n-episodes 8 --max-steps 25 --horizon 10
       --seed 0 --learn-on-failure false --clip-horizon true --planner-iterations
-      80 --planner-damping 0.9 --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 
+      150 --planner-damping 0.9 --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 
       --boss-n-samples 4 --bamcp-n-simulations 256 --bamcp-depth 15 
       --bamcp-ucb-c 1.0 --bamcp-gamma 0.99 --output 
       output/minigrid_door_code/pomcp.json --video-dir 
@@ -854,13 +854,13 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: adbe9cb5efb0b843ef3e14d5f1b559ca.dir
-      size: 720934
-      nfiles: 89
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
     - path: scripts/run_minigrid_door_code.py
       hash: md5
-      md5: 9cab1eb88884a7722f63b26a9825833b
-      size: 11963
+      md5: deadac65717060ca354a34817e429c2a
+      size: 11898
     params:
       params.yaml:
         minigrid:
@@ -881,7 +881,7 @@ stages:
             learn_on_failure: false
             video_fps: 4
           planner:
-            iterations: 80
+            iterations: 150
             damping: 0.9
             q_lr: 0.2
             q_epsilon: 0.2
@@ -906,7 +906,7 @@ stages:
       --lock-length 1 --probe-noise 0.1 --grid-size 5 --slip-prob 0.1 
       --agent-view-size 3 --n-seeds 4 --n-episodes 8 --max-steps 25 --horizon 10
       --seed 0 --learn-on-failure false --clip-horizon true --planner-iterations
-      80 --planner-damping 0.9 --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 
+      150 --planner-damping 0.9 --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 
       --boss-n-samples 4 --bamcp-n-simulations 256 --bamcp-depth 15 
       --bamcp-ucb-c 1.0 --bamcp-gamma 0.99 --output 
       output/minigrid_door_code/oracle.json --video-dir 
@@ -914,13 +914,13 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: adbe9cb5efb0b843ef3e14d5f1b559ca.dir
-      size: 720934
-      nfiles: 89
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
     - path: scripts/run_minigrid_door_code.py
       hash: md5
-      md5: 9cab1eb88884a7722f63b26a9825833b
-      size: 11963
+      md5: deadac65717060ca354a34817e429c2a
+      size: 11898
     params:
       params.yaml:
         minigrid:
@@ -941,7 +941,7 @@ stages:
             learn_on_failure: false
             video_fps: 4
           planner:
-            iterations: 80
+            iterations: 150
             damping: 0.9
             q_lr: 0.2
             q_epsilon: 0.2
@@ -966,7 +966,7 @@ stages:
       --lock-length 1 --probe-noise 0.1 --grid-size 5 --slip-prob 0.1 
       --agent-view-size 3 --n-seeds 4 --n-episodes 8 --max-steps 25 --horizon 10
       --seed 0 --learn-on-failure false --clip-horizon true --planner-iterations
-      80 --planner-damping 0.9 --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 
+      150 --planner-damping 0.9 --q-lr 0.2 --q-epsilon 0.2 --q-gamma 0.99 
       --boss-n-samples 4 --bamcp-n-simulations 256 --bamcp-depth 15 
       --bamcp-ucb-c 1.0 --bamcp-gamma 0.99 --output 
       output/minigrid_door_code/random.json --video-dir 
@@ -974,13 +974,13 @@ stages:
     deps:
     - path: learningpomdp/
       hash: md5
-      md5: eb08885ca1efda8bcef1b485f604546f.dir
-      size: 766754
-      nfiles: 91
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
     - path: scripts/run_minigrid_door_code.py
       hash: md5
-      md5: 9cab1eb88884a7722f63b26a9825833b
-      size: 11963
+      md5: deadac65717060ca354a34817e429c2a
+      size: 11898
     params:
       params.yaml:
         minigrid:
@@ -1001,7 +1001,7 @@ stages:
             learn_on_failure: false
             video_fps: 4
           planner:
-            iterations: 80
+            iterations: 150
             damping: 0.9
             q_lr: 0.2
             q_epsilon: 0.2
@@ -1027,16 +1027,16 @@ stages:
     deps:
     - path: output/minigrid_door_code/aif.json
       hash: md5
-      md5: 959a6cb622cb6804914764d476bb64f4
-      size: 6570
+      md5: e2cc9dcc22926769e9da729524292a98
+      size: 6571
     - path: output/minigrid_door_code/bamcp.json
       hash: md5
       md5: 13de088b0613d36faf021057fc08329b
       size: 6588
     - path: output/minigrid_door_code/belief_q.json
       hash: md5
-      md5: 60c94aab9a8310f5ad53a31a7f64b7e7
-      size: 6714
+      md5: d0dc655463060db9218b778a2ed13945
+      size: 6712
     - path: output/minigrid_door_code/boss.json
       hash: md5
       md5: 324fdfbd8f2a32115ec3a0038428fda4
@@ -1059,8 +1059,8 @@ stages:
       size: 6746
     - path: output/minigrid_door_code/vbp.json
       hash: md5
-      md5: 81e50a842f3dfc6a066300471342355e
-      size: 7144
+      md5: 711a50285ee574ff03ace6736ecd0b04
+      size: 7143
     - path: scripts/plot_minigrid_door_code.py
       hash: md5
       md5: 900a1e0045e30da2c65ec0c2191e6a8e
@@ -1068,5 +1068,458 @@ stages:
     outs:
     - path: output/minigrid_door_code/figure.pdf
       hash: md5
-      md5: 6093cd96a45a04b6853c3a402ea8376e
+      md5: b4cd554b875c40d23af2f0f700ea5d27
       size: 27576
+  rock_sample@random:
+    cmd: uv run python scripts/run_rock_sample.py --planner random --K 2 
+      --grid-size 3 --sensor-noise-eta 0.3 --sample-reward 1.0 --good-logit 2.0 
+      --bad-logit 4.0 --layout-seed 0 --n-seeds 8 --n-episodes 10 --max-steps 10
+      --horizon 10 --seed 0 --clip-horizon true --planner-iterations 150 
+      --planner-damping 0.9 --bamcp-n-simulations 1024 --bamcp-depth 6 
+      --bamcp-ucb-c 1.0 --bamcp-gamma 0.99 --boss-n-samples 4 --workers 4 
+      --output output/rock_sample/random.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
+    - path: scripts/run_rock_sample.py
+      hash: md5
+      md5: bc91be8dd1af4c81f3453b71d89a5d83
+      size: 11118
+    params:
+      params.yaml:
+        rock_sample:
+          env:
+            K: 2
+            grid_size: 3
+            sensor_noise_eta: 0.3
+            sample_reward: 1.0
+            good_logit: 2.0
+            bad_logit: 4.0
+            layout_seed: 0
+          runner:
+            n_seeds: 8
+            n_episodes: 10
+            max_steps: 10
+            horizon: 10
+            clip_horizon: true
+            seed: 0
+            use_numba: 'true'
+            workers: 4
+          planner:
+            iterations: 150
+            damping: 0.9
+            bamcp_n_simulations: 1024
+            bamcp_depth: 6
+            bamcp_ucb_c: 1.0
+            bamcp_gamma: 0.99
+            boss_n_samples: 4
+    outs:
+    - path: output/rock_sample/random.json
+      hash: md5
+      md5: b48c624ce441d815ebb68649879ce037
+      size: 28989
+  rock_sample@oracle:
+    cmd: uv run python scripts/run_rock_sample.py --planner oracle --K 2 
+      --grid-size 3 --sensor-noise-eta 0.3 --sample-reward 1.0 --good-logit 2.0 
+      --bad-logit 4.0 --layout-seed 0 --n-seeds 8 --n-episodes 10 --max-steps 10
+      --horizon 10 --seed 0 --clip-horizon true --planner-iterations 150 
+      --planner-damping 0.9 --bamcp-n-simulations 1024 --bamcp-depth 6 
+      --bamcp-ucb-c 1.0 --bamcp-gamma 0.99 --boss-n-samples 4 --workers 4 
+      --output output/rock_sample/oracle.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
+    - path: scripts/run_rock_sample.py
+      hash: md5
+      md5: bc91be8dd1af4c81f3453b71d89a5d83
+      size: 11118
+    params:
+      params.yaml:
+        rock_sample:
+          env:
+            K: 2
+            grid_size: 3
+            sensor_noise_eta: 0.3
+            sample_reward: 1.0
+            good_logit: 2.0
+            bad_logit: 4.0
+            layout_seed: 0
+          runner:
+            n_seeds: 8
+            n_episodes: 10
+            max_steps: 10
+            horizon: 10
+            clip_horizon: true
+            seed: 0
+            use_numba: 'true'
+            workers: 4
+          planner:
+            iterations: 150
+            damping: 0.9
+            bamcp_n_simulations: 1024
+            bamcp_depth: 6
+            bamcp_ucb_c: 1.0
+            bamcp_gamma: 0.99
+            boss_n_samples: 4
+    outs:
+    - path: output/rock_sample/oracle.json
+      hash: md5
+      md5: ba1e5b77ea10cf90f20c93475b71d312
+      size: 31935
+  rock_sample@aif:
+    cmd: uv run python scripts/run_rock_sample.py --planner aif --K 2 
+      --grid-size 3 --sensor-noise-eta 0.3 --sample-reward 1.0 --good-logit 2.0 
+      --bad-logit 4.0 --layout-seed 0 --n-seeds 8 --n-episodes 10 --max-steps 10
+      --horizon 10 --seed 0 --clip-horizon true --planner-iterations 150 
+      --planner-damping 0.9 --bamcp-n-simulations 1024 --bamcp-depth 6 
+      --bamcp-ucb-c 1.0 --bamcp-gamma 0.99 --boss-n-samples 4 --workers 4 
+      --output output/rock_sample/aif.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
+    - path: scripts/run_rock_sample.py
+      hash: md5
+      md5: bc91be8dd1af4c81f3453b71d89a5d83
+      size: 11118
+    params:
+      params.yaml:
+        rock_sample:
+          env:
+            K: 2
+            grid_size: 3
+            sensor_noise_eta: 0.3
+            sample_reward: 1.0
+            good_logit: 2.0
+            bad_logit: 4.0
+            layout_seed: 0
+          runner:
+            n_seeds: 8
+            n_episodes: 10
+            max_steps: 10
+            horizon: 10
+            clip_horizon: true
+            seed: 0
+            use_numba: 'true'
+            workers: 4
+          planner:
+            iterations: 150
+            damping: 0.9
+            bamcp_n_simulations: 1024
+            bamcp_depth: 6
+            bamcp_ucb_c: 1.0
+            bamcp_gamma: 0.99
+            boss_n_samples: 4
+    outs:
+    - path: output/rock_sample/aif.json
+      hash: md5
+      md5: 67b2747676e2796d2fc310aac6e345d6
+      size: 32897
+  rock_sample@factored_bamcp:
+    cmd: uv run python scripts/run_rock_sample.py --planner factored_bamcp --K 2
+      --grid-size 3 --sensor-noise-eta 0.3 --sample-reward 1.0 --good-logit 2.0 
+      --bad-logit 4.0 --layout-seed 0 --n-seeds 8 --n-episodes 10 --max-steps 10
+      --horizon 10 --seed 0 --clip-horizon true --planner-iterations 150 
+      --planner-damping 0.9 --bamcp-n-simulations 1024 --bamcp-depth 6 
+      --bamcp-ucb-c 1.0 --bamcp-gamma 0.99 --boss-n-samples 4 --workers 4 
+      --output output/rock_sample/factored_bamcp.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
+    - path: scripts/run_rock_sample.py
+      hash: md5
+      md5: bc91be8dd1af4c81f3453b71d89a5d83
+      size: 11118
+    params:
+      params.yaml:
+        rock_sample:
+          env:
+            K: 2
+            grid_size: 3
+            sensor_noise_eta: 0.3
+            sample_reward: 1.0
+            good_logit: 2.0
+            bad_logit: 4.0
+            layout_seed: 0
+          runner:
+            n_seeds: 8
+            n_episodes: 10
+            max_steps: 10
+            horizon: 10
+            clip_horizon: true
+            seed: 0
+            use_numba: 'true'
+            workers: 4
+          planner:
+            iterations: 150
+            damping: 0.9
+            bamcp_n_simulations: 1024
+            bamcp_depth: 6
+            bamcp_ucb_c: 1.0
+            bamcp_gamma: 0.99
+            boss_n_samples: 4
+    outs:
+    - path: output/rock_sample/factored_bamcp.json
+      hash: md5
+      md5: a3a835efa6a7f9d8a922c5fbe73836f0
+      size: 32266
+  rock_sample@boss:
+    cmd: uv run python scripts/run_rock_sample.py --planner boss --K 2 
+      --grid-size 3 --sensor-noise-eta 0.3 --sample-reward 1.0 --good-logit 2.0 
+      --bad-logit 4.0 --layout-seed 0 --n-seeds 8 --n-episodes 10 --max-steps 10
+      --horizon 10 --seed 0 --clip-horizon true --planner-iterations 150 
+      --planner-damping 0.9 --bamcp-n-simulations 1024 --bamcp-depth 6 
+      --bamcp-ucb-c 1.0 --bamcp-gamma 0.99 --boss-n-samples 4 --workers 4 
+      --output output/rock_sample/boss.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
+    - path: scripts/run_rock_sample.py
+      hash: md5
+      md5: bc91be8dd1af4c81f3453b71d89a5d83
+      size: 11118
+    params:
+      params.yaml:
+        rock_sample:
+          env:
+            K: 2
+            grid_size: 3
+            sensor_noise_eta: 0.3
+            sample_reward: 1.0
+            good_logit: 2.0
+            bad_logit: 4.0
+            layout_seed: 0
+          runner:
+            n_seeds: 8
+            n_episodes: 10
+            max_steps: 10
+            horizon: 10
+            clip_horizon: true
+            seed: 0
+            use_numba: 'true'
+            workers: 4
+          planner:
+            iterations: 150
+            damping: 0.9
+            bamcp_n_simulations: 1024
+            bamcp_depth: 6
+            bamcp_ucb_c: 1.0
+            bamcp_gamma: 0.99
+            boss_n_samples: 4
+    outs:
+    - path: output/rock_sample/boss.json
+      hash: md5
+      md5: c68c84cce3f6d22f28dd162630b3ec2b
+      size: 31978
+  rock_sample@vbp:
+    cmd: uv run python scripts/run_rock_sample.py --planner vbp --K 2 
+      --grid-size 3 --sensor-noise-eta 0.3 --sample-reward 1.0 --good-logit 2.0 
+      --bad-logit 4.0 --layout-seed 0 --n-seeds 8 --n-episodes 10 --max-steps 10
+      --horizon 10 --seed 0 --clip-horizon true --planner-iterations 150 
+      --planner-damping 0.9 --bamcp-n-simulations 1024 --bamcp-depth 6 
+      --bamcp-ucb-c 1.0 --bamcp-gamma 0.99 --boss-n-samples 4 --workers 4 
+      --output output/rock_sample/vbp.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
+    - path: scripts/run_rock_sample.py
+      hash: md5
+      md5: bc91be8dd1af4c81f3453b71d89a5d83
+      size: 11118
+    params:
+      params.yaml:
+        rock_sample:
+          env:
+            K: 2
+            grid_size: 3
+            sensor_noise_eta: 0.3
+            sample_reward: 1.0
+            good_logit: 2.0
+            bad_logit: 4.0
+            layout_seed: 0
+          runner:
+            n_seeds: 8
+            n_episodes: 10
+            max_steps: 10
+            horizon: 10
+            clip_horizon: true
+            seed: 0
+            use_numba: 'true'
+            workers: 4
+          planner:
+            iterations: 150
+            damping: 0.9
+            bamcp_n_simulations: 1024
+            bamcp_depth: 6
+            bamcp_ucb_c: 1.0
+            bamcp_gamma: 0.99
+            boss_n_samples: 4
+    outs:
+    - path: output/rock_sample/vbp.json
+      hash: md5
+      md5: b132318d00dafd2aca311003103808f7
+      size: 32284
+  rock_sample@psrl:
+    cmd: uv run python scripts/run_rock_sample.py --planner psrl --K 2 
+      --grid-size 3 --sensor-noise-eta 0.3 --sample-reward 1.0 --good-logit 2.0 
+      --bad-logit 4.0 --layout-seed 0 --n-seeds 8 --n-episodes 10 --max-steps 10
+      --horizon 10 --seed 0 --clip-horizon true --planner-iterations 150 
+      --planner-damping 0.9 --bamcp-n-simulations 1024 --bamcp-depth 6 
+      --bamcp-ucb-c 1.0 --bamcp-gamma 0.99 --boss-n-samples 4 --workers 4 
+      --output output/rock_sample/psrl.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
+    - path: scripts/run_rock_sample.py
+      hash: md5
+      md5: bc91be8dd1af4c81f3453b71d89a5d83
+      size: 11118
+    params:
+      params.yaml:
+        rock_sample:
+          env:
+            K: 2
+            grid_size: 3
+            sensor_noise_eta: 0.3
+            sample_reward: 1.0
+            good_logit: 2.0
+            bad_logit: 4.0
+            layout_seed: 0
+          runner:
+            n_seeds: 8
+            n_episodes: 10
+            max_steps: 10
+            horizon: 10
+            clip_horizon: true
+            seed: 0
+            use_numba: 'true'
+            workers: 4
+          planner:
+            iterations: 150
+            damping: 0.9
+            bamcp_n_simulations: 1024
+            bamcp_depth: 6
+            bamcp_ucb_c: 1.0
+            bamcp_gamma: 0.99
+            boss_n_samples: 4
+    outs:
+    - path: output/rock_sample/psrl.json
+      hash: md5
+      md5: c30f9d1fcf0ce999d04977ef2253251b
+      size: 32221
+  rock_sample@bamcp:
+    cmd: uv run python scripts/run_rock_sample.py --planner bamcp --K 2 
+      --grid-size 3 --sensor-noise-eta 0.3 --sample-reward 1.0 --good-logit 2.0 
+      --bad-logit 4.0 --layout-seed 0 --n-seeds 8 --n-episodes 10 --max-steps 10
+      --horizon 10 --seed 0 --clip-horizon true --planner-iterations 150 
+      --planner-damping 0.9 --bamcp-n-simulations 1024 --bamcp-depth 6 
+      --bamcp-ucb-c 1.0 --bamcp-gamma 0.99 --boss-n-samples 4 --workers 4 
+      --output output/rock_sample/bamcp.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: 6b24e086829fccdcce6061692d1f3fb4.dir
+      size: 2730578
+      nfiles: 137
+    - path: scripts/run_rock_sample.py
+      hash: md5
+      md5: bc91be8dd1af4c81f3453b71d89a5d83
+      size: 11118
+    params:
+      params.yaml:
+        rock_sample:
+          env:
+            K: 2
+            grid_size: 3
+            sensor_noise_eta: 0.3
+            sample_reward: 1.0
+            good_logit: 2.0
+            bad_logit: 4.0
+            layout_seed: 0
+          runner:
+            n_seeds: 8
+            n_episodes: 10
+            max_steps: 10
+            horizon: 10
+            clip_horizon: true
+            seed: 0
+            use_numba: 'true'
+            workers: 4
+          planner:
+            iterations: 150
+            damping: 0.9
+            bamcp_n_simulations: 1024
+            bamcp_depth: 6
+            bamcp_ucb_c: 1.0
+            bamcp_gamma: 0.99
+            boss_n_samples: 4
+    outs:
+    - path: output/rock_sample/bamcp.json
+      hash: md5
+      md5: 7fb2cb5d6d4401833ec867163079fa38
+      size: 32245
+  plot_rock_sample:
+    cmd: uv run python scripts/plot_rock_sample.py --input-dir 
+      output/rock_sample --output output/rock_sample/figure.pdf
+    deps:
+    - path: output/rock_sample/aif.json
+      hash: md5
+      md5: 67b2747676e2796d2fc310aac6e345d6
+      size: 32897
+    - path: output/rock_sample/bamcp.json
+      hash: md5
+      md5: 7fb2cb5d6d4401833ec867163079fa38
+      size: 32245
+    - path: output/rock_sample/boss.json
+      hash: md5
+      md5: c68c84cce3f6d22f28dd162630b3ec2b
+      size: 31978
+    - path: output/rock_sample/factored_bamcp.json
+      hash: md5
+      md5: a3a835efa6a7f9d8a922c5fbe73836f0
+      size: 32266
+    - path: output/rock_sample/oracle.json
+      hash: md5
+      md5: ba1e5b77ea10cf90f20c93475b71d312
+      size: 31935
+    - path: output/rock_sample/psrl.json
+      hash: md5
+      md5: c30f9d1fcf0ce999d04977ef2253251b
+      size: 32221
+    - path: output/rock_sample/random.json
+      hash: md5
+      md5: b48c624ce441d815ebb68649879ce037
+      size: 28989
+    - path: output/rock_sample/vbp.json
+      hash: md5
+      md5: b132318d00dafd2aca311003103808f7
+      size: 32284
+    - path: scripts/plot_rock_sample.py
+      hash: md5
+      md5: d9e13ad831947b5ac05f97c6335f1f99
+      size: 7018
+    outs:
+    - path: output/rock_sample/figure.pdf
+      hash: md5
+      md5: 5a184ad2f113693e2fb4a2445f1b7d6d
+      size: 34975

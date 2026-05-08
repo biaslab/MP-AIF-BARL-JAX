@@ -1,13 +1,19 @@
 """Plot the RockSample planner comparison (M4).
 
 Reads output/rock_sample/{aif,vbp,psrl,bamcp,boss,factored_bamcp,oracle,
-random}.json and produces a multi-panel figure:
-  - cumulative reward vs episode (mean ± 90% CI)
-  - persistent posterior entropy q(θ_sensor) vs episode (the
-    across-block / outer-loop epistemic curve)
-  - episodic posterior entropy q(θ_quality) vs episode (the per-episode
-    / inner-loop epistemic curve at episode end)
-  - successful samples per episode
+random}.json and produces a 2×4 figure:
+
+  Top row (performance + epistemic):
+    - cumulative reward vs episode (mean ± 90% CI)
+    - reward / max_possible (∈ [0,1]; NaN-safe across-seed mean)
+    - persistent posterior entropy q(θ_sensor) — across-block curve
+    - episodic posterior entropy q(θ_quality) — per-episode end
+
+  Bottom row (action diagnostics + truth mass):
+    - mass on the TRUE persistent θ (sensor calibration recovery)
+    - good rocks sampled / episode
+    - bad  rocks sampled / episode
+    - rocks consumed / episode (good + bad combined)
 
 BeliefQ is omitted: its belief feature (per-stage permutation argmax,
 ``belief_state_q.py:107-132``) is door-code-specific and is deferred
@@ -109,7 +115,7 @@ def main() -> None:
     eta = env_cfg["sensor_noise_eta"]
     max_steps = cfg["max_steps"]
 
-    fig, axes = plt.subplots(1, 4, figsize=(18, 4.5))
+    fig, axes = plt.subplots(2, 4, figsize=(20, 9))
     title = (
         f"RockSample: K={K}, grid={grid_size}x{grid_size}, "
         f"sensor_eta={eta}, max_steps={max_steps}, "
@@ -117,7 +123,8 @@ def main() -> None:
     )
     fig.suptitle(title, fontsize=11)
 
-    ax_reward, ax_persistent, ax_episodic, ax_samples = axes
+    (ax_reward, ax_norm, ax_persistent, ax_episodic) = axes[0]
+    (ax_mass, ax_good, ax_bad, ax_samples) = axes[1]
 
     for name in PLANNER_ORDER:
         s = runs[name]
@@ -125,6 +132,7 @@ def main() -> None:
         lab = PLANNER_LABELS[name]
         ls = PLANNER_LINESTYLES.get(name, "-")
         _curve_with_band(ax_reward, s, "cumulative_reward", c, lab, linestyle=ls)
+        _curve_with_band(ax_norm, s, "reward_normalised", c, lab, linestyle=ls)
         _curve_with_band(
             ax_persistent, s, "posterior_entropy_persistent", c, lab,
             linestyle=ls,
@@ -134,6 +142,12 @@ def main() -> None:
             linestyle=ls,
         )
         _curve_with_band(
+            ax_mass, s, "posterior_mass_on_persistent_theta", c, lab,
+            linestyle=ls,
+        )
+        _curve_with_band(ax_good, s, "n_good_sampled", c, lab, linestyle=ls)
+        _curve_with_band(ax_bad, s, "n_bad_sampled", c, lab, linestyle=ls)
+        _curve_with_band(
             ax_samples, s, "n_samples_successful", c, lab, linestyle=ls,
         )
 
@@ -142,6 +156,13 @@ def main() -> None:
     ax_reward.set_title("Cumulative reward (mean ± 90% CI)")
     ax_reward.legend(loc="lower right", fontsize=9)
     ax_reward.grid(True, alpha=0.3)
+
+    ax_norm.set_xlabel("episode within block")
+    ax_norm.set_ylabel("reward / max_possible")
+    ax_norm.set_title("Normalised reward (1.0 = optimal play)")
+    ax_norm.set_ylim(-0.1, 1.1)
+    ax_norm.axhline(1.0, color="black", lw=0.5, ls=":", alpha=0.5)
+    ax_norm.grid(True, alpha=0.3)
 
     ax_persistent.set_xlabel("episode within block")
     ax_persistent.set_ylabel("H(q(θ_sensor))")
@@ -153,12 +174,29 @@ def main() -> None:
     ax_episodic.set_title("Episodic θ entropy (per-episode end)")
     ax_episodic.grid(True, alpha=0.3)
 
+    ax_mass.set_xlabel("episode within block")
+    ax_mass.set_ylabel("q(θ_sensor = truth)")
+    ax_mass.set_title("Mass on TRUE persistent θ")
+    ax_mass.set_ylim(-0.05, 1.05)
+    ax_mass.axhline(1.0, color="black", lw=0.5, ls=":", alpha=0.5)
+    ax_mass.grid(True, alpha=0.3)
+
+    ax_good.set_xlabel("episode within block")
+    ax_good.set_ylabel("good rocks sampled / ep")
+    ax_good.set_title("Good rocks correctly sampled")
+    ax_good.grid(True, alpha=0.3)
+
+    ax_bad.set_xlabel("episode within block")
+    ax_bad.set_ylabel("bad rocks sampled / ep")
+    ax_bad.set_title("Bad rocks mistakenly sampled")
+    ax_bad.grid(True, alpha=0.3)
+
     ax_samples.set_xlabel("episode within block")
-    ax_samples.set_ylabel("successful samples / ep")
-    ax_samples.set_title("Successful samples per episode")
+    ax_samples.set_ylabel("rocks consumed / ep")
+    ax_samples.set_title("Rocks consumed per episode (good + bad)")
     ax_samples.grid(True, alpha=0.3)
 
-    plt.tight_layout(rect=(0, 0, 1, 0.94))
+    plt.tight_layout(rect=(0, 0, 1, 0.96))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(args.output, dpi=150, bbox_inches="tight")
     plt.close(fig)

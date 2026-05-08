@@ -58,17 +58,17 @@ def _make_psrl(iterations, damping):
     return PSRLPlanner(VBPPlanner(n_iterations=iterations, damping=damping))
 
 
-def _make_bamcp(n_sims, depth, ucb_c, gamma, seed, factored, use_numba):
+def _make_bamcp(n_sims, depth, ucb_c, gamma, seed, factored):
     return BAMCPPlanner(
         n_simulations=n_sims, depth=depth, ucb_c=ucb_c, gamma=gamma,
-        rollout_seed=seed, factored_root_sample=factored, use_numba=use_numba,
+        rollout_seed=seed, factored_root_sample=factored,
     )
 
 
-def _make_boss(n_samples, n_sims, depth, ucb_c, gamma, seed, use_numba):
+def _make_boss(n_samples, n_sims, depth, ucb_c, gamma, seed):
     return BOSSPlanner(
         n_samples=n_samples, n_simulations=n_sims, depth=depth,
-        ucb_c=ucb_c, gamma=gamma, rollout_seed=seed, use_numba=use_numba,
+        ucb_c=ucb_c, gamma=gamma, rollout_seed=seed,
     )
 
 
@@ -76,7 +76,6 @@ def _build_planner_factory(args):
     """Return a picklable factory callable that constructs a fresh
     planner. ``functools.partial`` over top-level constructors so the
     multiprocessing 'spawn' context can pickle them."""
-    use_numba = args.use_numba == "true"
     if args.planner == "aif":
         return partial(_make_aif, args.planner_iterations, args.planner_damping)
     if args.planner == "vbp":
@@ -91,19 +90,19 @@ def _build_planner_factory(args):
         return partial(
             _make_bamcp,
             args.bamcp_n_simulations, args.bamcp_depth, args.bamcp_ucb_c,
-            args.bamcp_gamma, args.seed, False, use_numba,
+            args.bamcp_gamma, args.seed, False,
         )
     if args.planner == "factored_bamcp":
         return partial(
             _make_bamcp,
             args.bamcp_n_simulations, args.bamcp_depth, args.bamcp_ucb_c,
-            args.bamcp_gamma, args.seed, True, use_numba,
+            args.bamcp_gamma, args.seed, True,
         )
     if args.planner == "boss":
         return partial(
             _make_boss,
             args.boss_n_samples, args.bamcp_n_simulations, args.bamcp_depth,
-            args.bamcp_ucb_c, args.bamcp_gamma, args.seed, use_numba,
+            args.bamcp_ucb_c, args.bamcp_gamma, args.seed,
         )
     raise ValueError(f"unknown planner: {args.planner}")
 
@@ -134,6 +133,14 @@ def main() -> None:
                              "sensors (theta_sensor=1)")
     parser.add_argument("--sample-reward", type=float, default=1.0,
                         help="±reward magnitude for a successful SAMPLE")
+    parser.add_argument("--good-logit", type=float, default=2.0,
+                        help="goal-prior logit per good rock sampled "
+                             "(AIF/VBP preference; ignored by sample-based planners)")
+    parser.add_argument("--bad-logit", type=float, default=4.0,
+                        help="goal-prior penalty per bad rock sampled. "
+                             "Asymmetric (>good_logit) so E[log C | sample "
+                             "under uniform belief] < 0, preventing AIF "
+                             "from picking SAMPLE purely for info gain.")
     parser.add_argument("--layout-seed", type=int, default=0,
                         help="seed for rock-cell placement")
 
@@ -166,12 +173,7 @@ def main() -> None:
     parser.add_argument("--bamcp-gamma", type=float, default=0.99)
     parser.add_argument("--boss-n-samples", type=int, default=4)
 
-    # ---- Numba / multiprocessing (CPU-only sample-based planners) ----
-    parser.add_argument(
-        "--use-numba", type=str, choices=["true", "false"], default="false",
-        help="JIT-compile BAMCP/BOSS/Factored-BAMCP rollouts via Numba "
-             "(no effect on AIF/VBP/Oracle/PSRL/Random)",
-    )
+    # ---- Multiprocessing (CPU-only sample-based planners) ----
     parser.add_argument(
         "--workers", type=int, default=1,
         help="parallel seed workers; >1 only effective for CPU-only "
@@ -189,6 +191,8 @@ def main() -> None:
         grid_size=args.grid_size,
         sensor_noise_eta=args.sensor_noise_eta,
         sample_reward=args.sample_reward,
+        good_logit=args.good_logit,
+        bad_logit=args.bad_logit,
         layout_seed=args.layout_seed,
         max_steps=args.max_steps,
     )
@@ -203,7 +207,7 @@ def main() -> None:
         f"sensor_eta={args.sensor_noise_eta}  max_steps={args.max_steps}  "
         f"horizon={args.horizon}  n_episodes={args.n_episodes}  "
         f"n_seeds={args.n_seeds}  deterministic={not args.stochastic}  "
-        f"use_numba={args.use_numba}  workers={args.workers}",
+        f"workers={args.workers}",
         flush=True,
     )
 
@@ -228,18 +232,30 @@ def main() -> None:
         json.dump(summary, f, indent=2)
 
     cum_curve = summary["curves"]["cumulative_reward"]["mean"]
+    norm_curve = summary["curves"]["reward_normalised"]["mean"]
     sense_curve = summary["curves"]["n_senses"]["mean"]
     sample_curve = summary["curves"]["n_samples_successful"]["mean"]
+    good_curve = summary["curves"]["n_good_sampled"]["mean"]
+    bad_curve = summary["curves"]["n_bad_sampled"]["mean"]
+    persistent_mass_curve = summary["curves"]["posterior_mass_on_persistent_theta"]["mean"]
     persistent_curve = summary["curves"]["posterior_entropy_persistent"]["mean"]
     episodic_curve = summary["curves"]["posterior_entropy_episodic"]["mean"]
 
     print(f"\nSummary written to {args.output}", flush=True)
     print(f"  cumulative reward (ep 0 -> ep {args.n_episodes - 1}): "
           f"{cum_curve[0]:.2f} -> {cum_curve[-1]:.2f}", flush=True)
+    print(f"  reward / max_possible (∈[0,1]): "
+          f"{norm_curve[0]:.2f} -> {norm_curve[-1]:.2f}", flush=True)
     print(f"  senses per ep:                {sense_curve[0]:.1f} -> "
           f"{sense_curve[-1]:.1f}", flush=True)
-    print(f"  successful samples per ep:    {sample_curve[0]:.2f} -> "
+    print(f"  rocks consumed per ep:        {sample_curve[0]:.2f} -> "
           f"{sample_curve[-1]:.2f}", flush=True)
+    print(f"  good rocks sampled per ep:    {good_curve[0]:.2f} -> "
+          f"{good_curve[-1]:.2f}", flush=True)
+    print(f"  bad  rocks sampled per ep:    {bad_curve[0]:.2f} -> "
+          f"{bad_curve[-1]:.2f}", flush=True)
+    print(f"  mass on TRUE persistent θ:    {persistent_mass_curve[0]:.3f} -> "
+          f"{persistent_mass_curve[-1]:.3f}", flush=True)
     print(f"  persistent posterior entropy: {persistent_curve[0]:.3f} -> "
           f"{persistent_curve[-1]:.3f}", flush=True)
     print(f"  episodic   posterior entropy: {episodic_curve[0]:.3f} -> "

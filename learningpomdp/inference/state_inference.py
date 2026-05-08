@@ -21,18 +21,16 @@ Reference: MinigridMP-AIF-JAX/agents/frozen_lake_agent.py _infer_state()
 
 from __future__ import annotations
 
+import functools
 import math
-from typing import TYPE_CHECKING
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import nn
 from jax.scipy.special import logsumexp
 
 from learningpomdp.factors import FactorSpec, ThetaSpec, align_to_full_components
-
-if TYPE_CHECKING:
-    from learningpomdp.observations import ModalityRegistry
 
 EPSILON = 1e-12
 
@@ -186,17 +184,19 @@ def sample_persistent_theta_factored(
     return _condition_on_persistent(q, persistent_idx_tuple, theta_spec)
 
 
+@functools.partial(
+    jax.jit, static_argnames=("theta_spec", "t_factor_spec", "b_factor_specs")
+)
 def bayesian_state_update(
     q_state: jnp.ndarray,
     q_static: jnp.ndarray,
     T: jnp.ndarray,
-    B_list: list[jnp.ndarray],
+    log_B_list: tuple[jnp.ndarray, ...],
     obs: jnp.ndarray,
     action_onehot: jnp.ndarray,
     theta_spec: ThetaSpec,
     t_factor_spec: FactorSpec,
     b_factor_specs: tuple[FactorSpec, ...],
-    registry: "ModalityRegistry | None" = None,
 ) -> tuple[jnp.ndarray, jnp.ndarray]:
     """Single-step Bayesian state and theta update.
 
@@ -211,15 +211,15 @@ def bayesian_state_update(
             (*theta_spec.component_sizes,); reshaped internally either way.
         T: Transition tensor with θ axes laid out per `t_factor_spec`.
             Single-component default: (n_states_new, n_states_old, n_static, n_actions).
-        B_list: Per-modality observation tensors. Each is shaped
-            (n_obs, n_states, *b_factor_spec.shape_for(θ)) or
-            (n_obs, n_states) when θ-independent.
+        log_B_list: Per-modality log-observation tensors —
+            ``jnp.log(B_c + EPSILON)`` precomputed once at episode setup.
+            Each shape matches ``B_c``: (n_obs, n_states, *b_factor_spec.shape_for(θ))
+            or (n_obs, n_states) when θ-independent.
         obs: Observation vector — concatenation of per-channel obs.
         action_onehot: (n_actions,) one-hot encoding of previous action.
         theta_spec: Required θ-space spec.
         t_factor_spec: Required FactorSpec for T.
         b_factor_specs: Required per-channel FactorSpecs.
-        registry: Optional modality registry (informational only).
 
     Returns:
         q_state_new: (n_states,) posterior over hidden state.
@@ -258,10 +258,9 @@ def bayesian_state_update(
     log_lik_joint = jnp.zeros((n_states,) + theta_spec.component_sizes)
 
     offset = 0
-    for c, B_c in enumerate(B_list):
-        n_obs = B_c.shape[0]
+    for c, log_B_c in enumerate(log_B_list):
+        n_obs = log_B_c.shape[0]
         obs_c = obs[offset:offset + n_obs]
-        log_B_c = jnp.log(B_c + EPSILON)
         b_spec = b_factor_specs[c]
 
         if b_spec.is_theta_independent:
