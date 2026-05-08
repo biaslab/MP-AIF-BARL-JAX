@@ -184,7 +184,10 @@ def _aif_planning_impl(
 
     if has_pref:
         log_C = safe_log(goal)
-        log_prior_theta_flat = safe_log(q_static_state)
+        # `q_static_state` may arrive flat (n_static,) or factored
+        # (*component_sizes,); compute_terminal_goal expects the
+        # flat 1-D vector matching log_C's last axis.
+        log_prior_theta_flat = safe_log(q_static_state.reshape(-1))
         log_goal = compute_terminal_goal(log_C, log_prior_theta_flat)
     else:
         log_goal = safe_log(goal)

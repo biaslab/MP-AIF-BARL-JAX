@@ -154,3 +154,56 @@ stages:
       - output/minigrid_door_code/random.json
     outs:
       - output/minigrid_door_code/figure.pdf
+
+  # M4 — RockSample BA-POMDP. Factorized θ; only the planners with
+  # working factored-θ adapters are wired. Sample-based BA-RL baselines
+  # (PSRL/BAMCP/BOSS/BeliefQ) are deferred to the M4 adapter task.
+  rock_sample:
+    foreach:
+      aif:
+        planner: aif
+      vbp:
+        planner: vbp
+      oracle:
+        planner: oracle
+      random:
+        planner: random
+    do:
+      cmd: >-
+        uv run python scripts/run_rock_sample.py
+        --planner ${item.planner}
+        --K ${rock_sample.env.K}
+        --grid-size ${rock_sample.env.grid_size}
+        --sensor-noise-eta ${rock_sample.env.sensor_noise_eta}
+        --sample-reward ${rock_sample.env.sample_reward}
+        --layout-seed ${rock_sample.env.layout_seed}
+        --n-seeds ${rock_sample.runner.n_seeds}
+        --n-episodes ${rock_sample.runner.n_episodes}
+        --max-steps ${rock_sample.runner.max_steps}
+        --horizon ${rock_sample.runner.horizon}
+        --seed ${rock_sample.runner.seed}
+        --clip-horizon ${rock_sample.runner.clip_horizon}
+        --planner-iterations ${rock_sample.planner.iterations}
+        --planner-damping ${rock_sample.planner.damping}
+        --output output/rock_sample/${item.planner}.json
+      deps:
+        - scripts/run_rock_sample.py
+        - learningpomdp/
+      params:
+        - rock_sample
+      outs:
+        - output/rock_sample/${item.planner}.json
+
+  plot_rock_sample:
+    cmd: >-
+      uv run python scripts/plot_rock_sample.py
+      --input-dir output/rock_sample
+      --output output/rock_sample/figure.pdf
+    deps:
+      - scripts/plot_rock_sample.py
+      - output/rock_sample/aif.json
+      - output/rock_sample/vbp.json
+      - output/rock_sample/oracle.json
+      - output/rock_sample/random.json
+    outs:
+      - output/rock_sample/figure.pdf

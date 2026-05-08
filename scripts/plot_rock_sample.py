@@ -1,0 +1,152 @@
+"""Plot the RockSample planner comparison (M4).
+
+Reads output/rock_sample/{aif,vbp,oracle,random}.json and produces a
+multi-panel figure:
+  - cumulative reward vs episode (mean ± 90% CI)
+  - persistent posterior entropy q(θ_sensor) vs episode (the
+    across-block / outer-loop epistemic curve)
+  - episodic posterior entropy q(θ_quality) vs episode (the per-episode
+    / inner-loop epistemic curve at episode end)
+  - successful samples per episode
+
+Sample-based BA-RL baselines (PSRL/BAMCP/BOSS/BeliefQ) are intentionally
+omitted until their factored-θ adapters land — see Task 4 in the M4
+plan. Adding them here without the adapter would compare apples to
+oranges.
+
+Usage:
+    uv run python scripts/plot_rock_sample.py \\
+        --input-dir output/rock_sample \\
+        --output output/rock_sample/figure.pdf
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+
+
+PLANNER_LABELS = {
+    "aif": "AIF",
+    "vbp": "VBP",
+    "oracle": "Oracle",
+    "random": "Random",
+}
+PLANNER_COLORS = {
+    "aif": "#1f77b4",
+    "vbp": "#ff7f0e",
+    "oracle": "#000000",
+    "random": "#7f7f7f",
+}
+PLANNER_LINESTYLES = {name: "--" for name in ("oracle", "random")}
+PLANNER_ORDER = ("aif", "vbp", "oracle", "random")
+
+
+def _load(input_dir: Path) -> dict[str, dict]:
+    out = {}
+    for name in PLANNER_ORDER:
+        path = input_dir / f"{name}.json"
+        if not path.exists():
+            raise FileNotFoundError(f"missing {path}; run `dvc repro` first")
+        with path.open() as f:
+            out[name] = json.load(f)
+    return out
+
+
+def _curve_with_band(
+    ax, summary: dict, metric: str, color: str, label: str,
+    linestyle: str = "-",
+):
+    curve = summary["curves"][metric]
+    mean = np.array(curve["mean"])
+    p05 = np.array(curve["p05"])
+    p95 = np.array(curve["p95"])
+    eps = np.arange(len(mean))
+    ax.plot(eps, mean, color=color, label=label, lw=2, linestyle=linestyle)
+    if linestyle == "-":
+        ax.fill_between(eps, p05, p95, color=color, alpha=0.15)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Plot RockSample comparison.")
+    parser.add_argument(
+        "--input-dir", type=Path, default=Path("output/rock_sample"),
+    )
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+
+    runs = _load(args.input_dir)
+    cfg = runs[PLANNER_ORDER[0]]["config"]
+    n_episodes = cfg["n_episodes"]
+    n_seeds = cfg["n_seeds"]
+    env_cfg = cfg["env"]
+    K = env_cfg["K"]
+    grid_size = env_cfg["grid_size"]
+    eta = env_cfg["sensor_noise_eta"]
+    max_steps = cfg["max_steps"]
+
+    fig, axes = plt.subplots(1, 4, figsize=(18, 4.5))
+    title = (
+        f"RockSample: K={K}, grid={grid_size}x{grid_size}, "
+        f"sensor_eta={eta}, max_steps={max_steps}, "
+        f"n_seeds={n_seeds}, n_episodes={n_episodes}"
+    )
+    fig.suptitle(title, fontsize=11)
+
+    ax_reward, ax_persistent, ax_episodic, ax_samples = axes
+
+    for name in PLANNER_ORDER:
+        s = runs[name]
+        c = PLANNER_COLORS[name]
+        lab = PLANNER_LABELS[name]
+        ls = PLANNER_LINESTYLES.get(name, "-")
+        _curve_with_band(ax_reward, s, "cumulative_reward", c, lab, linestyle=ls)
+        _curve_with_band(
+            ax_persistent, s, "posterior_entropy_persistent", c, lab,
+            linestyle=ls,
+        )
+        _curve_with_band(
+            ax_episodic, s, "posterior_entropy_episodic", c, lab,
+            linestyle=ls,
+        )
+        _curve_with_band(
+            ax_samples, s, "n_samples_successful", c, lab, linestyle=ls,
+        )
+
+    ax_reward.set_xlabel("episode within block")
+    ax_reward.set_ylabel("cumulative reward / episode")
+    ax_reward.set_title("Cumulative reward (mean ± 90% CI)")
+    ax_reward.legend(loc="lower right", fontsize=9)
+    ax_reward.grid(True, alpha=0.3)
+
+    ax_persistent.set_xlabel("episode within block")
+    ax_persistent.set_ylabel("H(q(θ_sensor))")
+    ax_persistent.set_title("Persistent θ entropy (across-block)")
+    ax_persistent.grid(True, alpha=0.3)
+
+    ax_episodic.set_xlabel("episode within block")
+    ax_episodic.set_ylabel("H(q(θ_quality))")
+    ax_episodic.set_title("Episodic θ entropy (per-episode end)")
+    ax_episodic.grid(True, alpha=0.3)
+
+    ax_samples.set_xlabel("episode within block")
+    ax_samples.set_ylabel("successful samples / ep")
+    ax_samples.set_title("Successful samples per episode")
+    ax_samples.grid(True, alpha=0.3)
+
+    plt.tight_layout(rect=(0, 0, 1, 0.94))
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    plt.savefig(args.output, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    print(f"figure saved to {args.output}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

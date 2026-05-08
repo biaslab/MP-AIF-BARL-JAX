@@ -75,3 +75,27 @@ minigrid:
     bamcp_depth: 15
     bamcp_ucb_c: 1.0
     bamcp_gamma: 0.99
+
+# M4 — RockSample BA-POMDP. Factorized θ split into K rock-quality
+# components (per-episode reset) and K sensor-reliability components
+# (persistent across the block). Sensor accuracy decays with Chebyshev
+# distance to the rock. Sample-based BA-RL baselines are deferred until
+# their persistent-only sampling adapter is in place; we wire AIF, VBP,
+# Oracle, Random for now.
+rock_sample:
+  env:
+    K: 2              # number of rocks (start small per the M4 plan)
+    grid_size: 3      # square grid side length
+    sensor_noise_eta: 0.3  # noisy-sensor (θ_s=1) accuracy attenuation
+    sample_reward: 1.0     # ±reward magnitude for a successful SAMPLE
+    layout_seed: 0
+  runner:
+    n_seeds: 8        # outer-loop blocks (m)
+    n_episodes: 10    # episodes per block (n)
+    max_steps: 12     # bounded-horizon termination
+    horizon: 4        # model-based planning horizon
+    clip_horizon: true
+    seed: 0
+  planner:
+    iterations: 80
+    damping: 0.9

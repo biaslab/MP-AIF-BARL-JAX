@@ -21,6 +21,7 @@ Reference: MinigridMP-AIF-JAX/agents/frozen_lake_agent.py _infer_state()
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
@@ -33,6 +34,28 @@ if TYPE_CHECKING:
     from learningpomdp.observations import ModalityRegistry
 
 EPSILON = 1e-12
+
+
+def reset_episode_theta(
+    q_static: jnp.ndarray, theta_spec: ThetaSpec
+) -> jnp.ndarray:
+    """Re-uniform the per-episode component axes of q(θ).
+
+    Marginalizes out the components listed in
+    `theta_spec.episode_reset_components` (preserving any joint distribution
+    over the persistent components) and restores a uniform prior on those
+    axes. Used between episodes inside a block: the persistent posterior
+    carries over, the per-episode prior resets to flat.
+
+    Identity when `episode_reset_components` is empty.
+    """
+    axes = tuple(theta_spec.episode_reset_components)
+    if not axes:
+        return q_static
+    q = q_static.reshape(theta_spec.component_sizes)
+    q_marg = q.sum(axis=axes, keepdims=True)
+    uniform_factor = math.prod(theta_spec.component_sizes[i] for i in axes)
+    return jnp.broadcast_to(q_marg / uniform_factor, q.shape)
 
 
 def bayesian_state_update(

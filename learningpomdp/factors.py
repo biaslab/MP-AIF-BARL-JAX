@@ -24,15 +24,33 @@ class ThetaSpec:
 
     component_sizes = (K!,) is the M1/M2 single-component case (door-code).
     component_sizes = (2,)*K is the M4 binary-factored case.
+
+    `episode_reset_components` is the subset of component indices whose
+    posterior is re-uniformed at every episode reset within a block (M4
+    rock-quality θ). The remaining components persist across the block
+    (M4 sensor-calibration θ). Default empty preserves M1/M2 behavior.
     """
 
     component_sizes: tuple[int, ...]
+    episode_reset_components: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
         if not all(isinstance(s, int) and s > 0 for s in self.component_sizes):
             raise ValueError(
                 f"component_sizes must be positive ints, got {self.component_sizes}"
             )
+        if len(set(self.episode_reset_components)) != len(self.episode_reset_components):
+            raise ValueError(
+                f"episode_reset_components must be unique, "
+                f"got {self.episode_reset_components}"
+            )
+        n = len(self.component_sizes)
+        for k in self.episode_reset_components:
+            if not 0 <= k < n:
+                raise ValueError(
+                    f"episode_reset_components index {k} out of range "
+                    f"[0, {n}) for component_sizes={self.component_sizes}"
+                )
 
     @property
     def n_components(self) -> int:
@@ -43,6 +61,12 @@ class ThetaSpec:
         if not self.component_sizes:
             return 1
         return int(np.prod(self.component_sizes))
+
+    @property
+    def persistent_components(self) -> tuple[int, ...]:
+        """Component indices whose posterior persists across episodes."""
+        episodic = set(self.episode_reset_components)
+        return tuple(k for k in range(self.n_components) if k not in episodic)
 
     def ravel(self, components: tuple[int, ...]) -> int:
         if len(components) != self.n_components:
