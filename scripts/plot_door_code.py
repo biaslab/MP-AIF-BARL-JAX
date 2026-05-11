@@ -35,6 +35,7 @@ PLANNER_LABELS = {
     "boss": "BOSS",
     "bamcp": "BAMCP",
     "pomcp": "POMCP (literal)",
+    "ids": "IDS",
     "oracle": "Oracle",
     "random": "Random",
 }
@@ -46,6 +47,7 @@ PLANNER_COLORS = {
     "boss": "#9467bd",
     "bamcp": "#8c564b",
     "pomcp": "#e377c2",
+    "ids": "#17becf",
     "oracle": "#000000",
     "random": "#7f7f7f",
 }
@@ -53,7 +55,7 @@ PLANNER_COLORS = {
 # places methods first, bounds last so the bounds sit on top.
 PLANNER_LINESTYLES = {name: "--" for name in ("oracle", "random")}
 PLANNER_ORDER = (
-    "aif", "vbp", "psrl", "belief_q", "boss", "bamcp", "pomcp",
+    "aif", "vbp", "psrl", "belief_q", "boss", "bamcp", "pomcp", "ids",
     "oracle", "random",
 )
 

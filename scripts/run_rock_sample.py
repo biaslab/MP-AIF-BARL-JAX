@@ -29,6 +29,7 @@ from learningpomdp.experiment.rock_sample_runner import run_outer_loop
 from learningpomdp.planning.aif_planner import AIFPlanner
 from learningpomdp.planning.bamcp_planner import BAMCPPlanner
 from learningpomdp.planning.boss_planner import BOSSPlanner
+from learningpomdp.planning.ids_planner import IDSPlanner
 from learningpomdp.planning.oracle_planner import OraclePlanner
 from learningpomdp.planning.psrl_planner import PSRLPlanner
 from learningpomdp.planning.random_planner import RandomPlanner
@@ -72,6 +73,16 @@ def _make_boss(n_samples, n_sims, depth, ucb_c, gamma, seed):
     )
 
 
+def _make_ids(ids_n_sims, depth, ucb_c, gamma, seed, epsilon_info):
+    return IDSPlanner(
+        bamcp=BAMCPPlanner(
+            n_simulations=ids_n_sims, depth=depth, ucb_c=ucb_c, gamma=gamma,
+            rollout_seed=seed, resample_theta_per_sim=True,
+        ),
+        epsilon_info=epsilon_info,
+    )
+
+
 def _build_planner_factory(args):
     """Return a picklable factory callable that constructs a fresh
     planner. ``functools.partial`` over top-level constructors so the
@@ -104,6 +115,12 @@ def _build_planner_factory(args):
             args.boss_n_samples, args.bamcp_n_simulations, args.bamcp_depth,
             args.bamcp_ucb_c, args.bamcp_gamma, args.seed,
         )
+    if args.planner == "ids":
+        return partial(
+            _make_ids,
+            args.ids_bamcp_n_simulations, args.bamcp_depth,
+            args.bamcp_ucb_c, args.bamcp_gamma, args.seed, args.ids_epsilon_info,
+        )
     raise ValueError(f"unknown planner: {args.planner}")
 
 
@@ -115,7 +132,7 @@ def main() -> None:
         "--planner",
         choices=[
             "aif", "vbp", "psrl", "bamcp", "boss", "factored_bamcp",
-            "oracle", "random",
+            "ids", "oracle", "random",
         ],
         required=True,
     )
@@ -172,6 +189,16 @@ def main() -> None:
     parser.add_argument("--bamcp-ucb-c", type=float, default=1.0)
     parser.add_argument("--bamcp-gamma", type=float, default=0.99)
     parser.add_argument("--boss-n-samples", type=int, default=4)
+    # IDS — Information-Directed Sampling
+    parser.add_argument(
+        "--ids-bamcp-n-simulations", type=int, default=1024,
+        help="BAMCP simulations used by IDS as its Q oracle (RockSample "
+             "default mirrors --bamcp-n-simulations)",
+    )
+    parser.add_argument(
+        "--ids-epsilon-info", type=float, default=1.0e-6,
+        help="ε regulariser in the IDS information ratio Δ²/(I+ε)",
+    )
 
     # ---- Multiprocessing (CPU-only sample-based planners) ----
     parser.add_argument(

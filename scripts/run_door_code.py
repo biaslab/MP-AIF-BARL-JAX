@@ -30,6 +30,7 @@ from learningpomdp.planning.aif_planner import AIFPlanner
 from learningpomdp.planning.belief_state_q import BeliefStateQLearner
 from learningpomdp.planning.boss_planner import BOSSPlanner
 from learningpomdp.planning.bamcp_planner import BAMCPPlanner
+from learningpomdp.planning.ids_planner import IDSPlanner
 from learningpomdp.planning.oracle_planner import OraclePlanner
 from learningpomdp.planning.psrl_planner import PSRLPlanner
 from learningpomdp.planning.random_planner import RandomPlanner
@@ -91,6 +92,21 @@ def _build_planner(args, K: int, M: int, L: int):
             rollout_seed=args.seed,
             resample_theta_per_sim=False,
         )
+    if args.planner == "ids":
+        # IDS — Information-Directed Sampling. Δ²/(I+ε) selection rule
+        # with BAMCP as the Q oracle and closed-form I(a) over discrete
+        # θ-dependent observations.
+        return IDSPlanner(
+            bamcp=BAMCPPlanner(
+                n_simulations=args.ids_bamcp_n_simulations,
+                depth=args.bamcp_depth,
+                ucb_c=args.bamcp_ucb_c,
+                gamma=args.bamcp_gamma,
+                rollout_seed=args.seed,
+                resample_theta_per_sim=True,
+            ),
+            epsilon_info=args.ids_epsilon_info,
+        )
     if args.planner == "oracle":
         # Oracle: VBP planning against q(theta)=onehot(theta_true).
         # The runner injects theta_true via prepare_episode.
@@ -111,7 +127,7 @@ def main() -> None:
         "--planner",
         choices=[
             "aif", "vbp", "psrl", "belief_q", "boss",
-            "bamcp", "pomcp", "oracle", "random",
+            "bamcp", "pomcp", "ids", "oracle", "random",
         ],
         required=True,
         help="which planner / RL agent to evaluate",
@@ -138,6 +154,15 @@ def main() -> None:
     parser.add_argument(
         "--bamcp-gamma", type=float, default=0.99,
         help="BAMCP/POMCP return discount factor",
+    )
+    # IDS — Information-Directed Sampling hyperparameters
+    parser.add_argument(
+        "--ids-bamcp-n-simulations", type=int, default=256,
+        help="BAMCP simulations used by IDS as its Q oracle",
+    )
+    parser.add_argument(
+        "--ids-epsilon-info", type=float, default=1.0e-6,
+        help="ε regulariser in the IDS information ratio Δ²/(I+ε)",
     )
     parser.add_argument(
         "--planner-iterations", type=int, default=150,

@@ -255,8 +255,10 @@ def _run_bamcp_numba(
     ucb_c, gamma, n_likelihood, obs_stride_total,
     seed,
 ):
-    """Top-level driver. Runs n_simulations rollouts, returns root
-    visit counts as float64[n_actions]."""
+    """Top-level driver. Runs n_simulations rollouts, returns
+    ``(visits, totals)`` at the root: per-action visit counts and
+    summed returns, both float64[n_actions]. Callers compute Q(a) as
+    totals/max(visits, 1) when they need per-action means."""
     np.random.seed(seed)
 
     max_nodes = n_simulations + 1
@@ -285,6 +287,8 @@ def _run_bamcp_numba(
         )
 
     visits = np.zeros(n_actions, dtype=np.float64)
+    totals = np.zeros(n_actions, dtype=np.float64)
     for a in range(n_actions):
         visits[a] = float(action_visits[0, a])
-    return visits
+        totals[a] = action_values[0, a]
+    return visits, totals

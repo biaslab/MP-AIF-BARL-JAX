@@ -204,14 +204,22 @@ class BAMCPPlanner:
         reward_fn: Optional[Callable[..., float]] = None,
         terminal_fn: Optional[Callable[..., bool]] = None,
         reward_table: Optional[np.ndarray] = None,
+        return_q_values: bool = False,
     ) -> jnp.ndarray:
         # Dispatch: door-code/minigrid use the legacy outcome-channel path
         # (regression-preserved when the runner doesn't pass reward_fn).
         # Rock-sample (or any env that exposes a reward_fn) uses the generic
         # path that takes registry-by-name and a callable reward.
+        #
+        # return_q_values=True (used by IDSPlanner) returns a
+        # ``(q_values, dist)`` tuple — q_values is the per-action mean
+        # return at the root (action_values / max(action_visits, 1)).
+        # Default False preserves the existing (n_actions,) jnp.float32
+        # return contract for all other callers.
         if reward_fn is None:
             return self._plan_legacy(
                 q_state, q_static, T, B_list, horizon,
+                return_q_values=return_q_values,
             )
         return self._plan_numba(
             q_state, q_static, T, B_list, horizon,
@@ -222,6 +230,7 @@ class BAMCPPlanner:
             reward_fn=reward_fn,
             terminal_fn=terminal_fn,
             reward_table=reward_table,
+            return_q_values=return_q_values,
         )
 
     # ----- legacy path: door-code / minigrid (theta-as-flat-int) -----
@@ -233,6 +242,7 @@ class BAMCPPlanner:
         T: jnp.ndarray,
         B_list: list,
         horizon: int,
+        return_q_values: bool = False,
     ) -> jnp.ndarray:
         T_np = np.asarray(T, dtype=np.float64)
         B_position = np.asarray(B_list[0], dtype=np.float64)
@@ -292,7 +302,15 @@ class BAMCPPlanner:
             dist = visits / visits.sum()
         else:
             dist = np.ones(n_actions) / n_actions
-        return jnp.asarray(dist, dtype=jnp.float32)
+        dist_jnp = jnp.asarray(dist, dtype=jnp.float32)
+        if return_q_values:
+            q_values = np.zeros(n_actions, dtype=np.float64)
+            for a in range(n_actions):
+                n_a = root.action_visits.get(a, 0)
+                if n_a > 0:
+                    q_values[a] = root.action_values[a] / n_a
+            return jnp.asarray(q_values, dtype=jnp.float32), dist_jnp
+        return dist_jnp
 
     def _simulate(
         self,
@@ -492,6 +510,7 @@ class BAMCPPlanner:
         reward_fn: Callable[..., float],
         terminal_fn: Optional[Callable[..., bool]],
         reward_table: Optional[np.ndarray] = None,
+        return_q_values: bool = False,
     ) -> jnp.ndarray:
         from learningpomdp.planning._bamcp_numba import _run_bamcp_numba
 
@@ -612,7 +631,7 @@ class BAMCPPlanner:
 
         seed = int(self._rng.integers(0, 2**31 - 1))
 
-        visits = _run_bamcp_numba(
+        visits, totals = _run_bamcp_numba(
             self.n_simulations, max_depth, n_actions,
             theta_samples, root_states,
             T_eff, B_pos, B_lik_all, lik_obs_card,
@@ -626,4 +645,8 @@ class BAMCPPlanner:
             dist = visits / visits.sum()
         else:
             dist = np.ones(n_actions) / n_actions
-        return jnp.asarray(dist, dtype=jnp.float32)
+        dist_jnp = jnp.asarray(dist, dtype=jnp.float32)
+        if return_q_values:
+            q_values = np.where(visits > 0, totals / np.maximum(visits, 1.0), 0.0)
+            return jnp.asarray(q_values, dtype=jnp.float32), dist_jnp
+        return dist_jnp

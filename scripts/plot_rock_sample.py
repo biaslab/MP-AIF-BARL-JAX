@@ -52,6 +52,7 @@ PLANNER_LABELS = {
     "bamcp": "BAMCP",
     "boss": "BOSS",
     "factored_bamcp": "Factored BA-POMCP",
+    "ids": "IDS",
     "oracle": "Oracle",
     "random": "Random",
 }
@@ -62,12 +63,13 @@ PLANNER_COLORS = {
     "bamcp": "#d62728",
     "boss": "#9467bd",
     "factored_bamcp": "#8c564b",
+    "ids": "#17becf",
     "oracle": "#000000",
     "random": "#7f7f7f",
 }
 PLANNER_LINESTYLES = {name: "--" for name in ("oracle", "random")}
 PLANNER_ORDER = (
-    "aif", "vbp", "psrl", "bamcp", "boss", "factored_bamcp",
+    "aif", "vbp", "psrl", "bamcp", "boss", "factored_bamcp", "ids",
     "oracle", "random",
 )
 

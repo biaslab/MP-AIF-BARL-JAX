@@ -15,6 +15,8 @@ stages:
         planner: bamcp
       pomcp:
         planner: pomcp
+      ids:
+        planner: ids
       oracle:
         planner: oracle
       random:
@@ -41,6 +43,8 @@ stages:
         --bamcp-depth ${planner.bamcp_depth}
         --bamcp-ucb-c ${planner.bamcp_ucb_c}
         --bamcp-gamma ${planner.bamcp_gamma}
+        --ids-bamcp-n-simulations ${planner.ids_bamcp_n_simulations}
+        --ids-epsilon-info ${planner.ids_epsilon_info}
         --learn-on-failure ${runner.learn_on_failure}
         --clip-horizon ${runner.clip_horizon}
         --output output/door_code/${item.planner}.json
@@ -68,6 +72,7 @@ stages:
       - output/door_code/boss.json
       - output/door_code/bamcp.json
       - output/door_code/pomcp.json
+      - output/door_code/ids.json
       - output/door_code/oracle.json
       - output/door_code/random.json
     outs:
@@ -93,6 +98,8 @@ stages:
         planner: bamcp
       pomcp:
         planner: pomcp
+      ids:
+        planner: ids
       oracle:
         planner: oracle
       random:
@@ -124,6 +131,8 @@ stages:
         --bamcp-depth ${minigrid.planner.bamcp_depth}
         --bamcp-ucb-c ${minigrid.planner.bamcp_ucb_c}
         --bamcp-gamma ${minigrid.planner.bamcp_gamma}
+        --ids-bamcp-n-simulations ${minigrid.planner.ids_bamcp_n_simulations}
+        --ids-epsilon-info ${minigrid.planner.ids_epsilon_info}
         --output output/minigrid_door_code/${item.planner}.json
         --video-dir output/minigrid_door_code/${item.planner}/videos
         --video-fps ${minigrid.runner.video_fps}
@@ -150,6 +159,7 @@ stages:
       - output/minigrid_door_code/boss.json
       - output/minigrid_door_code/bamcp.json
       - output/minigrid_door_code/pomcp.json
+      - output/minigrid_door_code/ids.json
       - output/minigrid_door_code/oracle.json
       - output/minigrid_door_code/random.json
     outs:
@@ -172,6 +182,8 @@ stages:
         planner: boss
       factored_bamcp:
         planner: factored_bamcp
+      ids:
+        planner: ids
       oracle:
         planner: oracle
       random:
@@ -200,6 +212,8 @@ stages:
         --bamcp-ucb-c ${rock_sample.planner.bamcp_ucb_c}
         --bamcp-gamma ${rock_sample.planner.bamcp_gamma}
         --boss-n-samples ${rock_sample.planner.boss_n_samples}
+        --ids-bamcp-n-simulations ${rock_sample.planner.ids_bamcp_n_simulations}
+        --ids-epsilon-info ${rock_sample.planner.ids_epsilon_info}
         --workers ${rock_sample.runner.workers}
         --output output/rock_sample/${item.planner}.json
       deps:
@@ -223,6 +237,7 @@ stages:
       - output/rock_sample/bamcp.json
       - output/rock_sample/boss.json
       - output/rock_sample/factored_bamcp.json
+      - output/rock_sample/ids.json
       - output/rock_sample/oracle.json
       - output/rock_sample/random.json
     outs:
