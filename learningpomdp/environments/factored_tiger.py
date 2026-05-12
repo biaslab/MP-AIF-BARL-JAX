@@ -210,6 +210,13 @@ def create_goal(
     ``bad_logit > good_logit`` so the *expected* log C of OPEN under
     uniform θ belief is strictly negative — preventing AIF/VBP from
     selecting OPEN purely for info gain.
+
+    Note: the default ``(good_logit, bad_logit) = (2.0, 4.0)`` is
+    hand-picked to satisfy the negative-expected-log-C property; its
+    1:2 ratio is intentionally *decoupled* from the reward function's
+    ``open_safe_reward : open_tiger_penalty`` ratio (1:10 by default).
+    Treat these as design knobs, not tuned values — a sensitivity
+    sweep over the ratio is left for follow-up.
     """
     n_states = n_states_for(K)
     n_static = 2 ** K
@@ -292,7 +299,9 @@ class FactoredTigerEnv:
         good_logit / bad_logit: AIF goal-prior asymmetry. ``bad_logit >
             good_logit`` keeps OPEN-for-info-gain off the table; sample-
             based planners (BAMCP/BOSS/PSRL) consume env reward directly
-            and ignore these.
+            and ignore these. Defaults are hand-picked design knobs
+            (1:2 ratio), intentionally decoupled from the reward
+            magnitudes — see ``create_goal`` docstring for the rationale.
         obs_seed: stochastic emission RNG seed.
         max_steps: informational; runner enforces actual termination.
     """
@@ -354,8 +363,11 @@ class FactoredTigerEnv:
 
     @property
     def success_state_index(self) -> int:
-        # Placeholder; Factored Tiger has no terminal SUCCESS state.
-        return self.start_state_index
+        # Sentinel: Factored Tiger has no terminal SUCCESS state, so any
+        # ``agent_state == success_state_index`` check is permanently False.
+        # ``rock_sample.py`` has the same shape — both could be harmonized
+        # to this sentinel in a follow-up pass.
+        return -1
 
     def reset(
         self,
