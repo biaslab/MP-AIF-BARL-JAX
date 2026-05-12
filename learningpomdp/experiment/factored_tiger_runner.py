@@ -38,6 +38,7 @@ from learningpomdp.inference.state_inference import (
 )
 from learningpomdp.planning import GPU_PLANNER_TYPES
 from learningpomdp.planning.base import Planner
+from learningpomdp.util.gpu_memory import peak_bytes_in_use
 
 
 def _call_plan(planner: Planner, *args, **kwargs) -> jnp.ndarray:
@@ -235,6 +236,7 @@ class FactoredTigerEpisodeResult:
     posterior_entropy_persistent: float
     posterior_entropy_episodic: float
     planning_time_s: float
+    peak_gpu_bytes: int
 
 
 @dataclass(frozen=True)
@@ -380,6 +382,7 @@ def run_episode(
         max_possible_reward=max_possible_reward,
         episode_theta_true=int(episode_theta_true),
         planning_time_s=planning_time_s,
+        peak_gpu_bytes=peak_bytes_in_use(),
         **summaries,
     )
 
@@ -464,6 +467,7 @@ class FactoredTigerOuterLoopResult:
     posterior_entropy_persistent: np.ndarray
     posterior_entropy_episodic: np.ndarray
     planning_time_s: np.ndarray
+    peak_gpu_bytes: np.ndarray
 
     def to_summary_dict(self) -> dict[str, Any]:
         per_episode = {
@@ -486,6 +490,7 @@ class FactoredTigerOuterLoopResult:
             "posterior_entropy_episodic":
                 self.posterior_entropy_episodic.tolist(),
             "planning_time_s": self.planning_time_s.tolist(),
+            "peak_gpu_bytes": self.peak_gpu_bytes.tolist(),
         }
         curves: dict[str, dict[str, list[float]]] = {}
         for name, arr in [
@@ -517,7 +522,10 @@ class FactoredTigerOuterLoopResult:
         # Identification is defined on the *persistent* θ marginal; the
         # episodic marginal is meaningless for calibration since it
         # resamples each episode.
-        derived = build_derived_metrics(self.posterior_mass_on_persistent_theta)
+        derived = build_derived_metrics(
+            self.posterior_mass_on_persistent_theta,
+            peak_gpu_bytes=self.peak_gpu_bytes,
+        )
         return {
             "config": self.config,
             "n_seeds": self.n_seeds,
@@ -728,4 +736,5 @@ def run_outer_loop(
         posterior_entropy_episodic=_stack(
             blocks, "posterior_entropy_episodic", float),
         planning_time_s=_stack(blocks, "planning_time_s", float),
+        peak_gpu_bytes=_stack(blocks, "peak_gpu_bytes", int),
     )

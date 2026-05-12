@@ -157,7 +157,13 @@ def main() -> None:
     )
     if posterior_key is not None:
         posterior = np.asarray(per_episode[posterior_key], dtype=float)
-        aggregated["derived"] = build_derived_metrics(posterior)
+        peak = (
+            np.asarray(per_episode["peak_gpu_bytes"])
+            if "peak_gpu_bytes" in per_episode else None
+        )
+        aggregated["derived"] = build_derived_metrics(
+            posterior, peak_gpu_bytes=peak,
+        )
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("w") as f:

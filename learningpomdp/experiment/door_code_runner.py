@@ -29,6 +29,7 @@ from tqdm import tqdm
 from learningpomdp.environments.door_code import DoorCodeEnv
 from learningpomdp.inference.state_inference import bayesian_state_update
 from learningpomdp.planning.base import Planner
+from learningpomdp.util.gpu_memory import peak_bytes_in_use
 
 
 def _write_video(frames: list[np.ndarray], path: Path, fps: int = 4) -> None:
@@ -53,6 +54,7 @@ class EpisodeResult:
     terminal_reward: float
     cumulative_reward: float
     planning_time_s: float
+    peak_gpu_bytes: int
 
 
 @dataclass(frozen=True)
@@ -255,6 +257,7 @@ def run_episode(
         terminal_reward=float(terminal_reward),
         cumulative_reward=cumulative_reward,
         planning_time_s=planning_time_s,
+        peak_gpu_bytes=peak_bytes_in_use(),
     )
 
 
@@ -347,6 +350,9 @@ class OuterLoopResult:
                                    #  0 truncation (ran out of steps)
     cumulative_reward: np.ndarray  # (n_seeds, n_episodes) float
     planning_time_s: np.ndarray    # (n_seeds, n_episodes) float
+    peak_gpu_bytes: np.ndarray     # (n_seeds, n_episodes) int — cumulative
+                                   # peak JAX device-memory bytes since process
+                                   # start, sampled at end of each episode.
 
     def to_summary_dict(self) -> dict[str, Any]:
         """Return a JSON-friendly summary (config + per-episode arrays as
@@ -365,6 +371,7 @@ class OuterLoopResult:
             "terminal_reward": self.terminal_reward.tolist(),
             "cumulative_reward": self.cumulative_reward.tolist(),
             "planning_time_s": self.planning_time_s.tolist(),
+            "peak_gpu_bytes": self.peak_gpu_bytes.tolist(),
         }
         curves = {}
         for name, arr in [
@@ -384,6 +391,7 @@ class OuterLoopResult:
         derived = build_derived_metrics(
             posterior_mass_true=self.posterior_mass_true,
             terminal_reward=self.terminal_reward,
+            peak_gpu_bytes=self.peak_gpu_bytes,
         )
         return {
             "config": self.config,
@@ -464,6 +472,7 @@ def calibration_curves(posterior_mass: np.ndarray) -> dict[str, dict]:
 def build_derived_metrics(
     posterior_mass_true: np.ndarray,
     terminal_reward: np.ndarray | None = None,
+    peak_gpu_bytes: np.ndarray | None = None,
 ) -> dict[str, Any]:
     """Bundle calibration curves and the episodes-to-identify scalar.
 
@@ -475,6 +484,9 @@ def build_derived_metrics(
     derived["episodes_to_identify"] = episodes_to_identify(
         posterior_mass_true,
     )
+    if peak_gpu_bytes is not None:
+        arr = np.asarray(peak_gpu_bytes)
+        derived["peak_gpu_bytes_max"] = int(arr.max()) if arr.size else 0
     return derived
 
 
@@ -594,4 +606,5 @@ def run_outer_loop(
         terminal_reward=_stack_metric(blocks, "terminal_reward", float),
         cumulative_reward=_stack_metric(blocks, "cumulative_reward", float),
         planning_time_s=_stack_metric(blocks, "planning_time_s", float),
+        peak_gpu_bytes=_stack_metric(blocks, "peak_gpu_bytes", int),
     )

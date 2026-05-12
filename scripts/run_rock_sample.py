@@ -20,6 +20,12 @@ Example:
 
 from __future__ import annotations
 
+import os
+
+# Disable XLA preallocation so JAX `peak_bytes_in_use` reflects real usage,
+# not the default 75% reservation. Must precede any `import jax`.
+os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
+
 import argparse
 import json
 import math

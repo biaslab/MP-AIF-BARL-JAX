@@ -393,3 +393,55 @@ stages:
       - output/factored_tiger/random.json
     outs:
       - output/factored_tiger/figure.pdf
+
+  # Cross-benchmark compute-cost scatter: median wall-clock per planning
+  # step vs peak JAX device-memory bytes (derived.peak_gpu_bytes_max).
+  # One panel per benchmark; planners without the field are skipped at
+  # plot time so the stage can render incrementally as runs regenerate.
+  plot_compute_cost:
+    cmd: >-
+      uv run python scripts/plot_compute_cost.py
+      --output-root output
+      --output output/compute_cost/figure.pdf
+    deps:
+      - scripts/plot_compute_cost.py
+      - output/door_code/aif.json
+      - output/door_code/vbp.json
+      - output/door_code/psrl.json
+      - output/door_code/belief_q.json
+      - output/door_code/boss.json
+      - output/door_code/bamcp.json
+      - output/door_code/pomcp.json
+      - output/door_code/ids.json
+      - output/door_code/oracle.json
+      - output/door_code/random.json
+      - output/minigrid_door_code/aif.json
+      - output/minigrid_door_code/vbp.json
+      - output/minigrid_door_code/psrl.json
+      - output/minigrid_door_code/belief_q.json
+      - output/minigrid_door_code/boss.json
+      - output/minigrid_door_code/bamcp.json
+      - output/minigrid_door_code/pomcp.json
+      - output/minigrid_door_code/ids.json
+      - output/minigrid_door_code/oracle.json
+      - output/minigrid_door_code/random.json
+      - output/rock_sample/aif.json
+      - output/rock_sample/vbp.json
+      - output/rock_sample/psrl.json
+      - output/rock_sample/bamcp.json
+      - output/rock_sample/boss.json
+      - output/rock_sample/factored_bamcp.json
+      - output/rock_sample/ids.json
+      - output/rock_sample/oracle.json
+      - output/rock_sample/random.json
+      - output/factored_tiger/aif.json
+      - output/factored_tiger/vbp.json
+      - output/factored_tiger/psrl.json
+      - output/factored_tiger/bamcp.json
+      - output/factored_tiger/boss.json
+      - output/factored_tiger/factored_bamcp.json
+      - output/factored_tiger/ids.json
+      - output/factored_tiger/oracle.json
+      - output/factored_tiger/random.json
+    outs:
+      - output/compute_cost/figure.pdf
