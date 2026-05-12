@@ -24,6 +24,9 @@ dev = [
     "pytest>=7.0.0",
     "dvc>=3.0.0",
 ]
+gpu = [
+    "jax[cuda12]>=0.4.20",
+]
 
 [build-system]
 requires = ["hatchling"]
