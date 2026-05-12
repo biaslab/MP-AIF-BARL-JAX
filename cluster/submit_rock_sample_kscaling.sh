@@ -13,6 +13,12 @@ K_LIST=$(uv run python -c \
     "import yaml; print(' '.join(str(k) for k in yaml.safe_load(open('params.yaml'))['rock_sample']['k_sweep']))")
 N_SHARDS=$(uv run python -c \
     "import yaml; print(yaml.safe_load(open('params.yaml'))['cluster']['rock_sample_kscaling']['n_shards'])")
+TOTAL_SEEDS=$(uv run python -c \
+    "import yaml; print(yaml.safe_load(open('params.yaml'))['rock_sample']['runner']['n_seeds'])")
+if [ "$N_SHARDS" -gt "$TOTAL_SEEDS" ]; then
+    echo "  clamping n_shards ${N_SHARDS} -> ${TOTAL_SEEDS} (only ${TOTAL_SEEDS} seeds)"
+    N_SHARDS="$TOTAL_SEEDS"
+fi
 
 echo "=== rock_sample_kscaling: K in {${K_LIST}} x ${#GPU_PLANNERS[@]} planners x ${N_SHARDS} shards ==="
 for K in $K_LIST; do

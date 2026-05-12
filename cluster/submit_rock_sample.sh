@@ -10,6 +10,12 @@ mkdir -p logs
 GPU_PLANNERS=(aif vbp psrl oracle random)
 N_SHARDS=$(uv run python -c \
     "import yaml; print(yaml.safe_load(open('params.yaml'))['cluster']['rock_sample']['n_shards'])")
+TOTAL_SEEDS=$(uv run python -c \
+    "import yaml; print(yaml.safe_load(open('params.yaml'))['rock_sample']['runner']['n_seeds'])")
+if [ "$N_SHARDS" -gt "$TOTAL_SEEDS" ]; then
+    echo "  clamping n_shards ${N_SHARDS} -> ${TOTAL_SEEDS} (only ${TOTAL_SEEDS} seeds)"
+    N_SHARDS="$TOTAL_SEEDS"
+fi
 
 echo "=== rock_sample: ${#GPU_PLANNERS[@]} planners x ${N_SHARDS} shards ==="
 for planner in "${GPU_PLANNERS[@]}"; do

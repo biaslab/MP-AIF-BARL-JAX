@@ -23,7 +23,7 @@ SHARD_INDEX="${SLURM_ARRAY_TASK_ID:-0}"
 mkdir -p logs "output/rock_sample_kscaling/K${K_VAL}/shards"
 
 read_param() {
-    uv run python -c "import yaml; p=yaml.safe_load(open('params.yaml')); print(p$1)"
+    uv run python -c "import yaml; p=yaml.safe_load(open('params.yaml')); v=p$1; print(str(v).lower() if isinstance(v, bool) else v)"
 }
 
 TOTAL_SEEDS=$(read_param "['rock_sample']['runner']['n_seeds']")
