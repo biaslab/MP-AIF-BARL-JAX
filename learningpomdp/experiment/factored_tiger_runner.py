@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import inspect
 import multiprocessing
+import time
 import warnings
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
@@ -29,6 +30,7 @@ from learningpomdp.environments.factored_tiger import (
     action_role,
     decode_state,
 )
+from learningpomdp.experiment.door_code_runner import build_derived_metrics
 from learningpomdp.factors import ThetaSpec
 from learningpomdp.inference.state_inference import (
     bayesian_state_update,
@@ -232,6 +234,7 @@ class FactoredTigerEpisodeResult:
     posterior_entropy: float
     posterior_entropy_persistent: float
     posterior_entropy_episodic: float
+    planning_time_s: float
 
 
 @dataclass(frozen=True)
@@ -290,12 +293,14 @@ def run_episode(
     n_opens = 0
     n_safe_opens = 0
     n_tiger_opens = 0
+    planning_time_s = 0.0
 
     for step in range(max_steps):
         if clip_horizon:
             effective_horizon = min(horizon, max_steps - step)
         else:
             effective_horizon = horizon
+        _t0 = time.perf_counter()
         action_dist = _call_plan(
             planner, q_state, q_static, T, B_list, goal, effective_horizon,
             theta_mask=theta_mask,
@@ -307,6 +312,9 @@ def run_episode(
             terminal_fn=terminal_fn,
             reward_table=reward_table,
         )
+        if hasattr(action_dist, "block_until_ready"):
+            action_dist.block_until_ready()
+        planning_time_s += time.perf_counter() - _t0
         action = _select_action(action_dist, deterministic, rng)
 
         # Track action role + mask delta for inner-loop metrics.
@@ -371,6 +379,7 @@ def run_episode(
         n_safe_in_episode=n_safe_in_episode,
         max_possible_reward=max_possible_reward,
         episode_theta_true=int(episode_theta_true),
+        planning_time_s=planning_time_s,
         **summaries,
     )
 
@@ -454,6 +463,7 @@ class FactoredTigerOuterLoopResult:
     posterior_entropy: np.ndarray
     posterior_entropy_persistent: np.ndarray
     posterior_entropy_episodic: np.ndarray
+    planning_time_s: np.ndarray
 
     def to_summary_dict(self) -> dict[str, Any]:
         per_episode = {
@@ -475,6 +485,7 @@ class FactoredTigerOuterLoopResult:
                 self.posterior_entropy_persistent.tolist(),
             "posterior_entropy_episodic":
                 self.posterior_entropy_episodic.tolist(),
+            "planning_time_s": self.planning_time_s.tolist(),
         }
         curves: dict[str, dict[str, list[float]]] = {}
         for name, arr in [
@@ -496,12 +507,17 @@ class FactoredTigerOuterLoopResult:
                 self.posterior_entropy_persistent),
             ("posterior_entropy_episodic",
                 self.posterior_entropy_episodic),
+            ("planning_time_s", self.planning_time_s),
         ]:
             curves[name] = {
                 "mean": np.nanmean(arr, axis=0).tolist(),
                 "p05": np.nanpercentile(arr, 5, axis=0).tolist(),
                 "p95": np.nanpercentile(arr, 95, axis=0).tolist(),
             }
+        # Identification is defined on the *persistent* θ marginal; the
+        # episodic marginal is meaningless for calibration since it
+        # resamples each episode.
+        derived = build_derived_metrics(self.posterior_mass_on_persistent_theta)
         return {
             "config": self.config,
             "n_seeds": self.n_seeds,
@@ -509,6 +525,7 @@ class FactoredTigerOuterLoopResult:
             "theta_trues": list(self.theta_trues),
             "per_episode": per_episode,
             "curves": curves,
+            "derived": derived,
         }
 
 
@@ -710,4 +727,5 @@ def run_outer_loop(
             blocks, "posterior_entropy_persistent", float),
         posterior_entropy_episodic=_stack(
             blocks, "posterior_entropy_episodic", float),
+        planning_time_s=_stack(blocks, "planning_time_s", float),
     )

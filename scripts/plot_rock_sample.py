@@ -1,19 +1,25 @@
 """Plot the RockSample planner comparison (M4).
 
 Reads output/rock_sample/{aif,vbp,psrl,bamcp,boss,factored_bamcp,oracle,
-random}.json and produces a 2×4 figure:
+random}.json and produces a 3×4 figure:
 
-  Top row (performance + epistemic):
+  Row 1 (performance + epistemic):
     - cumulative reward vs episode (mean ± 90% CI)
     - reward / max_possible (∈ [0,1]; NaN-safe across-seed mean)
     - persistent posterior entropy q(θ_sensor) — across-block curve
     - episodic posterior entropy q(θ_quality) — per-episode end
 
-  Bottom row (action diagnostics + truth mass):
+  Row 2 (action diagnostics + truth mass):
     - mass on the TRUE persistent θ (sensor calibration recovery)
     - good rocks sampled / episode
     - bad  rocks sampled / episode
     - rocks consumed / episode (good + bad combined)
+
+  Row 3 (paper-grade scalars):
+    - cumulative regret vs oracle (sum of per-episode reward gaps)
+    - planning wall-clock per step (median, log scale)
+    - Brier score on q(persistent θ)
+    - blank (reserved for a fourth scalar; intentionally left empty)
 
 BeliefQ is omitted: its belief feature (per-stage permutation argmax,
 ``belief_state_q.py:107-132``) is door-code-specific and is deferred
@@ -87,9 +93,9 @@ def _load(input_dir: Path) -> dict[str, dict]:
 
 def _curve_with_band(
     ax, summary: dict, metric: str, color: str, label: str,
-    linestyle: str = "-",
+    linestyle: str = "-", group: str = "curves",
 ):
-    curve = summary["curves"][metric]
+    curve = summary[group][metric]
     mean = np.array(curve["mean"])
     p05 = np.array(curve["p05"])
     p95 = np.array(curve["p95"])
@@ -97,6 +103,26 @@ def _curve_with_band(
     ax.plot(eps, mean, color=color, label=label, lw=2, linestyle=linestyle)
     if linestyle == "-":
         ax.fill_between(eps, p05, p95, color=color, alpha=0.15)
+
+
+def _cumulative_regret(summary: dict, oracle_summary: dict) -> np.ndarray:
+    planner = np.asarray(
+        summary["per_episode"]["cumulative_reward"], dtype=float,
+    )
+    oracle = np.asarray(
+        oracle_summary["per_episode"]["cumulative_reward"], dtype=float,
+    )
+    oracle_mean = oracle.mean(axis=0)
+    return np.cumsum(oracle_mean[None, :] - planner, axis=1)
+
+
+def _planning_time_per_step(summary: dict) -> float:
+    pt = np.asarray(summary["per_episode"]["planning_time_s"], dtype=float)
+    n_steps = np.asarray(summary["per_episode"]["n_steps"], dtype=float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        per_step = np.where(n_steps > 0, pt / n_steps, np.nan)
+    finite = per_step[np.isfinite(per_step)]
+    return float(np.median(finite)) if finite.size else np.nan
 
 
 def main() -> None:
@@ -117,7 +143,7 @@ def main() -> None:
     eta = env_cfg["sensor_noise_eta"]
     max_steps = cfg["max_steps"]
 
-    fig, axes = plt.subplots(2, 4, figsize=(20, 9))
+    fig, axes = plt.subplots(3, 4, figsize=(20, 13.5))
     title = (
         f"RockSample: K={K}, grid={grid_size}x{grid_size}, "
         f"sensor_eta={eta}, max_steps={max_steps}, "
@@ -127,6 +153,11 @@ def main() -> None:
 
     (ax_reward, ax_norm, ax_persistent, ax_episodic) = axes[0]
     (ax_mass, ax_good, ax_bad, ax_samples) = axes[1]
+    (ax_regret, ax_ptime, ax_brier, ax_blank) = axes[2]
+    ax_blank.axis("off")
+
+    oracle_run = runs["oracle"]
+    eps_axis = np.arange(n_episodes)
 
     for name in PLANNER_ORDER:
         s = runs[name]
@@ -152,6 +183,17 @@ def main() -> None:
         _curve_with_band(
             ax_samples, s, "n_samples_successful", c, lab, linestyle=ls,
         )
+
+        regret = _cumulative_regret(s, oracle_run)
+        regret_mean = regret.mean(axis=0)
+        regret_p05 = np.percentile(regret, 5, axis=0)
+        regret_p95 = np.percentile(regret, 95, axis=0)
+        ax_regret.plot(eps_axis, regret_mean, color=c, label=lab, lw=2, linestyle=ls)
+        if ls == "-":
+            ax_regret.fill_between(eps_axis, regret_p05, regret_p95, color=c, alpha=0.15)
+
+        if "derived" in s:
+            _curve_with_band(ax_brier, s, "brier", c, lab, linestyle=ls, group="derived")
 
     ax_reward.set_xlabel("episode within block")
     ax_reward.set_ylabel("cumulative reward / episode")
@@ -198,7 +240,30 @@ def main() -> None:
     ax_samples.set_title("Rocks consumed per episode (good + bad)")
     ax_samples.grid(True, alpha=0.3)
 
-    plt.tight_layout(rect=(0, 0, 1, 0.96))
+    ax_regret.set_xlabel("episode within block")
+    ax_regret.set_ylabel("cumulative regret vs oracle")
+    ax_regret.set_title("Cumulative regret (mean ± 90% CI)")
+    ax_regret.axhline(0, color="black", lw=0.5, alpha=0.4)
+    ax_regret.grid(True, alpha=0.3)
+
+    xs = np.arange(len(PLANNER_ORDER))
+    bar_colors = [PLANNER_COLORS[n] for n in PLANNER_ORDER]
+    labs = [PLANNER_LABELS[n] for n in PLANNER_ORDER]
+    ptime_med = [_planning_time_per_step(runs[n]) for n in PLANNER_ORDER]
+    ax_ptime.bar(xs, ptime_med, color=bar_colors, alpha=0.85)
+    ax_ptime.set_xticks(xs)
+    ax_ptime.set_xticklabels(labs, rotation=30, ha="right")
+    ax_ptime.set_ylabel("seconds / planning step (median)")
+    ax_ptime.set_title("Planning wall-clock cost")
+    ax_ptime.set_yscale("log")
+    ax_ptime.grid(True, alpha=0.3, axis="y", which="both")
+
+    ax_brier.set_xlabel("episode within block")
+    ax_brier.set_ylabel("Brier score on q(persistent θ)")
+    ax_brier.set_title("Posterior calibration (Brier)")
+    ax_brier.grid(True, alpha=0.3)
+
+    plt.tight_layout(rect=(0, 0, 1, 0.97))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(args.output, dpi=150, bbox_inches="tight")
     plt.close(fig)

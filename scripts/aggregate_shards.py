@@ -23,8 +23,19 @@ from pathlib import Path
 
 import numpy as np
 
+from learningpomdp.experiment.door_code_runner import build_derived_metrics
+
 
 _SHARD_RE = re.compile(r"shard(\d+)")
+
+# Per-episode key that holds posterior mass on the true persistent theta.
+# Door-code / minigrid use the first name; factored_tiger / rock_sample
+# use the second. The derived block (Brier / NLL / episodes-to-identify)
+# is computed against whichever is present after aggregation.
+_POSTERIOR_MASS_KEYS = (
+    "posterior_mass_on_true_theta",
+    "posterior_mass_on_persistent_theta",
+)
 
 
 def _shard_index_from_path(path: Path) -> int:
@@ -137,6 +148,16 @@ def main() -> None:
         "per_episode": per_episode,
         "curves": curves,
     }
+
+    # Rebuild `derived` from the aggregated posterior. Per-shard derived
+    # blocks would only describe that shard's seed slice; the figures
+    # need the across-all-seeds scalar.
+    posterior_key = next(
+        (k for k in _POSTERIOR_MASS_KEYS if k in per_episode), None,
+    )
+    if posterior_key is not None:
+        posterior = np.asarray(per_episode[posterior_key], dtype=float)
+        aggregated["derived"] = build_derived_metrics(posterior)
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("w") as f:

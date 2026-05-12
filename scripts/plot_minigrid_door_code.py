@@ -2,11 +2,12 @@
 
 Reads output/minigrid_door_code/{aif,vbp,psrl,belief_q,boss,bamcp,
 pomcp,oracle,random}.json and produces a single multi-panel figure
-(Oracle and Random drawn as dashed bounds):
-  - success rate vs episode (mean +/- 90% CI band)
-  - posterior mass on true theta vs episode (mean)
-  - probe visits per episode vs episode (mean)
-  - deaths-vs-truncations bar chart (1 stack per planner)
+(Oracle and Random drawn as dashed bounds). Eight panels in a 2x4 grid:
+
+  Row 1: success | posterior mass on true theta | probe visits |
+         outcome breakdown (deaths vs truncations)
+  Row 2: cumulative regret vs oracle | planning wall-clock per step |
+         Brier score on q(theta) | episodes-to-identify (median + IQR)
 
 Usage:
     uv run python scripts/plot_minigrid_door_code.py \\
@@ -79,9 +80,9 @@ def _load(input_dir: Path) -> dict[str, dict]:
 
 def _curve_with_band(
     ax, summary: dict, metric: str, color: str, label: str,
-    linestyle: str = "-",
+    linestyle: str = "-", group: str = "curves",
 ):
-    curve = summary["curves"][metric]
+    curve = summary[group][metric]
     mean = np.array(curve["mean"])
     p05 = np.array(curve["p05"])
     p95 = np.array(curve["p95"])
@@ -103,6 +104,27 @@ def _outcome_counts(summary: dict) -> dict[str, tuple[float, float]]:
         "deaths": (float(deaths.mean()), float(deaths.std())),
         "truncations": (float(truncs.mean()), float(truncs.std())),
     }
+
+
+def _cumulative_regret(summary: dict, oracle_summary: dict) -> np.ndarray:
+    planner = np.asarray(summary["per_episode"]["terminal_reward"], dtype=float)
+    oracle = np.asarray(
+        oracle_summary["per_episode"]["terminal_reward"], dtype=float,
+    )
+    oracle_mean = oracle.mean(axis=0)
+    instantaneous = oracle_mean[None, :] - planner
+    return np.cumsum(instantaneous, axis=1)
+
+
+def _planning_time_per_step(summary: dict) -> tuple[float, float]:
+    pt = np.asarray(summary["per_episode"]["planning_time_s"], dtype=float)
+    n_steps = np.asarray(summary["per_episode"]["n_steps"], dtype=float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        per_step = np.where(n_steps > 0, pt / n_steps, np.nan)
+    finite = per_step[np.isfinite(per_step)]
+    if finite.size == 0:
+        return (np.nan, np.nan)
+    return float(np.median(finite)), float(finite.std())
 
 
 def main() -> None:
@@ -128,7 +150,7 @@ def main() -> None:
     slip_prob = cfg["env"]["slip_prob"]
     learn_on_failure = cfg["learn_on_failure"]
 
-    fig, axes = plt.subplots(1, 4, figsize=(18, 4.5))
+    fig, axes = plt.subplots(2, 4, figsize=(20, 9))
     title = (
         f"MiniGrid door-code: K={K}, L={L}, grid={grid_size}x{grid_size}, "
         f"slip={slip_prob}, probe_noise={probe_noise}, "
@@ -137,7 +159,11 @@ def main() -> None:
     )
     fig.suptitle(title, fontsize=10)
 
-    ax_succ, ax_mass, ax_probe, ax_deaths = axes
+    ax_succ, ax_mass, ax_probe, ax_outcome = axes[0]
+    ax_regret, ax_ptime, ax_brier, ax_identify = axes[1]
+
+    oracle_run = runs.get("oracle")
+    eps_axis = np.arange(n_episodes)
 
     for name in available:
         s = runs[name]
@@ -147,6 +173,18 @@ def main() -> None:
         _curve_with_band(ax_succ, s, "success", c, lab, linestyle=ls)
         _curve_with_band(ax_mass, s, "posterior_mass_on_true_theta", c, lab, linestyle=ls)
         _curve_with_band(ax_probe, s, "probe_visits", c, lab, linestyle=ls)
+
+        if oracle_run is not None:
+            regret = _cumulative_regret(s, oracle_run)
+            regret_mean = regret.mean(axis=0)
+            regret_p05 = np.percentile(regret, 5, axis=0)
+            regret_p95 = np.percentile(regret, 95, axis=0)
+            ax_regret.plot(eps_axis, regret_mean, color=c, label=lab, lw=2, linestyle=ls)
+            if ls == "-":
+                ax_regret.fill_between(eps_axis, regret_p05, regret_p95, color=c, alpha=0.15)
+
+        if "derived" in s:
+            _curve_with_band(ax_brier, s, "brier", c, lab, linestyle=ls, group="derived")
 
     ax_succ.set_xlabel("episode within block")
     ax_succ.set_ylabel("success rate")
@@ -180,20 +218,79 @@ def main() -> None:
         labs.append(PLANNER_LABELS[name])
     xs = np.arange(len(available))
     width = 0.4
-    ax_deaths.bar(xs - width / 2, deaths_means, width, yerr=deaths_stds,
-                  color="#d62728", alpha=0.9, capsize=3,
-                  label="catastrophes (FAILURE)")
-    ax_deaths.bar(xs + width / 2, truncs_means, width, yerr=truncs_stds,
-                  color="#7f7f7f", alpha=0.6, capsize=3,
-                  label="truncations (no commit)")
-    ax_deaths.set_xticks(xs)
-    ax_deaths.set_xticklabels(labs)
-    ax_deaths.set_ylabel(f"episodes / block of {n_episodes}")
-    ax_deaths.set_title("Outcome breakdown per block")
-    ax_deaths.legend(loc="upper left", fontsize=9)
-    ax_deaths.grid(True, alpha=0.3, axis="y")
+    ax_outcome.bar(xs - width / 2, deaths_means, width, yerr=deaths_stds,
+                   color="#d62728", alpha=0.9, capsize=3,
+                   label="catastrophes (FAILURE)")
+    ax_outcome.bar(xs + width / 2, truncs_means, width, yerr=truncs_stds,
+                   color="#7f7f7f", alpha=0.6, capsize=3,
+                   label="truncations (no commit)")
+    ax_outcome.set_xticks(xs)
+    ax_outcome.set_xticklabels(labs, rotation=30, ha="right")
+    ax_outcome.set_ylabel(f"episodes / block of {n_episodes}")
+    ax_outcome.set_title("Outcome breakdown per block")
+    ax_outcome.legend(loc="upper left", fontsize=9)
+    ax_outcome.grid(True, alpha=0.3, axis="y")
 
-    plt.tight_layout(rect=(0, 0, 1, 0.94))
+    ax_regret.set_xlabel("episode within block")
+    ax_regret.set_ylabel("cumulative regret vs oracle")
+    ax_regret.set_title("Cumulative regret (mean ± 90% CI)")
+    ax_regret.axhline(0, color="black", lw=0.5, alpha=0.4)
+    ax_regret.grid(True, alpha=0.3)
+
+    ptime_med = []
+    for name in available:
+        m, _sd = _planning_time_per_step(runs[name])
+        ptime_med.append(m)
+    bar_colors = [PLANNER_COLORS[n] for n in available]
+    ax_ptime.bar(xs, ptime_med, color=bar_colors, alpha=0.85)
+    ax_ptime.set_xticks(xs)
+    ax_ptime.set_xticklabels(labs, rotation=30, ha="right")
+    ax_ptime.set_ylabel("seconds / planning step (median)")
+    ax_ptime.set_title("Planning wall-clock cost")
+    ax_ptime.set_yscale("log")
+    ax_ptime.grid(True, alpha=0.3, axis="y", which="both")
+
+    ax_brier.set_xlabel("episode within block")
+    ax_brier.set_ylabel("Brier score (1 − q(θ*))²")
+    ax_brier.set_title("Posterior calibration (Brier)")
+    ax_brier.grid(True, alpha=0.3)
+
+    identify_med = []
+    identify_lo = []
+    identify_hi = []
+    frac_ids = []
+    for name in available:
+        d = runs[name].get("derived", {}).get("episodes_to_identify", {})
+        med = d.get("median")
+        p25 = d.get("p25")
+        p75 = d.get("p75")
+        frac = d.get("fraction_identified", 0.0)
+        identify_med.append(med if med is not None else np.nan)
+        identify_lo.append(med - p25 if med is not None and p25 is not None else 0.0)
+        identify_hi.append(p75 - med if med is not None and p75 is not None else 0.0)
+        frac_ids.append(frac)
+    identify_med_arr = np.asarray(identify_med, dtype=float)
+    yerr = np.vstack([identify_lo, identify_hi])
+    ax_identify.bar(
+        xs, np.where(np.isfinite(identify_med_arr), identify_med_arr, 0.0),
+        color=bar_colors, alpha=0.85, yerr=yerr, capsize=3,
+    )
+    _y_top = ax_identify.get_ylim()[1]
+    _y_offset = 0.02 * _y_top if _y_top > 0 else 0.2
+    for x, frac, med, hi in zip(xs, frac_ids, identify_med_arr, identify_hi):
+        label = f"{int(round(100 * frac))}%" if np.isfinite(med) else "0%"
+        bar_top = (med if np.isfinite(med) else 0.0) + (hi or 0.0)
+        ax_identify.text(
+            x, bar_top + _y_offset,
+            label, ha="center", fontsize=8, color="black",
+        )
+    ax_identify.set_xticks(xs)
+    ax_identify.set_xticklabels(labs, rotation=30, ha="right")
+    ax_identify.set_ylabel("episodes until q(θ*) ≥ 0.9")
+    ax_identify.set_title("Sample efficiency (median + IQR)")
+    ax_identify.grid(True, alpha=0.3, axis="y")
+
+    plt.tight_layout(rect=(0, 0, 1, 0.96))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(args.output, dpi=150, bbox_inches="tight")
     plt.close(fig)
