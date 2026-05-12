@@ -123,8 +123,14 @@ def main() -> None:
 
     total_n_seeds = sum(int(s["n_seeds"]) for s in shards)
 
+    # Overwrite `config.n_seeds` with the total so plot_*.py — which read
+    # `cfg["n_seeds"]` for figure titles — see the aggregated count, not
+    # shard 0's per-shard slice.
+    agg_config = dict(shards[0]["config"])
+    agg_config["n_seeds"] = total_n_seeds
+
     aggregated = {
-        "config": shards[0]["config"],
+        "config": agg_config,
         "n_seeds": total_n_seeds,
         "n_episodes": n_episodes,
         "theta_trues": theta_trues,
