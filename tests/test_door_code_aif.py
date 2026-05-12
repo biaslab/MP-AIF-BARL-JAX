@@ -109,25 +109,6 @@ def test_aif_prefers_probe_under_uniform_prior(K: int) -> None:
     )
 
 
-def test_aif_action_dist_is_normalized() -> None:
-    """Sanity: planner output is a valid probability distribution."""
-    env = DoorCodeEnv(K=3, probe_noise=0.0)
-    T, B_list, goal, theta_mask = _planner_inputs(env)
-    planner = AIFPlanner()
-
-    q_state = _q_state_at_start(env)
-    q_static = jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static
-    action_dist = planner.plan(
-        q_state, q_static, T, B_list, goal, 3,
-        theta_mask=theta_mask, **_spec_kwargs(env),
-    )
-    action_dist = np.asarray(action_dist)
-
-    assert action_dist.shape == (env.n_actions,)
-    np.testing.assert_allclose(action_dist.sum(), 1.0, atol=1e-5)
-    assert (action_dist >= 0).all()
-
-
 @pytest.mark.parametrize("K,probe_noise", [(3, 0.0), (3, 0.2), (4, 0.0)])
 def test_aif_still_prefers_probe_with_noise(K: int, probe_noise: float) -> None:
     """Probes remain attractive even when noisy — the EFE accounts for

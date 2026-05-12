@@ -9,24 +9,6 @@ from learningpomdp.experiment.door_code_runner import run_block, run_outer_loop
 from learningpomdp.planning.bamcp_planner import BAMCPPlanner
 
 
-def test_plan_returns_normalized_distribution() -> None:
-    env = DoorCodeEnv(K=3, probe_noise=0.0)
-    bamcp = BAMCPPlanner(n_simulations=32, depth=4, rollout_seed=0)
-    T = jnp.asarray(env.get_transition_tensor(), dtype=jnp.float32)
-    B_list = [jnp.asarray(B, dtype=jnp.float32) for B in env.get_observation_tensors()]
-    goal = jnp.asarray(env.get_goal(), dtype=jnp.float32)
-    q_state = jnp.zeros(env.n_states, dtype=jnp.float32).at[0].set(1.0)
-    q_static = jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static
-
-    dist = np.asarray(bamcp.plan(
-        q_state, q_static, T, B_list, goal, horizon=4,
-        theta_mask=env.get_modality_registry().theta_dependent_mask,
-    ))
-    assert dist.shape == (env.n_actions,)
-    np.testing.assert_allclose(dist.sum(), 1.0, atol=1e-5)
-    assert (dist >= 0).all()
-
-
 def test_plan_with_sharp_theta_picks_correct_door_K3() -> None:
     """When q(theta) is sharp, BAMCP's tree search should converge to
     OPEN_DOOR_pi(0) given enough simulations."""

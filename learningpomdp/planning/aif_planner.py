@@ -71,6 +71,13 @@ def _precompute_obs_channels(log_B_list, log_theta_components, b_factor_specs,
     Channel updates depend only on B, prior θ, and damping — same for all
     timesteps. Each θ-conditional channel has axes (n_obs, n_states, *b_theta_shape).
 
+    Channels with identical shape signatures are batched along a leading
+    axis and converged in a single fori_loop, cutting kernel launches from
+    O(n_channels) to O(n_shape_classes). For RockSample with K rocks, the
+    K θ-dep channels share shape (n_obs, n_states, c_q, c_s) and reduce to
+    one batched loop. A single-channel group is shape-equivalent to the
+    legacy unbatched code (leading axis of size 1).
+
     Args:
         log_B_list: list of per-channel log B tensors (per-factor narrow).
         log_theta_components: tuple of per-component log priors.
@@ -82,73 +89,95 @@ def _precompute_obs_channels(log_B_list, log_theta_components, b_factor_specs,
         log_obs_to_x: (n_states,) message from obs factors to x.
     """
     n_states = log_B_list[0].shape[1]
+
+    # Partition channels by shape signature. Done at trace time — keys are
+    # static, dict iteration order is insertion order in Python 3.7+.
+    indep_groups: dict[int, list[int]] = {}
+    dep_groups: dict[tuple, list[int]] = {}
+    for c, (log_B_c, spec_c) in enumerate(zip(log_B_list, b_factor_specs)):
+        n_obs_c = log_B_c.shape[0]
+        if spec_c.is_theta_independent:
+            indep_groups.setdefault(n_obs_c, []).append(c)
+        else:
+            dep_groups.setdefault((n_obs_c, log_B_c.shape[2:]), []).append(c)
+
     log_obs_to_x = jnp.zeros(n_states)
 
-    for c, log_B_c in enumerate(log_B_list):
-        spec_c = b_factor_specs[c]
+    # θ-independent groups: stack and run one batched fori_loop per shape.
+    for n_obs, idxs in indep_groups.items():
+        G = len(idxs)
+        log_B_stack = jnp.stack([log_B_list[c] for c in idxs], axis=0)
+        # Shape: (G, n_obs, n_states).
+        log_obs_ch_init = jnp.full((G, n_obs, n_states), -jnp.log(n_obs))
 
-        if spec_c.is_theta_independent:
-            n_obs = log_B_c.shape[0]
-            log_obs_ch_init = jnp.full((n_obs, n_states), -jnp.log(n_obs))
+        def body_indep(_, log_obs_ch):
+            log_obs_kernels = log_B_stack + log_obs_ch
+            raw_log_obs_ch = log_obs_kernels - logsumexp(
+                log_obs_kernels, axis=1, keepdims=True)
+            return damp_log_channel(log_obs_ch, raw_log_obs_ch, damping, cond_axis=1)
 
-            def body_theta_indep(_, log_obs_ch):
-                log_obs_kernels = log_B_c + log_obs_ch
-                raw_log_obs_ch = log_obs_kernels - logsumexp(
-                    log_obs_kernels, axis=0, keepdims=True)
-                return damp_log_channel(log_obs_ch, raw_log_obs_ch, damping, cond_axis=0)
+        log_obs_ch = lax.fori_loop(0, n_iterations, body_indep, log_obs_ch_init)
+        log_obs_kernels = log_B_stack + log_obs_ch
+        log_per_g = logsumexp(log_obs_kernels, axis=1)  # (G, n_states)
+        log_obs_to_x = log_obs_to_x + log_per_g.sum(axis=0)
 
-            log_obs_ch = lax.fori_loop(0, n_iterations, body_theta_indep, log_obs_ch_init)
+    # θ-dependent groups: same idea, but carries (log_obs_ch, log_marg_obs_ch).
+    for (n_obs, b_theta_shape), idxs in dep_groups.items():
+        G = len(idxs)
+        n_b_theta = len(b_theta_shape)
+        log_B_stack = jnp.stack([log_B_list[c] for c in idxs], axis=0)
+        # Shape: (G, n_obs, n_states, *b_theta_shape).
 
-            log_obs_kernels = log_B_c + log_obs_ch
-            log_per_c = logsumexp(log_obs_kernels, axis=0)  # (n_states,)
-        else:
-            n_obs = log_B_c.shape[0]
-            n_b_theta = spec_c.n_components
-            b_theta_shape = log_B_c.shape[2:]
-            log_obs_ch_init = jnp.full(log_B_c.shape, -jnp.log(n_obs))
-            log_marg_obs_ch_init = jnp.full((n_obs, n_states), -jnp.log(n_obs))
+        # Per-channel θ marginals (each channel sees its own components).
+        log_theta_stack = jnp.stack([
+            _theta_for_factor(log_theta_components, b_factor_specs[c])
+            for c in idxs
+        ], axis=0)  # (G, *b_theta_shape)
+        # Aligned for broadcast as (G, 1, 1, *b_theta_shape).
+        log_theta_aligned = log_theta_stack.reshape((G, 1, 1) + b_theta_shape)
 
-            # Per-channel θ marginal (outer product of components the channel sees).
-            log_theta_for_c = _theta_for_factor(log_theta_components, spec_c)
-            # Aligned for broadcast as (1, 1, *b_theta_shape).
-            log_theta_aligned = log_theta_for_c.reshape((1, 1) + b_theta_shape)
+        log_obs_ch_init = jnp.full(
+            (G, n_obs, n_states) + b_theta_shape, -jnp.log(n_obs)
+        )
+        log_marg_obs_ch_init = jnp.full((G, n_obs, n_states), -jnp.log(n_obs))
 
-            def body_theta_dep(_, carry):
-                log_obs_ch, log_marg_obs_ch = carry
-                # log_obs_ch shape: (n_obs, n_states, *b_theta_shape)
-                # log_marg_obs_ch shape: (n_obs, n_states); align as (n_obs, n_states, *(1,)*n_b_theta)
-                log_marg_aligned = log_marg_obs_ch.reshape(
-                    (n_obs, n_states) + (1,) * n_b_theta
-                )
-                log_obs_kernels = (log_B_c + log_obs_ch
-                                   + safe_log_div(log_obs_ch, log_marg_aligned))
-                raw_log_obs_ch = log_obs_kernels - logsumexp(
-                    log_obs_kernels, axis=0, keepdims=True)
+        # Axis map for stacked tensors: 0=G, 1=n_obs, 2=n_states,
+        # 3..2+n_b_theta=θ. obs axis shifted by +1 from unstacked.
+        theta_axes = tuple(range(3, 3 + n_b_theta))
 
-                kernel_with_prior = log_obs_kernels + log_theta_aligned
-                # Marginalize over θ axes (positions 2..2+n_b_theta-1)
-                theta_axes = tuple(range(2, 2 + n_b_theta))
-                theta_marg = logsumexp(kernel_with_prior, axis=theta_axes)
-                raw_log_marg_obs_ch = theta_marg - logsumexp(theta_marg, axis=0, keepdims=True)
-
-                new_log_obs_ch = damp_log_channel(log_obs_ch, raw_log_obs_ch, damping, cond_axis=0)
-                new_log_marg_obs_ch = damp_log_channel(log_marg_obs_ch, raw_log_marg_obs_ch, damping, cond_axis=0)
-                return (new_log_obs_ch, new_log_marg_obs_ch)
-
-            log_obs_ch, log_marg_obs_ch = lax.fori_loop(
-                0, n_iterations, body_theta_dep,
-                (log_obs_ch_init, log_marg_obs_ch_init))
-
+        def body_dep(_, carry):
+            log_obs_ch, log_marg_obs_ch = carry
             log_marg_aligned = log_marg_obs_ch.reshape(
-                (n_obs, n_states) + (1,) * n_b_theta
+                (G, n_obs, n_states) + (1,) * n_b_theta
             )
-            log_obs_kernels = (log_B_c + log_obs_ch
+            log_obs_kernels = (log_B_stack + log_obs_ch
                                + safe_log_div(log_obs_ch, log_marg_aligned))
-            terms = log_obs_kernels + log_theta_aligned
-            theta_axes = tuple(range(2, 2 + n_b_theta))
-            log_per_c = logsumexp(terms, axis=(0,) + theta_axes)  # (n_states,)
+            raw_log_obs_ch = log_obs_kernels - logsumexp(
+                log_obs_kernels, axis=1, keepdims=True)
 
-        log_obs_to_x = log_obs_to_x + log_per_c
+            kernel_with_prior = log_obs_kernels + log_theta_aligned
+            theta_marg = logsumexp(kernel_with_prior, axis=theta_axes)
+            raw_log_marg_obs_ch = theta_marg - logsumexp(
+                theta_marg, axis=1, keepdims=True)
+
+            new_log_obs_ch = damp_log_channel(
+                log_obs_ch, raw_log_obs_ch, damping, cond_axis=1)
+            new_log_marg_obs_ch = damp_log_channel(
+                log_marg_obs_ch, raw_log_marg_obs_ch, damping, cond_axis=1)
+            return (new_log_obs_ch, new_log_marg_obs_ch)
+
+        log_obs_ch, log_marg_obs_ch = lax.fori_loop(
+            0, n_iterations, body_dep,
+            (log_obs_ch_init, log_marg_obs_ch_init))
+
+        log_marg_aligned = log_marg_obs_ch.reshape(
+            (G, n_obs, n_states) + (1,) * n_b_theta
+        )
+        log_obs_kernels = (log_B_stack + log_obs_ch
+                           + safe_log_div(log_obs_ch, log_marg_aligned))
+        terms = log_obs_kernels + log_theta_aligned
+        log_per_g = logsumexp(terms, axis=(1,) + theta_axes)  # (G, n_states)
+        log_obs_to_x = log_obs_to_x + log_per_g.sum(axis=0)
 
     log_obs_to_x = log_obs_to_x - logsumexp(log_obs_to_x)
     return log_obs_to_x

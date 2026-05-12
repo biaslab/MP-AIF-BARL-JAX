@@ -458,10 +458,17 @@ def compute_theta_cavities(
 # =============================================================================
 
 
-def compute_dyn_region_beliefs(log_dyn_kernels, log_fwd_msgs, log_bwd_msgs,
-                                log_obs_to_x, log_cavity_dyn, log_action_prior,
-                                n_theta_axes=1):
-    """Compute region beliefs for dynamics factors (unnormalized log-space).
+def compute_dyn_pair_marginal(log_dyn_kernels, log_fwd_msgs, log_bwd_msgs,
+                               log_obs_to_x, log_cavity_dyn, log_action_prior,
+                               n_theta_axes=1):
+    """Pair marginal log q(x_old, u) per timestep — fused reduction.
+
+    Mathematically: logsumexp over (x_new, *θ) of the unnormalized region
+    belief log_dyn_kernels + log_fwd_t + log_bwd_t1 + log_cavity + log_action.
+    Contracts x_new and the θ axes inside a single logsumexp instead of
+    materializing the full (T, x_old, x_new, *t_theta_shape, u) region tensor
+    — the latter scales as T·X²·(∏θ)·U and is pure overhead when the consumer
+    only needs the (T, x_old, u) pair marginal (VBP's action-channel update).
 
     Args:
         log_dyn_kernels: (T, x_old, x_new, *t_theta_shape, u).
@@ -471,7 +478,7 @@ def compute_dyn_region_beliefs(log_dyn_kernels, log_fwd_msgs, log_bwd_msgs,
         n_theta_axes: number of θ axes (default 1).
 
     Returns:
-        (T, x_old, x_new, *t_theta_shape, u) unnormalized log beliefs.
+        (T, x_old, u) unnormalized log pair marginal.
     """
     horizon = log_dyn_kernels.shape[0]
     fwd_shape = (horizon, -1, 1) + (1,) * n_theta_axes + (1,)
@@ -484,4 +491,6 @@ def compute_dyn_region_beliefs(log_dyn_kernels, log_fwd_msgs, log_bwd_msgs,
     log_action = log_action_prior.reshape(action_shape)
     log_cavity = log_cavity_dyn.reshape(cavity_shape)
 
-    return log_dyn_kernels + log_fwd_t + log_bwd_t1 + log_cavity + log_action
+    terms = log_dyn_kernels + log_fwd_t + log_bwd_t1 + log_cavity + log_action
+    reduce_axes = (2,) + tuple(range(3, 3 + n_theta_axes))
+    return logsumexp(terms, axis=reduce_axes)

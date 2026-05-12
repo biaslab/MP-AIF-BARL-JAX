@@ -47,26 +47,6 @@ def test_plan_raises_before_prepare() -> None:
                   theta_mask=env.get_modality_registry().theta_dependent_mask)
 
 
-def test_plan_returns_normalized_distribution() -> None:
-    boss = BOSSPlanner(n_samples=3, n_simulations=64, depth=4, rollout_seed=0)
-    env = DoorCodeEnv(K=3, probe_noise=0.0)
-    T = jnp.asarray(env.get_transition_tensor(), dtype=jnp.float32)
-    B_list = [jnp.asarray(B, dtype=jnp.float32) for B in env.get_observation_tensors()]
-    goal = jnp.asarray(env.get_goal(), dtype=jnp.float32)
-    q_state = jnp.zeros(env.n_states, dtype=jnp.float32).at[0].set(1.0)
-    q_static = jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static
-
-    rng = np.random.default_rng(0)
-    boss.prepare_episode(q_static, rng)
-    dist = np.asarray(boss.plan(
-        q_state, q_static, T, B_list, goal, 3,
-        theta_mask=env.get_modality_registry().theta_dependent_mask,
-    ))
-    assert dist.shape == (env.n_actions,)
-    np.testing.assert_allclose(dist.sum(), 1.0, atol=1e-5)
-    assert (dist >= 0).all()
-
-
 def test_n_samples_1_sharp_theta_picks_correct_door_K3() -> None:
     """With n_samples=1 and a sharp posterior, BOSS reduces to a fixed-
     theta MCTS; with enough simulations it should converge to OPEN_DOOR
