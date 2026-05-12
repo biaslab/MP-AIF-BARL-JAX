@@ -17,6 +17,7 @@ outer-loop seed.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -50,6 +51,8 @@ class EpisodeResult:
     posterior_mass_on_true_theta: float
     posterior_entropy: float
     terminal_reward: float
+    cumulative_reward: float
+    planning_time_s: float
 
 
 @dataclass(frozen=True)
@@ -172,6 +175,8 @@ def run_episode(
     # corresponds to a single cell.
     probes_visited: set[int] = set()
     terminal_reward = 0.0
+    cumulative_reward = 0.0
+    planning_time_s = 0.0
     terminated = False
 
     for step in range(max_steps):
@@ -179,6 +184,7 @@ def run_episode(
             effective_horizon = min(horizon, max_steps - step)
         else:
             effective_horizon = horizon
+        _t0 = time.perf_counter()
         action_dist = planner.plan(
             q_state, q_static, T, B_list, goal, effective_horizon,
             theta_mask=theta_mask,
@@ -186,6 +192,11 @@ def run_episode(
             t_factor_spec=t_factor_spec,
             b_factor_specs=b_factor_specs,
         )
+        # JAX dispatches asynchronously; block on the result so timing
+        # reflects actual compute rather than just queue-submit cost.
+        if hasattr(action_dist, "block_until_ready"):
+            action_dist.block_until_ready()
+        planning_time_s += time.perf_counter() - _t0
         action = _select_action(action_dist, deterministic, rng)
 
         env_step = env.step(action)
@@ -198,6 +209,7 @@ def run_episode(
         if env.agent_state in probe_state_set:
             probes_visited.add(env.state_to_cell(env.agent_state))
         terminal_reward = env_step.reward
+        cumulative_reward += float(env_step.reward)
         obs = jnp.asarray(env_step.obs, dtype=jnp.float32)
 
         # Skip the state update if the agent died and learn_on_failure=False.
@@ -241,6 +253,8 @@ def run_episode(
         posterior_mass_on_true_theta=float(q_static_flat[theta_true]),
         posterior_entropy=_entropy(q_static_flat),
         terminal_reward=float(terminal_reward),
+        cumulative_reward=cumulative_reward,
+        planning_time_s=planning_time_s,
     )
 
 
@@ -331,6 +345,8 @@ class OuterLoopResult:
     terminal_reward: np.ndarray    # (n_seeds, n_episodes) float
                                    # +1 success, -1 catastrophic failure,
                                    #  0 truncation (ran out of steps)
+    cumulative_reward: np.ndarray  # (n_seeds, n_episodes) float
+    planning_time_s: np.ndarray    # (n_seeds, n_episodes) float
 
     def to_summary_dict(self) -> dict[str, Any]:
         """Return a JSON-friendly summary (config + per-episode arrays as
@@ -347,6 +363,8 @@ class OuterLoopResult:
             "posterior_mass_on_true_theta": self.posterior_mass_true.tolist(),
             "posterior_entropy": self.posterior_entropy.tolist(),
             "terminal_reward": self.terminal_reward.tolist(),
+            "cumulative_reward": self.cumulative_reward.tolist(),
+            "planning_time_s": self.planning_time_s.tolist(),
         }
         curves = {}
         for name, arr in [
@@ -355,12 +373,18 @@ class OuterLoopResult:
             ("probe_visits", self.probe_visits.astype(float)),
             ("posterior_mass_on_true_theta", self.posterior_mass_true),
             ("posterior_entropy", self.posterior_entropy),
+            ("cumulative_reward", self.cumulative_reward),
+            ("planning_time_s", self.planning_time_s),
         ]:
             curves[name] = {
                 "mean": arr.mean(axis=0).tolist(),
                 "p05": np.percentile(arr, 5, axis=0).tolist(),
                 "p95": np.percentile(arr, 95, axis=0).tolist(),
             }
+        derived = _build_derived_metrics(
+            posterior_mass_true=self.posterior_mass_true,
+            terminal_reward=self.terminal_reward,
+        )
         return {
             "config": self.config,
             "n_seeds": self.n_seeds,
@@ -368,6 +392,7 @@ class OuterLoopResult:
             "theta_trues": list(self.theta_trues),
             "per_episode": per_episode,
             "curves": curves,
+            "derived": derived,
         }
 
 
@@ -376,6 +401,81 @@ def _stack_metric(blocks: list[BlockResult], attr: str, dtype) -> np.ndarray:
         [[getattr(ep, attr) for ep in b.episodes] for b in blocks],
         dtype=dtype,
     )
+
+
+# Threshold used for the "episodes-to-identify" scalar. 0.9 mass on the
+# true theta is the canonical "the agent has identified the system"
+# criterion used in the paper's identification protocol.
+_IDENTIFY_THRESHOLD = 0.9
+
+
+def _episodes_to_identify(
+    posterior_mass_true: np.ndarray,
+    threshold: float = _IDENTIFY_THRESHOLD,
+) -> dict[str, Any]:
+    """For each seed, find the first episode index where posterior mass
+    on the true theta is >= threshold. Seeds that never cross the
+    threshold contribute NaN.
+
+    Returned medians / IQR are computed over the seeds that crossed; the
+    `fraction_identified` field reports what share of seeds did cross
+    within the budget.
+    """
+    crossed = posterior_mass_true >= threshold
+    n_episodes = posterior_mass_true.shape[1]
+    first_idx = np.where(crossed.any(axis=1), crossed.argmax(axis=1), -1)
+    per_seed = [int(i) if i >= 0 else None for i in first_idx]
+    crossed_idx = first_idx[first_idx >= 0].astype(float)
+    if crossed_idx.size > 0:
+        median = float(np.median(crossed_idx))
+        p25 = float(np.percentile(crossed_idx, 25))
+        p75 = float(np.percentile(crossed_idx, 75))
+    else:
+        median = None
+        p25 = None
+        p75 = None
+    return {
+        "threshold": threshold,
+        "n_episodes_budget": int(n_episodes),
+        "per_seed": per_seed,
+        "median": median,
+        "p25": p25,
+        "p75": p75,
+        "fraction_identified": float((first_idx >= 0).mean()),
+    }
+
+
+def _calibration_curves(posterior_mass: np.ndarray) -> dict[str, dict]:
+    """Brier = (1 - p_true)**2 and NLL = -log(p_true), averaged across
+    seeds per episode. Same mean/p05/p95 layout as `curves`."""
+    p = np.clip(posterior_mass, 1e-12, 1.0)
+    brier = (1.0 - posterior_mass) ** 2
+    nll = -np.log(p)
+    out = {}
+    for name, arr in [("brier", brier), ("nll", nll)]:
+        out[name] = {
+            "mean": arr.mean(axis=0).tolist(),
+            "p05": np.percentile(arr, 5, axis=0).tolist(),
+            "p95": np.percentile(arr, 95, axis=0).tolist(),
+        }
+    return out
+
+
+def _build_derived_metrics(
+    posterior_mass_true: np.ndarray,
+    terminal_reward: np.ndarray | None = None,
+) -> dict[str, Any]:
+    """Bundle calibration curves and the episodes-to-identify scalar.
+
+    Plot scripts compute regret post-hoc against an oracle JSON, so it
+    is not added here.
+    """
+    derived: dict[str, Any] = {}
+    derived.update(_calibration_curves(posterior_mass_true))
+    derived["episodes_to_identify"] = _episodes_to_identify(
+        posterior_mass_true,
+    )
+    return derived
 
 
 def run_outer_loop(
@@ -492,4 +592,6 @@ def run_outer_loop(
             blocks, "posterior_mass_on_true_theta", float),
         posterior_entropy=_stack_metric(blocks, "posterior_entropy", float),
         terminal_reward=_stack_metric(blocks, "terminal_reward", float),
+        cumulative_reward=_stack_metric(blocks, "cumulative_reward", float),
+        planning_time_s=_stack_metric(blocks, "planning_time_s", float),
     )

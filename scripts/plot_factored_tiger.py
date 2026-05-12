@@ -1,17 +1,22 @@
 """Plot the Factored Tiger planner comparison.
 
 Reads output/factored_tiger/{aif,vbp,psrl,bamcp,boss,factored_bamcp,ids,
-oracle,random}.json and produces a 2×3 figure:
+oracle,random}.json and produces a 3×3 figure:
 
-  Top row (performance + epistemic):
+  Row 1 (performance + epistemic):
     - cumulative reward vs episode (mean ± 90% CI)
     - reward / max_possible (∈ [0,1]; NaN-safe across-seed mean)
     - persistent posterior entropy q(θ) — across-block curve
 
-  Bottom row (action diagnostics + truth mass):
+  Row 2 (action diagnostics + truth mass):
     - mass on the TRUE persistent θ
     - safe  opens / episode
     - tiger opens / episode
+
+  Row 3 (paper-grade scalars):
+    - cumulative regret vs oracle (sum of per-episode reward gaps)
+    - planning wall-clock per step (median, log scale)
+    - Brier score on q(persistent θ)
 
 Belief-Q is omitted (door-code-specific belief feature). The episodic
 posterior is uniformly trivial here (Factored Tiger has only persistent
@@ -78,9 +83,9 @@ def _load(input_dir: Path) -> dict[str, dict]:
 
 def _curve_with_band(
     ax, summary: dict, metric: str, color: str, label: str,
-    linestyle: str = "-",
+    linestyle: str = "-", group: str = "curves",
 ):
-    curve = summary["curves"][metric]
+    curve = summary[group][metric]
     mean = np.array(curve["mean"])
     p05 = np.array(curve["p05"])
     p95 = np.array(curve["p95"])
@@ -88,6 +93,29 @@ def _curve_with_band(
     ax.plot(eps, mean, color=color, label=label, lw=2, linestyle=linestyle)
     if linestyle == "-":
         ax.fill_between(eps, p05, p95, color=color, alpha=0.15)
+
+
+def _cumulative_regret(summary: dict, oracle_summary: dict) -> np.ndarray:
+    """Per-seed cumulative regret = cumsum(oracle.mean - planner) over
+    episodes. Uses `cumulative_reward` (per-episode total, not terminal),
+    which is the canonical reward signal in dense-reward envs."""
+    planner = np.asarray(
+        summary["per_episode"]["cumulative_reward"], dtype=float,
+    )
+    oracle = np.asarray(
+        oracle_summary["per_episode"]["cumulative_reward"], dtype=float,
+    )
+    oracle_mean = oracle.mean(axis=0)
+    return np.cumsum(oracle_mean[None, :] - planner, axis=1)
+
+
+def _planning_time_per_step(summary: dict) -> float:
+    pt = np.asarray(summary["per_episode"]["planning_time_s"], dtype=float)
+    n_steps = np.asarray(summary["per_episode"]["n_steps"], dtype=float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        per_step = np.where(n_steps > 0, pt / n_steps, np.nan)
+    finite = per_step[np.isfinite(per_step)]
+    return float(np.median(finite)) if finite.size else np.nan
 
 
 def main() -> None:
@@ -107,7 +135,7 @@ def main() -> None:
     listen_accuracy = env_cfg["listen_accuracy"]
     max_steps = cfg["max_steps"]
 
-    fig, axes = plt.subplots(2, 3, figsize=(16, 9))
+    fig, axes = plt.subplots(3, 3, figsize=(16, 12))
     title = (
         f"Factored Tiger: K={K}, listen_accuracy={listen_accuracy}, "
         f"max_steps={max_steps}, n_seeds={n_seeds}, n_episodes={n_episodes}"
@@ -116,6 +144,10 @@ def main() -> None:
 
     (ax_reward, ax_norm, ax_persistent) = axes[0]
     (ax_mass, ax_safe, ax_tiger) = axes[1]
+    (ax_regret, ax_ptime, ax_brier) = axes[2]
+
+    oracle_run = runs["oracle"]
+    eps_axis = np.arange(n_episodes)
 
     for name in PLANNER_ORDER:
         s = runs[name]
@@ -134,6 +166,17 @@ def main() -> None:
         )
         _curve_with_band(ax_safe, s, "n_safe_opens", c, lab, linestyle=ls)
         _curve_with_band(ax_tiger, s, "n_tiger_opens", c, lab, linestyle=ls)
+
+        regret = _cumulative_regret(s, oracle_run)
+        regret_mean = regret.mean(axis=0)
+        regret_p05 = np.percentile(regret, 5, axis=0)
+        regret_p95 = np.percentile(regret, 95, axis=0)
+        ax_regret.plot(eps_axis, regret_mean, color=c, label=lab, lw=2, linestyle=ls)
+        if ls == "-":
+            ax_regret.fill_between(eps_axis, regret_p05, regret_p95, color=c, alpha=0.15)
+
+        if "derived" in s:
+            _curve_with_band(ax_brier, s, "brier", c, lab, linestyle=ls, group="derived")
 
     ax_reward.set_xlabel("episode within block")
     ax_reward.set_ylabel("cumulative reward / episode")
@@ -170,7 +213,30 @@ def main() -> None:
     ax_tiger.set_title("Tiger doors opened (bad)")
     ax_tiger.grid(True, alpha=0.3)
 
-    plt.tight_layout(rect=(0, 0, 1, 0.96))
+    ax_regret.set_xlabel("episode within block")
+    ax_regret.set_ylabel("cumulative regret vs oracle")
+    ax_regret.set_title("Cumulative regret (mean ± 90% CI)")
+    ax_regret.axhline(0, color="black", lw=0.5, alpha=0.4)
+    ax_regret.grid(True, alpha=0.3)
+
+    xs = np.arange(len(PLANNER_ORDER))
+    bar_colors = [PLANNER_COLORS[n] for n in PLANNER_ORDER]
+    labs = [PLANNER_LABELS[n] for n in PLANNER_ORDER]
+    ptime_med = [_planning_time_per_step(runs[n]) for n in PLANNER_ORDER]
+    ax_ptime.bar(xs, ptime_med, color=bar_colors, alpha=0.85)
+    ax_ptime.set_xticks(xs)
+    ax_ptime.set_xticklabels(labs, rotation=30, ha="right")
+    ax_ptime.set_ylabel("seconds / planning step (median)")
+    ax_ptime.set_title("Planning wall-clock cost")
+    ax_ptime.set_yscale("log")
+    ax_ptime.grid(True, alpha=0.3, axis="y", which="both")
+
+    ax_brier.set_xlabel("episode within block")
+    ax_brier.set_ylabel("Brier score on q(persistent θ)")
+    ax_brier.set_title("Posterior calibration (Brier)")
+    ax_brier.grid(True, alpha=0.3)
+
+    plt.tight_layout(rect=(0, 0, 1, 0.97))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(args.output, dpi=150, bbox_inches="tight")
     plt.close(fig)
