@@ -68,11 +68,34 @@ def main() -> None:
             shards.append(json.load(f))
 
     n_episodes = shards[0]["n_episodes"]
+    # `n_seeds` and `seed` are expected to differ per shard (each shard
+    # runs its own slice with shard_seed = base + idx * 1_000_003);
+    # everything else in `config` must match shard 0 or we're silently
+    # mixing JSONs from different runs.
+    _PER_SHARD_CONFIG_KEYS = {"n_seeds", "seed"}
+    ref_config = {
+        k: v for k, v in shards[0]["config"].items()
+        if k not in _PER_SHARD_CONFIG_KEYS
+    }
     for s, p in zip(shards, paths):
         if s["n_episodes"] != n_episodes:
             raise SystemExit(
                 f"shard {p} has n_episodes={s['n_episodes']} "
                 f"!= {n_episodes} from shard 0"
+            )
+        cfg = {
+            k: v for k, v in s["config"].items()
+            if k not in _PER_SHARD_CONFIG_KEYS
+        }
+        if cfg != ref_config:
+            diffs = [
+                f"{k}: {ref_config.get(k)!r} vs {cfg.get(k)!r}"
+                for k in set(ref_config) | set(cfg)
+                if ref_config.get(k) != cfg.get(k)
+            ]
+            raise SystemExit(
+                f"shard {p} config disagrees with shard 0 on: "
+                + "; ".join(diffs)
             )
 
     per_episode_keys = list(shards[0]["per_episode"].keys())
