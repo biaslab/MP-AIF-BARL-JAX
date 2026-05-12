@@ -116,10 +116,18 @@ def _vbp_planning_impl(
         log_prior_components.append(safe_log(marg))
     log_prior_components = tuple(log_prior_components)
 
+    # Prior-lock the terminal goal: compute log_goal once using the prior
+    # q(θ), not the within-iter posterior. Reconstructing the joint q(θ)
+    # inside the BP loop would materialize a tensor of size
+    # ∏_k component_sizes[k] every iteration, which dominates compute as
+    # factored-θ grows. Mirrors AIF's prior-locked-θ policy
+    # (see aif_planner.py module docstring for the rationale).
     if has_pref:
-        log_C = safe_log(goal)        # (n_states, n_static)
+        log_C = safe_log(goal)
+        log_prior_theta_flat = safe_log(q_static_state.reshape(-1))
+        log_goal = compute_terminal_goal(log_C, log_prior_theta_flat)
     else:
-        log_C = None
+        log_goal = safe_log(goal)
 
     # Tile per-channel B over time.
     log_B_tiled_list = []
@@ -160,44 +168,6 @@ def _vbp_planning_impl(
         log_obs_to_x = compute_obs_to_x_msgs(
             log_B_tiled_list, log_cavity_obs, b_factor_specs
         )
-
-        # Compute goal for this iteration.
-        if has_pref:
-            # log q(θ) joint marginal from per-factor messages.
-            # For terminal goal we need the full joint q(θ). Build it from
-            # per-component aggregation: q(θ) = ∏_k q(θ_k), with q(θ_k)
-            # ∝ exp(prior_k + Σ_factors_seeing_k marg_to_k).
-            log_theta_components_post = []
-            for k in range(theta_spec.n_components):
-                log_total = log_prior_components[k]
-                if k in t_factor_spec.theta_components:
-                    from learningpomdp.factors import marginalize_to_component
-                    dyn_marg = marginalize_to_component(
-                        log_dyn_to_theta, t_factor_spec, k, leading_axes=1
-                    )
-                    log_total = log_total + dyn_marg.sum(axis=0)
-                for c, b_spec in enumerate(b_factor_specs):
-                    if log_obs_to_theta[c] is None or k not in b_spec.theta_components:
-                        continue
-                    from learningpomdp.factors import marginalize_to_component
-                    obs_marg = marginalize_to_component(
-                        log_obs_to_theta[c], b_spec, k, leading_axes=1
-                    )
-                    log_total = log_total + obs_marg.sum(axis=0)
-                log_theta_components_post.append(
-                    log_total - logsumexp(log_total)
-                )
-            # Build joint log q(θ) by outer product (sum in log space) of components.
-            log_theta_post = jnp.zeros(theta_spec.component_sizes)
-            for k, log_comp in enumerate(log_theta_components_post):
-                shape = [1] * theta_spec.n_components
-                shape[k] = theta_spec.component_sizes[k]
-                log_theta_post = log_theta_post + log_comp.reshape(shape)
-            log_theta_post_flat = log_theta_post.reshape(-1)
-            log_theta_post_flat = log_theta_post_flat - logsumexp(log_theta_post_flat)
-            log_goal = compute_terminal_goal(log_C, log_theta_post_flat)
-        else:
-            log_goal = safe_log(goal)
 
         log_fwd_msgs = forward_pass(
             log_reduced_per_t, log_q0, log_action_prior, log_obs_to_x, horizon
