@@ -181,3 +181,17 @@ factored_tiger:
     boss_n_samples: 4
     ids_bamcp_n_simulations: 1024
     ids_epsilon_info: 1.0e-6
+
+# Snellius cluster — number of SLURM array tasks (= shards) per stage.
+# Each shard runs ceil(n_seeds / n_shards) seeds with an independent base
+# RNG; scripts/aggregate_shards.py stitches the per-shard JSONs into a
+# single per-planner JSON that matches the non-sharded runner schema.
+# Tune to balance wall-clock parallelism against JAX/XLA startup cost
+# (each shard pays one JAX compile, ~30-60s on A100). The local DVC path
+# ignores this block.
+cluster:
+  door_code: { n_shards: 10 }            # 50 seeds / 5 per shard
+  minigrid_door_code: { n_shards: 1 }    # only 4 seeds — no point sharding
+  rock_sample: { n_shards: 2 }           # 8 seeds / 4 per shard
+  rock_sample_kscaling: { n_shards: 2 }  # 8 seeds × 3 K — sharded per K
+  factored_tiger: { n_shards: 2 }        # 8 seeds / 4 per shard

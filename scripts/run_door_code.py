@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
 
 from learningpomdp.experiment.door_code_runner import run_outer_loop
@@ -218,10 +219,33 @@ def main() -> None:
              "choice that only pays off across an unrealizable later commit.",
     )
 
+    # ---- Sharded execution (SLURM array jobs). Default n-shards=1 means
+    # no sharding — the script behaves exactly as before. With n-shards>1
+    # each invocation runs one chunk of seeds; combine via
+    # scripts/aggregate_shards.py.
+    parser.add_argument("--n-shards", type=int, default=1,
+                        help="total number of shards to split seeds across")
+    parser.add_argument("--shard-index", type=int, default=0,
+                        help="index of this shard in [0, n_shards)")
+    parser.add_argument("--total-seeds", type=int, default=None,
+                        help="total seed count across all shards; "
+                             "defaults to --n-seeds (no sharding)")
+
     # ---- Output ----
     parser.add_argument("--output", type=Path, required=True,
                         help="path to write JSON summary")
     args = parser.parse_args()
+
+    total_seeds = args.total_seeds if args.total_seeds is not None else args.n_seeds
+    seeds_per_shard = math.ceil(total_seeds / args.n_shards)
+    shard_start = args.shard_index * seeds_per_shard
+    shard_size = min(seeds_per_shard, total_seeds - shard_start)
+    if shard_size <= 0:
+        raise SystemExit(
+            f"shard {args.shard_index}/{args.n_shards} is empty "
+            f"(total_seeds={total_seeds}, seeds_per_shard={seeds_per_shard})"
+        )
+    shard_seed = args.seed + args.shard_index * 1_000_003
 
     env_kwargs = dict(
         K=args.K, probe_noise=args.probe_noise, lock_length=args.lock_length,
@@ -241,7 +265,9 @@ def main() -> None:
         f"planner={args.planner}  K={args.K}  M={M}  L={args.lock_length}  "
         f"probe_noise={args.probe_noise}  max_steps={args.max_steps}  "
         f"horizon={args.horizon}  n_episodes={args.n_episodes}  "
-        f"n_seeds={args.n_seeds}  deterministic={not args.stochastic}  "
+        f"n_seeds={shard_size}/{total_seeds} "
+        f"(shard {args.shard_index}/{args.n_shards}, base seed={shard_seed})  "
+        f"deterministic={not args.stochastic}  "
         f"learn_on_failure={learn_on_failure}  clip_horizon={clip_horizon}",
         flush=True,
     )
@@ -249,12 +275,12 @@ def main() -> None:
     result = run_outer_loop(
         env_kwargs=env_kwargs,
         planner=planner,
-        n_seeds=args.n_seeds,
+        n_seeds=shard_size,
         n_episodes=args.n_episodes,
         horizon=args.horizon,
         max_steps=args.max_steps,
         deterministic=not args.stochastic,
-        seed=args.seed,
+        seed=shard_seed,
         learn_on_failure=learn_on_failure,
         clip_horizon=clip_horizon,
         progress_desc=args.planner,
@@ -273,7 +299,7 @@ def main() -> None:
     deaths = sum(
         1 for block in result.blocks for ep in block.episodes
         if ep.terminal_reward < 0
-    ) / args.n_seeds
+    ) / shard_size
     print(f"\nSummary written to {args.output}", flush=True)
     print(f"  cumulative successes/block: {cum_succ:.1f} / {args.n_episodes}",
           flush=True)
