@@ -158,6 +158,9 @@ factored_tiger:
                                 # into a state-only goal).
     # Asymmetric goal prior so AIF/VBP can't exploit OPEN for free info
     # gain. Sample-based planners ignore C and use env reward directly.
+    # Hand-picked 1:2 ratio; intentionally decoupled from the reward
+    # function's 1:10 magnitudes — see FactoredTigerEnv.create_goal
+    # docstring. Treat as a design knob, not a tuned value.
     good_logit: 2.0
     bad_logit: 4.0
   runner:

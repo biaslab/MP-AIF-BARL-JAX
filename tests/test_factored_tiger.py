@@ -56,6 +56,17 @@ def test_action_role_rejects_out_of_range():
 # --- Env protocol -----------------------------------------------------------
 
 
+def test_success_state_index_is_sentinel():
+    """Factored Tiger has no terminal SUCCESS state; the index returns
+    -1 so any ``agent_state == success_state_index`` check is always
+    False."""
+    env = FactoredTigerEnv(K=3)
+    assert env.success_state_index == -1
+    # Must not collide with any reachable state.
+    assert env.success_state_index != env.start_state_index
+    assert env.agent_state != env.success_state_index
+
+
 def test_env_satisfies_environment_protocol():
     env = FactoredTigerEnv(K=3)
     assert isinstance(env, Environment)

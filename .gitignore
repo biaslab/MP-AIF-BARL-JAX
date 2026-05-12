@@ -51,3 +51,7 @@ output/
 
 # Local notes (not for public repo)
 roadmap.md
+
+# Claude Code harness artifacts
+.claude/scheduled_tasks.lock
+.claude/worktrees/
