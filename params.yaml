@@ -2,15 +2,15 @@
 # Edit values here, then `dvc repro` reruns affected stages.
 
 env:
-  K: 5              # number of doors / symbols
-  lock_length: 3    # doors to open in sequence per episode
+  K: 3              # number of doors / symbols
+  lock_length: 2    # doors to open in sequence per episode
   probe_noise: 0.2  # per-probe bit-flip probability in [0, 0.5]
 
 runner:
-  n_seeds: 50       # outer-loop theta_true samples (m)
-  n_episodes: 40    # episodes per block (n)
+  n_seeds: 20       # outer-loop theta_true samples (m)
+  n_episodes: 25    # episodes per block (n)
   max_steps: 6      # max env steps per episode
-  horizon: 6        # model-based planning horizon
+  horizon: 5        # model-based planning horizon
   clip_horizon: true  # cap the per-step planning horizon to remaining
                       # max_steps so the planner never plans past the
                       # episode budget. Recommended ON.
@@ -48,18 +48,18 @@ planner:
 # the protocol-required defaults.
 minigrid:
   env:
-    K: 2              # M2 roadmap MiniGrid Door-Code config
-    lock_length: 1    # open one door correctly
-    grid_size: 5
+    K: 3              # M2 roadmap MiniGrid Door-Code config
+    lock_length: 2    # open one door correctly
+    grid_size: 7
     slip_prob: 0.1    # uniform random over 6 underlying MG actions w.p. slip_prob
     probe_noise: 0.1  # per-probe bit-flip probability in [0, 0.5]
     agent_view_size: 3 # 3x3 partial FOV (must be odd, >= 3)
   runner:
-    n_seeds: 4        # outer-loop theta_true samples (m)
-    n_episodes: 8     # episodes per block (n)
+    n_seeds: 20       # outer-loop theta_true samples (m)
+    n_episodes: 10     # episodes per block (n)
     max_steps: 25     # probe → toggle → walk-through-door → goal needs
                       # slack for slip and suboptimal initial probing
-    horizon: 10       # AIF/VBP planning horizon
+    horizon: 15        # AIF/VBP planning horizon
     clip_horizon: true
     seed: 0
     learn_on_failure: false
@@ -92,8 +92,8 @@ minigrid:
 # BeliefQ is deferred (door-code-specific belief feature).
 rock_sample:
   env:
-    K: 2              # number of rocks (start small per the M4 plan)
-    grid_size: 3      # square grid side length
+    K: 3              # number of rocks (start small per the M4 plan)
+    grid_size: 4      # square grid side length
     sensor_noise_eta: 0.3  # noisy-sensor (θ_s=1) accuracy attenuation
     sample_reward: 1.0     # ±reward magnitude for a successful SAMPLE
     # Asymmetric goal prior so AIF/VBP can't exploit SAMPLE for free
@@ -104,10 +104,10 @@ rock_sample:
     bad_logit: 4.0
     layout_seed: 0
   runner:
-    n_seeds: 8        # outer-loop blocks (m)
-    n_episodes: 10    # episodes per block (n)
-    max_steps: 10     # bounded-horizon termination
-    horizon: 10        # model-based planning horizon
+    n_seeds: 10       # outer-loop blocks (m)
+    n_episodes: 10     # episodes per block (n)
+    max_steps: 15     # bounded-horizon termination
+    horizon: 15        # model-based planning horizon
     clip_horizon: true
     seed: 0
     # Numba JIT for BAMCP/BOSS/Factored-BAMCP rollouts + spawn-pool
@@ -164,8 +164,8 @@ factored_tiger:
     good_logit: 2.0
     bad_logit: 4.0
   runner:
-    n_seeds: 8                 # outer-loop blocks (m)
-    n_episodes: 10             # episodes per block (n)
+    n_seeds: 10                # outer-loop blocks (m)
+    n_episodes: 5              # episodes per block (n)
     max_steps: 20              # bounded-horizon termination
     horizon: 10                # model-based planning horizon
     clip_horizon: true
@@ -190,8 +190,8 @@ factored_tiger:
 # (each shard pays one JAX compile, ~30-60s on A100). The local DVC path
 # ignores this block.
 cluster:
-  door_code: { n_shards: 10 }            # 50 seeds / 5 per shard
-  minigrid_door_code: { n_shards: 1 }    # only 4 seeds — no point sharding
-  rock_sample: { n_shards: 2 }           # 8 seeds / 4 per shard
-  rock_sample_kscaling: { n_shards: 2 }  # 8 seeds × 3 K — sharded per K
-  factored_tiger: { n_shards: 2 }        # 8 seeds / 4 per shard
+  door_code: { n_shards: 1 }             # 10 seeds / 10 per shard
+  minigrid_door_code: { n_shards: 1 }    # 10 seeds / 10 per shard
+  rock_sample: { n_shards: 1 }           # 10 seeds / 10 per shard
+  rock_sample_kscaling: { n_shards: 1 }  # 10 seeds × 3 K / 10 per shard
+  factored_tiger: { n_shards: 1 }        # 10 seeds / 10 per shard
