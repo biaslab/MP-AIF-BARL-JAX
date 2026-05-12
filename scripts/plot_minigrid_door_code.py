@@ -275,10 +275,13 @@ def main() -> None:
         xs, np.where(np.isfinite(identify_med_arr), identify_med_arr, 0.0),
         color=bar_colors, alpha=0.85, yerr=yerr, capsize=3,
     )
-    for x, frac, med in zip(xs, frac_ids, identify_med_arr):
+    _y_top = ax_identify.get_ylim()[1]
+    _y_offset = 0.02 * _y_top if _y_top > 0 else 0.2
+    for x, frac, med, hi in zip(xs, frac_ids, identify_med_arr, identify_hi):
         label = f"{int(round(100 * frac))}%" if np.isfinite(med) else "0%"
+        bar_top = (med if np.isfinite(med) else 0.0) + (hi or 0.0)
         ax_identify.text(
-            x, max(0.0, med if np.isfinite(med) else 0.0) + 0.2,
+            x, bar_top + _y_offset,
             label, ha="center", fontsize=8, color="black",
         )
     ax_identify.set_xticks(xs)

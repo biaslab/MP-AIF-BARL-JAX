@@ -30,7 +30,7 @@ from learningpomdp.environments.factored_tiger import (
     action_role,
     decode_state,
 )
-from learningpomdp.experiment.door_code_runner import _build_derived_metrics
+from learningpomdp.experiment.door_code_runner import build_derived_metrics
 from learningpomdp.factors import ThetaSpec
 from learningpomdp.inference.state_inference import (
     bayesian_state_update,
@@ -517,7 +517,7 @@ class FactoredTigerOuterLoopResult:
         # Identification is defined on the *persistent* θ marginal; the
         # episodic marginal is meaningless for calibration since it
         # resamples each episode.
-        derived = _build_derived_metrics(self.posterior_mass_on_persistent_theta)
+        derived = build_derived_metrics(self.posterior_mass_on_persistent_theta)
         return {
             "config": self.config,
             "n_seeds": self.n_seeds,

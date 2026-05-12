@@ -36,7 +36,7 @@ from learningpomdp.environments.rock_sample import (
     action_role,
     decode_state,
 )
-from learningpomdp.experiment.door_code_runner import _build_derived_metrics
+from learningpomdp.experiment.door_code_runner import build_derived_metrics
 from learningpomdp.factors import ThetaSpec
 from learningpomdp.inference.state_inference import (
     bayesian_state_update,
@@ -607,7 +607,7 @@ class RockSampleOuterLoopResult:
                 "p05": np.nanpercentile(arr, 5, axis=0).tolist(),
                 "p95": np.nanpercentile(arr, 95, axis=0).tolist(),
             }
-        derived = _build_derived_metrics(self.posterior_mass_on_persistent_theta)
+        derived = build_derived_metrics(self.posterior_mass_on_persistent_theta)
         return {
             "config": self.config,
             "n_seeds": self.n_seeds,

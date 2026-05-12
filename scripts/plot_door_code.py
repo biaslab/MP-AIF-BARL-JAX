@@ -62,13 +62,20 @@ PLANNER_ORDER = (
 
 
 def _load(input_dir: Path) -> dict[str, dict]:
+    """Load whichever planner JSONs are present in `input_dir`. Missing
+    files are skipped so the same plot script handles full slates and
+    small ablations (including runs without an oracle baseline)."""
     out = {}
     for name in PLANNER_ORDER:
         path = input_dir / f"{name}.json"
         if not path.exists():
-            raise FileNotFoundError(f"missing {path}; run `dvc repro` first")
+            continue
         with path.open() as f:
             out[name] = json.load(f)
+    if not out:
+        raise FileNotFoundError(
+            f"no planner JSONs found in {input_dir}; run `dvc repro` first"
+        )
     return out
 
 
@@ -154,7 +161,8 @@ def main() -> None:
     args = parser.parse_args()
 
     runs = _load(args.input_dir)
-    cfg = runs[PLANNER_ORDER[0]]["config"]
+    available = [n for n in PLANNER_ORDER if n in runs]
+    cfg = runs[available[0]]["config"]
     n_episodes = cfg["n_episodes"]
     n_seeds = cfg["n_seeds"]
     K = cfg["env"]["K"]
@@ -173,10 +181,10 @@ def main() -> None:
     ax_succ, ax_mass, ax_probe, ax_outcome = axes[0]
     ax_regret, ax_ptime, ax_brier, ax_identify = axes[1]
 
-    oracle_run = runs["oracle"]
+    oracle_run = runs.get("oracle")
     eps_axis = np.arange(n_episodes)
 
-    for name in PLANNER_ORDER:
+    for name in available:
         s = runs[name]
         c = PLANNER_COLORS[name]
         lab = PLANNER_LABELS[name]
@@ -187,16 +195,18 @@ def main() -> None:
 
         # Regret: cumsum(oracle.mean - planner_per_seed). Oracle is the
         # zero line by construction; methods accumulate positive regret.
-        regret = _cumulative_regret(s, oracle_run)
-        regret_mean = regret.mean(axis=0)
-        regret_p05 = np.percentile(regret, 5, axis=0)
-        regret_p95 = np.percentile(regret, 95, axis=0)
-        ax_regret.plot(eps_axis, regret_mean, color=c, label=lab, lw=2, linestyle=ls)
-        if ls == "-":
-            ax_regret.fill_between(eps_axis, regret_p05, regret_p95, color=c, alpha=0.15)
+        if oracle_run is not None:
+            regret = _cumulative_regret(s, oracle_run)
+            regret_mean = regret.mean(axis=0)
+            regret_p05 = np.percentile(regret, 5, axis=0)
+            regret_p95 = np.percentile(regret, 95, axis=0)
+            ax_regret.plot(eps_axis, regret_mean, color=c, label=lab, lw=2, linestyle=ls)
+            if ls == "-":
+                ax_regret.fill_between(eps_axis, regret_p05, regret_p95, color=c, alpha=0.15)
 
         # Brier from derived block. Methods only — bounds optional.
-        _curve_with_band(ax_brier, s, "brier", c, lab, linestyle=ls, group="derived")
+        if "derived" in s:
+            _curve_with_band(ax_brier, s, "brier", c, lab, linestyle=ls, group="derived")
 
     ax_succ.set_xlabel("episode within block")
     ax_succ.set_ylabel("success rate")
@@ -223,7 +233,7 @@ def main() -> None:
     deaths_means, deaths_stds = [], []
     truncs_means, truncs_stds = [], []
     labs = []
-    for name in PLANNER_ORDER:
+    for name in available:
         counts = _outcome_counts(runs[name])
         d_m, d_s = counts["deaths"]
         t_m, t_s = counts["truncations"]
@@ -232,7 +242,7 @@ def main() -> None:
         truncs_means.append(t_m)
         truncs_stds.append(t_s)
         labs.append(PLANNER_LABELS[name])
-    xs = np.arange(len(PLANNER_ORDER))
+    xs = np.arange(len(available))
     width = 0.4
     ax_outcome.bar(xs - width / 2, deaths_means, width, yerr=deaths_stds,
                    color="#d62728", alpha=0.9, capsize=3,
@@ -258,11 +268,11 @@ def main() -> None:
     # ms). Log y-axis is the only way to read this honestly.
     ptime_med = []
     ptime_std = []
-    for name in PLANNER_ORDER:
+    for name in available:
         m, sd = _planning_time_per_step(runs[name])
         ptime_med.append(m)
         ptime_std.append(sd)
-    bar_colors = [PLANNER_COLORS[n] for n in PLANNER_ORDER]
+    bar_colors = [PLANNER_COLORS[n] for n in available]
     ax_ptime.bar(xs, ptime_med, color=bar_colors, alpha=0.85)
     ax_ptime.set_xticks(xs)
     ax_ptime.set_xticklabels(labs, rotation=30, ha="right")
@@ -283,7 +293,7 @@ def main() -> None:
     identify_lo = []
     identify_hi = []
     frac_ids = []
-    for name in PLANNER_ORDER:
+    for name in available:
         d = runs[name].get("derived", {}).get("episodes_to_identify", {})
         med = d.get("median")
         p25 = d.get("p25")
@@ -299,12 +309,17 @@ def main() -> None:
         xs, np.where(np.isfinite(identify_med_arr), identify_med_arr, 0.0),
         color=bar_colors, alpha=0.85, yerr=yerr, capsize=3,
     )
-    for x, frac, med in zip(xs, frac_ids, identify_med_arr):
+    # Annotation offset scales with the axis range so labels stay legible
+    # whether identify-medians are small (~1 episode) or large (~tens).
+    _y_top = ax_identify.get_ylim()[1]
+    _y_offset = 0.02 * _y_top if _y_top > 0 else 0.2
+    for x, frac, med, hi in zip(xs, frac_ids, identify_med_arr, identify_hi):
         # Annotate only where the bar carries a usable median; otherwise
-        # write "n=0" so the reader knows no seeds crossed.
+        # write "0%" so the reader knows no seeds crossed.
         label = f"{int(round(100 * frac))}%" if np.isfinite(med) else "0%"
+        bar_top = (med if np.isfinite(med) else 0.0) + (hi or 0.0)
         ax_identify.text(
-            x, max(0.0, med if np.isfinite(med) else 0.0) + 0.2,
+            x, bar_top + _y_offset,
             label, ha="center", fontsize=8, color="black",
         )
     ax_identify.set_xticks(xs)

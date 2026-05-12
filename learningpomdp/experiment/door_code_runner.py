@@ -381,7 +381,7 @@ class OuterLoopResult:
                 "p05": np.percentile(arr, 5, axis=0).tolist(),
                 "p95": np.percentile(arr, 95, axis=0).tolist(),
             }
-        derived = _build_derived_metrics(
+        derived = build_derived_metrics(
             posterior_mass_true=self.posterior_mass_true,
             terminal_reward=self.terminal_reward,
         )
@@ -409,7 +409,7 @@ def _stack_metric(blocks: list[BlockResult], attr: str, dtype) -> np.ndarray:
 _IDENTIFY_THRESHOLD = 0.9
 
 
-def _episodes_to_identify(
+def episodes_to_identify(
     posterior_mass_true: np.ndarray,
     threshold: float = _IDENTIFY_THRESHOLD,
 ) -> dict[str, Any]:
@@ -445,7 +445,7 @@ def _episodes_to_identify(
     }
 
 
-def _calibration_curves(posterior_mass: np.ndarray) -> dict[str, dict]:
+def calibration_curves(posterior_mass: np.ndarray) -> dict[str, dict]:
     """Brier = (1 - p_true)**2 and NLL = -log(p_true), averaged across
     seeds per episode. Same mean/p05/p95 layout as `curves`."""
     p = np.clip(posterior_mass, 1e-12, 1.0)
@@ -461,7 +461,7 @@ def _calibration_curves(posterior_mass: np.ndarray) -> dict[str, dict]:
     return out
 
 
-def _build_derived_metrics(
+def build_derived_metrics(
     posterior_mass_true: np.ndarray,
     terminal_reward: np.ndarray | None = None,
 ) -> dict[str, Any]:
@@ -471,8 +471,8 @@ def _build_derived_metrics(
     is not added here.
     """
     derived: dict[str, Any] = {}
-    derived.update(_calibration_curves(posterior_mass_true))
-    derived["episodes_to_identify"] = _episodes_to_identify(
+    derived.update(calibration_curves(posterior_mass_true))
+    derived["episodes_to_identify"] = episodes_to_identify(
         posterior_mass_true,
     )
     return derived
