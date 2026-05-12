@@ -133,3 +133,48 @@ rock_sample:
     # IDS — Information-Directed Sampling.
     ids_bamcp_n_simulations: 1024
     ids_epsilon_info: 1.0e-6
+  # K-scaling sweep — reuse rock_sample.{env, runner, planner} hyperparams
+  # and vary only K across this list. Default range {2, 3, 4} stays inside
+  # the dense-T memory budget (n_states ≈ grid_size² · 2^K · (K+2);
+  # T = n_states² · n_actions cells × 8 bytes). Extend to {5, 6} on
+  # high-memory hosts; K=8 likely needs grid_size <= 3.
+  k_sweep: [2, 3, 4]
+
+# Factored Tiger — canonical-literature BA-POMDP (Katt et al. 2019,
+# FBA-POMDP). K independent doors with persistent factored θ; LISTEN
+# disambiguates, OPEN commits. Pairs with M4 RockSample to show the
+# ThetaSpec/FactorSpec paradigm covers persistent-only and
+# persistent+episodic θ with no machinery change.
+factored_tiger:
+  env:
+    K: 4                       # number of doors
+    listen_accuracy: 0.85      # P(LISTEN_k emits correct bit | θ_k)
+    open_safe_reward: 10.0     # canonical Katt 2019 magnitudes
+    open_tiger_penalty: 100.0
+    listen_cost: 0.0           # set >0 for canonical-numerics; default 0
+                                # so AIF/VBP's goal-prior optimization
+                                # cleanly matches the reward structure
+                                # (per-action LISTEN cost can't be folded
+                                # into a state-only goal).
+    # Asymmetric goal prior so AIF/VBP can't exploit OPEN for free info
+    # gain. Sample-based planners ignore C and use env reward directly.
+    good_logit: 2.0
+    bad_logit: 4.0
+  runner:
+    n_seeds: 8                 # outer-loop blocks (m)
+    n_episodes: 10             # episodes per block (n)
+    max_steps: 20              # bounded-horizon termination
+    horizon: 10                # model-based planning horizon
+    clip_horizon: true
+    seed: 0
+    workers: 4
+  planner:
+    iterations: 70
+    damping: 0.9
+    bamcp_n_simulations: 1024
+    bamcp_depth: 6
+    bamcp_ucb_c: 1.0
+    bamcp_gamma: 0.99
+    boss_n_samples: 4
+    ids_bamcp_n_simulations: 1024
+    ids_epsilon_info: 1.0e-6
