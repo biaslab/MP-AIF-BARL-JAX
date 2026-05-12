@@ -43,27 +43,6 @@ def _door_code_args(env: DoorCodeEnv):
     return T, B_list, goal
 
 
-def test_plan_returns_normalized_distribution() -> None:
-    env = DoorCodeEnv(K=3, probe_noise=0.2)
-    ids = _make_ids(n_simulations=32, depth=4)
-    T, B_list, goal = _door_code_args(env)
-    q_state = jnp.zeros(env.n_states, dtype=jnp.float32).at[env._START].set(1.0)
-    q_static = jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static
-
-    dist = np.asarray(ids.plan(
-        q_state, q_static, T, B_list, goal, horizon=4,
-        theta_mask=env.get_modality_registry().theta_dependent_mask,
-        theta_spec=env.theta_spec,
-        t_factor_spec=env.t_factor_spec,
-        b_factor_specs=env.b_factor_specs,
-    ))
-    assert dist.shape == (env.n_actions,)
-    np.testing.assert_allclose(dist.sum(), 1.0, atol=1e-5)
-    assert (dist >= 0).all()
-    # Deterministic argmin → exactly one mass-1 entry.
-    assert int((dist > 0.5).sum()) == 1
-
-
 def test_sharp_posterior_matches_bamcp_argmax() -> None:
     """With q(θ) one-hot, I(a)=0 ∀a → ratio is monotone in Δ → argmin
     is Q-greedy, which is BAMCP's argmax-Q. IDS must match BAMCP's

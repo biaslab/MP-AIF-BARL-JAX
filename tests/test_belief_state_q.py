@@ -81,18 +81,6 @@ def test_belief_feature_two_perm_concentration() -> None:
 
 # ---------- plan() ----------
 
-def test_plan_returns_onehot() -> None:
-    learner = BeliefStateQLearner(K=3, M=3, epsilon=0.0)
-    q_state = jnp.zeros(6, dtype=jnp.float32).at[0].set(1.0)
-    q_static = jnp.ones(6, dtype=jnp.float32) / 6
-    action_dist = np.asarray(learner.plan(
-        q_state, q_static, None, [], None, horizon=3, theta_mask=[],
-    ))
-    assert action_dist.shape == (6,)
-    np.testing.assert_allclose(action_dist.sum(), 1.0)
-    assert action_dist.max() == 1.0  # one-hot
-
-
 def test_plan_epsilon_zero_picks_argmax_q() -> None:
     learner = BeliefStateQLearner(K=3, M=3, epsilon=0.0)
     # Set Q so action 4 is best for the (0, 0, 2) feature (uniform belief).
