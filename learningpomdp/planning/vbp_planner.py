@@ -39,7 +39,7 @@ from .bp_core import (
     compute_obs_to_x_msgs,
     compute_obs_to_theta_msgs,
     compute_dyn_to_theta_msgs,
-    compute_dyn_region_beliefs,
+    compute_dyn_pair_marginal,
 )
 
 
@@ -54,14 +54,6 @@ def _compute_dyn_kernels_vbp(log_T_kernel, log_r_ux, n_theta_axes):
     horizon = log_r_ux.shape[0]
     r_shape = (horizon, log_r_ux.shape[1], 1) + (1,) * n_theta_axes + (log_r_ux.shape[2],)
     return log_T_kernel[None] + log_r_ux.reshape(r_shape)
-
-
-def _compute_pair_marginal(log_dyn_regions, n_theta_axes):
-    """Pair marginal q(x_old, u) by marginalizing x_new and θ."""
-    # log_dyn_regions: (T, x_old, x_new, *t_theta_shape, u).
-    # Reduce x_new (axis 2) and θ axes (3..2+n_theta_axes).
-    reduce_axes = (2,) + tuple(range(3, 3 + n_theta_axes))
-    return logsumexp(log_dyn_regions, axis=reduce_axes)
 
 
 def _compute_action_channel(log_pair_marginal):
@@ -187,11 +179,10 @@ def _vbp_planning_impl(
             b_factor_specs,
         )
 
-        log_dyn_regions = compute_dyn_region_beliefs(
+        log_pair = compute_dyn_pair_marginal(
             log_dyn_kernels, log_fwd_msgs, log_bwd_msgs, log_obs_to_x,
             log_cavity_dyn, log_action_prior, n_theta_axes=n_theta_axes_T,
         )
-        log_pair = _compute_pair_marginal(log_dyn_regions, n_theta_axes_T)
         raw_log_r_ux = _compute_action_channel(log_pair)
         new_log_r_ux = damp_log_channel(log_r_ux, raw_log_r_ux, damping, cond_axis=2)
 
