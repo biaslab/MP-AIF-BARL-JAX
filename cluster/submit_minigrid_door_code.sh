@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Submit one SLURM array job per GPU-eligible planner for the
+# minigrid_door_code stage.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR/.."
+mkdir -p logs
+
+GPU_PLANNERS=(aif vbp psrl oracle random)
+N_SHARDS=$(uv run python -c \
+    "import yaml; print(yaml.safe_load(open('params.yaml'))['cluster']['minigrid_door_code']['n_shards'])")
+
+echo "=== minigrid_door_code: ${#GPU_PLANNERS[@]} planners x ${N_SHARDS} shards ==="
+for planner in "${GPU_PLANNERS[@]}"; do
+    OUTPUT="output/minigrid_door_code/${planner}.json"
+    if [ -f "$OUTPUT" ]; then
+        echo "  ${planner}: skipped (${OUTPUT} exists)"
+        continue
+    fi
+    JID=$(sbatch --parsable \
+        --job-name="mg-${planner}" \
+        --export="ALL,PLANNER=${planner},N_SHARDS=${N_SHARDS}" \
+        --array="0-$((N_SHARDS - 1))" \
+        cluster/job_minigrid_door_code.sh)
+    echo "  ${planner}: array ${JID}"
+done
+
+echo ""
+echo "Monitor:  squeue -u \$USER"
+echo "When done, aggregate:  bash cluster/aggregate_all.sh minigrid_door_code"
