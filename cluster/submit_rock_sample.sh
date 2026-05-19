@@ -7,7 +7,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR/.."
 mkdir -p logs
 
-GPU_PLANNERS=(aif vbp psrl oracle random)
+GPU_PLANNERS=(aif vbp psrl oracle)
 N_SHARDS=$(uv run python -c \
     "import yaml; print(yaml.safe_load(open('params.yaml'))['cluster']['rock_sample']['n_shards'])")
 TOTAL_SEEDS=$(uv run python -c \
@@ -29,9 +29,14 @@ for planner in "${GPU_PLANNERS[@]}"; do
         --export="ALL,PLANNER=${planner},N_SHARDS=${N_SHARDS}" \
         --array="0-$((N_SHARDS - 1))" \
         cluster/job_rock_sample.sh)
-    echo "  ${planner}: array ${JID}"
+    AJID=$(sbatch --parsable \
+        --job-name="agg-rock_sample-${planner}" \
+        --dependency=afterok:"$JID" \
+        --kill-on-invalid-dep=yes \
+        --export="ALL,STAGE=rock_sample,PLANNER=${planner}" \
+        cluster/job_aggregate.sh)
+    echo "  ${planner}: array ${JID}, aggregate ${AJID}"
 done
 
 echo ""
 echo "Monitor:  squeue -u \$USER"
-echo "When done, aggregate:  bash cluster/aggregate_all.sh rock_sample"

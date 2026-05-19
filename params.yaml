@@ -195,3 +195,14 @@ cluster:
   rock_sample: { n_shards: 1 }           # 10 seeds / 10 per shard
   rock_sample_kscaling: { n_shards: 1 }  # 10 seeds × 3 K / 10 per shard
   factored_tiger: { n_shards: 1 }        # 10 seeds / 10 per shard
+
+  # CPU-partition (genoa) submission knobs. door_code and minigrid runners
+  # have no --workers flag, so we shard heavily (one seed per shard, single
+  # core per task). The rock_sample / factored_tiger runners do, so we use
+  # one fat shard with --workers across seeds.
+  cpu:
+    door_code: { n_shards: 10 }                    # one seed per shard, 1 core
+    minigrid_door_code: { n_shards: 10 }           # one seed per shard, 1 core
+    rock_sample: { n_shards: 1, workers: 10 }      # one shard, workers across seeds
+    rock_sample_kscaling: { n_shards: 1, workers: 10 }
+    factored_tiger: { n_shards: 1, workers: 10 }
