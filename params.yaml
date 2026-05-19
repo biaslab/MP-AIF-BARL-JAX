@@ -2,15 +2,15 @@
 # Edit values here, then `dvc repro` reruns affected stages.
 
 env:
-  K: 3              # number of doors / symbols
-  lock_length: 2    # doors to open in sequence per episode
+  K: 8              # number of doors / symbols  [paper-grade A100]
+  lock_length: 5    # doors to open in sequence per episode
   probe_noise: 0.2  # per-probe bit-flip probability in [0, 0.5]
 
 runner:
-  n_seeds: 20       # outer-loop theta_true samples (m)
+  n_seeds: 30       # outer-loop theta_true samples (m)  [paper-grade]
   n_episodes: 25    # episodes per block (n)
-  max_steps: 6      # max env steps per episode
-  horizon: 5        # model-based planning horizon
+  max_steps: 20     # max env steps per episode (K probes + lock door opens + buffer)
+  horizon: 15       # model-based planning horizon
   clip_horizon: true  # cap the per-step planning horizon to remaining
                       # max_steps so the planner never plans past the
                       # episode budget. Recommended ON.
@@ -48,18 +48,19 @@ planner:
 # the protocol-required defaults.
 minigrid:
   env:
-    K: 3              # M2 roadmap MiniGrid Door-Code config
-    lock_length: 2    # open one door correctly
-    grid_size: 7
+    K: 5              # paper-grade A100 config (5 symbols)
+    lock_length: 5    # open all 5 doors in correct sequence (max-difficulty)
+    grid_size: 11
     slip_prob: 0.1    # uniform random over 6 underlying MG actions w.p. slip_prob
     probe_noise: 0.1  # per-probe bit-flip probability in [0, 0.5]
     agent_view_size: 3 # 3x3 partial FOV (must be odd, >= 3)
   runner:
-    n_seeds: 20       # outer-loop theta_true samples (m)
+    n_seeds: 30       # outer-loop theta_true samples (m)  [paper-grade]
     n_episodes: 10     # episodes per block (n)
-    max_steps: 25     # probe → toggle → walk-through-door → goal needs
-                      # slack for slip and suboptimal initial probing
-    horizon: 15        # AIF/VBP planning horizon
+    max_steps: 50     # probe → toggle → walk-through-door → goal needs
+                      # slack for slip and suboptimal initial probing;
+                      # bumped for K=5 lock=5 grid=11
+    horizon: 25        # AIF/VBP planning horizon
     clip_horizon: true
     seed: 0
     learn_on_failure: false
@@ -92,8 +93,8 @@ minigrid:
 # BeliefQ is deferred (door-code-specific belief feature).
 rock_sample:
   env:
-    K: 3              # number of rocks (start small per the M4 plan)
-    grid_size: 4      # square grid side length
+    K: 5              # number of rocks  [paper-grade A100; ~59 GB peak VRAM]
+    grid_size: 5      # square grid side length
     sensor_noise_eta: 0.3  # noisy-sensor (θ_s=1) accuracy attenuation
     sample_reward: 1.0     # ±reward magnitude for a successful SAMPLE
     # Asymmetric goal prior so AIF/VBP can't exploit SAMPLE for free
@@ -104,9 +105,9 @@ rock_sample:
     bad_logit: 4.0
     layout_seed: 0
   runner:
-    n_seeds: 10       # outer-loop blocks (m)
+    n_seeds: 20       # outer-loop blocks (m)  [paper-grade]
     n_episodes: 10     # episodes per block (n)
-    max_steps: 15     # bounded-horizon termination
+    max_steps: 20     # bounded-horizon termination
     horizon: 15        # model-based planning horizon
     clip_horizon: true
     seed: 0
@@ -134,11 +135,11 @@ rock_sample:
     ids_bamcp_n_simulations: 1024
     ids_epsilon_info: 1.0e-6
   # K-scaling sweep — reuse rock_sample.{env, runner, planner} hyperparams
-  # and vary only K across this list. Default range {2, 3, 4} stays inside
-  # the dense-T memory budget (n_states ≈ grid_size² · 2^K · (K+2);
-  # T = n_states² · n_actions cells × 8 bytes). Extend to {5, 6} on
-  # high-memory hosts; K=8 likely needs grid_size <= 3.
-  k_sweep: [2, 3, 4]
+  # and vary only K across this list. K=5 needs ~59 GB peak VRAM at
+  # grid_size=5 (fits A100 80 GB; OOMs anything smaller). K=6 would need
+  # ~300 GB and is A100-infeasible. n_states ≈ grid_size² · 2^K · (K+2);
+  # T = n_states² · n_actions cells × 8 bytes.
+  k_sweep: [2, 3, 4, 5]
 
 # Factored Tiger — canonical-literature BA-POMDP (Katt et al. 2019,
 # FBA-POMDP). K independent doors with persistent factored θ; LISTEN
@@ -147,7 +148,7 @@ rock_sample:
 # persistent+episodic θ with no machinery change.
 factored_tiger:
   env:
-    K: 4                       # number of doors
+    K: 8                       # number of doors  [paper-grade A100; ~38 GB VRAM]
     listen_accuracy: 0.85      # P(LISTEN_k emits correct bit | θ_k)
     open_safe_reward: 10.0     # canonical Katt 2019 magnitudes
     open_tiger_penalty: 100.0
@@ -164,10 +165,10 @@ factored_tiger:
     good_logit: 2.0
     bad_logit: 4.0
   runner:
-    n_seeds: 10                # outer-loop blocks (m)
+    n_seeds: 20                # outer-loop blocks (m)  [paper-grade]
     n_episodes: 5              # episodes per block (n)
-    max_steps: 20              # bounded-horizon termination
-    horizon: 10                # model-based planning horizon
+    max_steps: 25              # bounded-horizon termination
+    horizon: 15                # model-based planning horizon
     clip_horizon: true
     seed: 0
     workers: 4

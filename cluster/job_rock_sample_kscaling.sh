@@ -3,8 +3,8 @@
 #SBATCH --partition=gpu_a100
 #SBATCH --gpus=1
 #SBATCH --cpus-per-task=18
-#SBATCH --mem=80G
-#SBATCH --time=06:00:00
+#SBATCH --mem=128G
+#SBATCH --time=16:00:00
 #SBATCH --output=logs/rs_kscaling_%x_%A_%a.out
 #SBATCH --error=logs/rs_kscaling_%x_%A_%a.err
 # Required env: PLANNER, K, N_SHARDS

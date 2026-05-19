@@ -3,8 +3,8 @@
 #SBATCH --partition=gpu_a100
 #SBATCH --gpus=1
 #SBATCH --cpus-per-task=18
-#SBATCH --mem=32G
-#SBATCH --time=02:00:00
+#SBATCH --mem=64G
+#SBATCH --time=06:00:00
 #SBATCH --output=logs/factored_tiger_%x_%A_%a.out
 #SBATCH --error=logs/factored_tiger_%x_%A_%a.err
 # Required env: PLANNER, N_SHARDS
