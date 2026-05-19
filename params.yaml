@@ -7,10 +7,10 @@ env:
   probe_noise: 0.2  # per-probe bit-flip probability in [0, 0.5]
 
 runner:
-  n_seeds: 30       # outer-loop theta_true samples (m)  [paper-grade]
+  n_seeds: 100      # outer-loop theta_true samples (m)  [paper-grade]
   n_episodes: 25    # episodes per block (n)
   max_steps: 20     # max env steps per episode (K probes + lock door opens + buffer)
-  horizon: 15       # model-based planning horizon
+  horizon: 10       # model-based planning horizon (lock_length=5 + 5 step buffer)
   clip_horizon: true  # cap the per-step planning horizon to remaining
                       # max_steps so the planner never plans past the
                       # episode budget. Recommended ON.
@@ -48,19 +48,17 @@ planner:
 # the protocol-required defaults.
 minigrid:
   env:
-    K: 5              # paper-grade A100 config (5 symbols)
-    lock_length: 5    # open all 5 doors in correct sequence (max-difficulty)
-    grid_size: 11
+    K: 4              # paper-grade A100 config (4 symbols)
+    lock_length: 4    # open all 4 doors in correct sequence
+    grid_size: 9
     slip_prob: 0.1    # uniform random over 6 underlying MG actions w.p. slip_prob
     probe_noise: 0.1  # per-probe bit-flip probability in [0, 0.5]
     agent_view_size: 3 # 3x3 partial FOV (must be odd, >= 3)
   runner:
-    n_seeds: 30       # outer-loop theta_true samples (m)  [paper-grade]
+    n_seeds: 100      # outer-loop theta_true samples (m)  [paper-grade]
     n_episodes: 10     # episodes per block (n)
-    max_steps: 50     # probe → toggle → walk-through-door → goal needs
-                      # slack for slip and suboptimal initial probing;
-                      # bumped for K=5 lock=5 grid=11
-    horizon: 25        # AIF/VBP planning horizon
+    max_steps: 30     # probe → toggle → walk-through-door → goal
+    horizon: 15        # AIF/VBP planning horizon (lock_length=4 + buffer)
     clip_horizon: true
     seed: 0
     learn_on_failure: false
@@ -105,7 +103,8 @@ rock_sample:
     bad_logit: 4.0
     layout_seed: 0
   runner:
-    n_seeds: 20       # outer-loop blocks (m)  [paper-grade]
+    n_seeds: 50       # outer-loop blocks (m)  [paper-grade; capped at 50 since
+                      # K=5 base is the most expensive per-seed env in the suite]
     n_episodes: 10     # episodes per block (n)
     max_steps: 20     # bounded-horizon termination
     horizon: 15        # model-based planning horizon
@@ -165,10 +164,10 @@ factored_tiger:
     good_logit: 2.0
     bad_logit: 4.0
   runner:
-    n_seeds: 20                # outer-loop blocks (m)  [paper-grade]
+    n_seeds: 100               # outer-loop blocks (m)  [paper-grade]
     n_episodes: 5              # episodes per block (n)
     max_steps: 25              # bounded-horizon termination
-    horizon: 15                # model-based planning horizon
+    horizon: 10                # model-based planning horizon
     clip_horizon: true
     seed: 0
     workers: 4
@@ -191,11 +190,11 @@ factored_tiger:
 # (each shard pays one JAX compile, ~30-60s on A100). The local DVC path
 # ignores this block.
 cluster:
-  door_code: { n_shards: 1 }             # 10 seeds / 10 per shard
-  minigrid_door_code: { n_shards: 1 }    # 10 seeds / 10 per shard
-  rock_sample: { n_shards: 1 }           # 10 seeds / 10 per shard
-  rock_sample_kscaling: { n_shards: 1 }  # 10 seeds × 3 K / 10 per shard
-  factored_tiger: { n_shards: 1 }        # 10 seeds / 10 per shard
+  door_code: { n_shards: 5 }             # 100 seeds / 20 per shard (no workers)
+  minigrid_door_code: { n_shards: 5 }    # 100 seeds / 20 per shard (no workers)
+  rock_sample: { n_shards: 2 }           # 50 seeds / 25 per shard (+ workers=4)
+  rock_sample_kscaling: { n_shards: 1 }  # 50 seeds × 4 K per planner; one K per job
+  factored_tiger: { n_shards: 1 }        # 100 seeds, workers=4 handles parallelism
 
   # CPU-partition (genoa) submission knobs. door_code and minigrid runners
   # have no --workers flag, so we shard heavily (one seed per shard, single
