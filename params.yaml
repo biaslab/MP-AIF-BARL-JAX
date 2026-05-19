@@ -199,10 +199,11 @@ cluster:
   # CPU-partition (genoa) submission knobs. door_code and minigrid runners
   # have no --workers flag, so we shard heavily (one seed per shard, single
   # core per task). The rock_sample / factored_tiger runners do, so we use
-  # one fat shard with --workers across seeds.
+  # fewer fat shards with --workers across seeds. Sharding sized so each
+  # CPU job finishes well under 8h at 10000 BAMCP simulations.
   cpu:
-    door_code: { n_shards: 10 }                    # one seed per shard, 1 core
-    minigrid_door_code: { n_shards: 10 }           # one seed per shard, 1 core
-    rock_sample: { n_shards: 1, workers: 10 }      # one shard, workers across seeds
-    rock_sample_kscaling: { n_shards: 1, workers: 10 }
-    factored_tiger: { n_shards: 1, workers: 10 }
+    door_code: { n_shards: 100 }                   # 1 seed per shard, 1 core
+    minigrid_door_code: { n_shards: 100 }          # 1 seed per shard, 1 core
+    rock_sample: { n_shards: 5, workers: 10 }      # 10 seeds/shard, 1 per worker
+    rock_sample_kscaling: { n_shards: 5, workers: 10 }
+    factored_tiger: { n_shards: 1, workers: 10 }   # 100 seeds w/ workers, ~2.4h

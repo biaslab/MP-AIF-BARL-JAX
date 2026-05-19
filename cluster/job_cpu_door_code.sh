@@ -3,7 +3,7 @@
 #SBATCH --partition=genoa
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=4G
-#SBATCH --time=24:00:00
+#SBATCH --time=08:00:00
 #SBATCH --output=logs/cpu_door_code_%x_%A_%a.out
 #SBATCH --error=logs/cpu_door_code_%x_%A_%a.err
 # Required env: PLANNER, N_SHARDS

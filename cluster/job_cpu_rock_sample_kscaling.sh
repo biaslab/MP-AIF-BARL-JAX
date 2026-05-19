@@ -3,7 +3,7 @@
 #SBATCH --partition=genoa
 #SBATCH --cpus-per-task=10
 #SBATCH --mem=60G
-#SBATCH --time=72:00:00
+#SBATCH --time=08:00:00
 #SBATCH --output=logs/cpu_rs_kscaling_%x_%A_%a.out
 #SBATCH --error=logs/cpu_rs_kscaling_%x_%A_%a.err
 # Required env: PLANNER, K, N_SHARDS, WORKERS
