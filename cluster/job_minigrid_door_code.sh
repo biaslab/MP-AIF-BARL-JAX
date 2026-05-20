@@ -55,6 +55,7 @@ uv run python scripts/run_minigrid_door_code.py \
     --bamcp-gamma "$(read_param "['minigrid']['planner']['bamcp_gamma']")" \
     --ids-bamcp-n-simulations "$(read_param "['minigrid']['planner']['ids_bamcp_n_simulations']")" \
     --ids-epsilon-info "$(read_param "['minigrid']['planner']['ids_epsilon_info']")" \
+    --video-dir "output/minigrid_door_code/${PLANNER}/videos" \
     --video-fps "$(read_param "['minigrid']['runner']['video_fps']")" \
     --total-seeds "$TOTAL_SEEDS" \
     --n-shards "$N_SHARDS" \
