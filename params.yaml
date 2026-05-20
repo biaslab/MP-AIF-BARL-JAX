@@ -51,15 +51,15 @@ minigrid:
   env:
     K: 4              # paper-grade A100 config (4 symbols)
     lock_length: 4    # open all 4 doors in correct sequence
-    grid_size: 9
+    grid_size: 8      # minimum allowed at K=4 (constraint: grid >= max(5, K+2, M+3))
     slip_prob: 0.1    # uniform random over 6 underlying MG actions w.p. slip_prob
     probe_noise: 0.1  # per-probe bit-flip probability in [0, 0.5]
     agent_view_size: 3 # 3x3 partial FOV (must be odd, >= 3)
   runner:
     n_seeds: 100      # outer-loop theta_true samples (m)  [paper-grade]
     n_episodes: 10     # episodes per block (n)
-    max_steps: 30     # probe → toggle → walk-through-door → goal
-    horizon: 15        # AIF/VBP planning horizon (lock_length=4 + buffer)
+    max_steps: 40     # probe → toggle x4 → walk-to-goal; needs >= optimal path
+    horizon: 25        # must cover optimal solution depth so planner sees goal
     clip_horizon: true
     seed: 0
     learn_on_failure: false
@@ -108,8 +108,8 @@ rock_sample:
     n_seeds: 50       # outer-loop blocks (m)  [paper-grade; capped at 50 since
                       # K=5 base is the most expensive per-seed env in the suite]
     n_episodes: 10     # episodes per block (n)
-    max_steps: 20     # bounded-horizon termination
-    horizon: 15        # model-based planning horizon
+    max_steps: 30     # bumped 20→30: Oracle hit budget on 3-good-rock layouts
+    horizon: 15        # myopic planning ok (no terminal goal state; reward-accum)
     clip_horizon: true
     seed: 0
     # Numba JIT for BAMCP/BOSS/Factored-BAMCP rollouts + spawn-pool
