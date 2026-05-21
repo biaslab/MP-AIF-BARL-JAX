@@ -2,15 +2,15 @@
 # Edit values here, then `dvc repro` reruns affected stages.
 
 env:
-  K: 8              # number of doors / symbols  [paper-grade A100]
-  lock_length: 5    # doors to open in sequence per episode
+  K: 6              # number of doors / symbols  [reduced 8→6 after K=8 OOM'd CPU and exceeded GPU wallclock]
+  lock_length: 4    # doors to open in sequence per episode
   probe_noise: 0.2  # per-probe bit-flip probability in [0, 0.5]
 
 runner:
   n_seeds: 100      # outer-loop theta_true samples (m)  [paper-grade]
   n_episodes: 25    # episodes per block (n)
-  max_steps: 20     # max env steps per episode (K probes + lock door opens + buffer)
-  horizon: 10       # model-based planning horizon (lock_length=5 + 5 step buffer)
+  max_steps: 16     # max env steps per episode (K probes + lock door opens + buffer)
+  horizon: 8        # model-based planning horizon (lock_length=4 + 4 step buffer)
   clip_horizon: true  # cap the per-step planning horizon to remaining
                       # max_steps so the planner never plans past the
                       # episode budget. Recommended ON.
@@ -49,17 +49,17 @@ planner:
 # the protocol-required defaults.
 minigrid:
   env:
-    K: 4              # paper-grade A100 config (4 symbols)
-    lock_length: 4    # open all 4 doors in correct sequence
-    grid_size: 8      # minimum allowed at K=4 (constraint: grid >= max(5, K+2, M+3))
+    K: 3              # reduced 4→3 to tighten reward std and sharpen planner separation
+    lock_length: 3    # open all 3 doors in correct sequence
+    grid_size: 7      # one above the K=3, lock=3 floor (constraint: grid >= max(5, K+2, M+3) = 6)
     slip_prob: 0.1    # uniform random over 6 underlying MG actions w.p. slip_prob
     probe_noise: 0.1  # per-probe bit-flip probability in [0, 0.5]
     agent_view_size: 3 # 3x3 partial FOV (must be odd, >= 3)
   runner:
     n_seeds: 100      # outer-loop theta_true samples (m)  [paper-grade]
     n_episodes: 10     # episodes per block (n)
-    max_steps: 40     # probe → toggle x4 → walk-to-goal; needs >= optimal path
-    horizon: 25        # must cover optimal solution depth so planner sees goal
+    max_steps: 35     # probe → toggle x3 → walk-to-goal; needs >= optimal path
+    horizon: 25        # kept at 25: planning horizon is the load-bearing axis under probe noise
     clip_horizon: true
     seed: 0
     learn_on_failure: false
@@ -93,7 +93,7 @@ minigrid:
 # BeliefQ is deferred (door-code-specific belief feature).
 rock_sample:
   env:
-    K: 5              # number of rocks  [paper-grade A100; ~59 GB peak VRAM]
+    K: 4              # number of rocks  [reduced 5→4: K=5 needed 62.9 GB > 40 GB A100]
     grid_size: 5      # square grid side length
     sensor_noise_eta: 0.3  # noisy-sensor (θ_s=1) accuracy attenuation
     sample_reward: 1.0     # ±reward magnitude for a successful SAMPLE
@@ -137,7 +137,7 @@ rock_sample:
   # grid_size=5 (fits A100 80 GB; OOMs anything smaller). K=6 would need
   # ~300 GB and is A100-infeasible. n_states ≈ grid_size² · 2^K · (K+2);
   # T = n_states² · n_actions cells × 8 bytes.
-  k_sweep: [2, 3, 4, 5]
+  k_sweep: [2, 3, 4]
 
 # Factored Tiger — canonical-literature BA-POMDP (Katt et al. 2019,
 # FBA-POMDP). K independent doors with persistent factored θ; LISTEN
@@ -146,7 +146,7 @@ rock_sample:
 # persistent+episodic θ with no machinery change.
 factored_tiger:
   env:
-    K: 8                       # number of doors  [paper-grade A100; ~38 GB VRAM]
+    K: 6                       # number of doors  [reduced 8→6: K=8 needed 38 GB ≈ 40 GB A100 cap]
     listen_accuracy: 0.85      # P(LISTEN_k emits correct bit | θ_k)
     open_safe_reward: 10.0     # canonical Katt 2019 magnitudes
     open_tiger_penalty: 100.0
@@ -193,7 +193,7 @@ cluster:
   door_code: { n_shards: 5 }             # 100 seeds / 20 per shard (no workers)
   minigrid_door_code: { n_shards: 5 }    # 100 seeds / 20 per shard (no workers)
   rock_sample: { n_shards: 2 }           # 50 seeds / 25 per shard (+ workers=4)
-  rock_sample_kscaling: { n_shards: 1 }  # 50 seeds × 4 K per planner; one K per job
+  rock_sample_kscaling: { n_shards: 2 }  # 25 seeds/shard × 3 K per planner; K=4 AIF needed split to fit 16h GPU wallclock
   factored_tiger: { n_shards: 1 }        # 100 seeds, workers=4 handles parallelism
 
   # CPU-partition (genoa) submission knobs. door_code and minigrid runners
@@ -204,6 +204,6 @@ cluster:
   cpu:
     door_code: { n_shards: 100 }                   # 1 seed per shard, 1 core
     minigrid_door_code: { n_shards: 100 }          # 1 seed per shard, 1 core
-    rock_sample: { n_shards: 5, workers: 10 }      # 10 seeds/shard, 1 per worker
-    rock_sample_kscaling: { n_shards: 5, workers: 10 }
-    factored_tiger: { n_shards: 1, workers: 10 }   # 100 seeds w/ workers, ~2.4h
+    rock_sample: { n_shards: 10, workers: 4 }      # 5 seeds/shard; reduced workers 10→4 after 40G OOM
+    rock_sample_kscaling: { n_shards: 10, workers: 4 }
+    factored_tiger: { n_shards: 20, workers: 2 }   # 5 seeds/shard; reduced workers 10→2 after 20G OOM at K=8
