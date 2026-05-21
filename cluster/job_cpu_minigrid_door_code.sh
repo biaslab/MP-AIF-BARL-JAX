@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=lp-cpu-minigrid
 #SBATCH --partition=genoa
-#SBATCH --cpus-per-task=2
-#SBATCH --mem=2G
+#SBATCH --cpus-per-task=3
+#SBATCH --mem=4G
 #SBATCH --time=08:00:00
 #SBATCH --output=logs/cpu_minigrid_%x_%A_%a.out
 #SBATCH --error=logs/cpu_minigrid_%x_%A_%a.err

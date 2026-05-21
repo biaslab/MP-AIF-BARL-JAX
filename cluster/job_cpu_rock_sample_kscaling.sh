@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=lp-cpu-rs-kscaling
 #SBATCH --partition=genoa
-#SBATCH --cpus-per-task=16
-#SBATCH --mem=28G
+#SBATCH --cpus-per-task=21
+#SBATCH --mem=36G
 #SBATCH --time=24:00:00
 #SBATCH --output=logs/cpu_rs_kscaling_%x_%A_%a.out
 #SBATCH --error=logs/cpu_rs_kscaling_%x_%A_%a.err
