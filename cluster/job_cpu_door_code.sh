@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=lp-cpu-door-code
 #SBATCH --partition=genoa
-#SBATCH --cpus-per-task=1
-#SBATCH --mem=4G
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=3G
 #SBATCH --time=08:00:00
 #SBATCH --output=logs/cpu_door_code_%x_%A_%a.out
 #SBATCH --error=logs/cpu_door_code_%x_%A_%a.err

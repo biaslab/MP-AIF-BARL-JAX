@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=lp-cpu-factored-tiger
 #SBATCH --partition=genoa
-#SBATCH --cpus-per-task=4
-#SBATCH --mem=32G
+#SBATCH --cpus-per-task=7
+#SBATCH --mem=12G
 #SBATCH --time=16:00:00
 #SBATCH --output=logs/cpu_factored_tiger_%x_%A_%a.out
 #SBATCH --error=logs/cpu_factored_tiger_%x_%A_%a.err
