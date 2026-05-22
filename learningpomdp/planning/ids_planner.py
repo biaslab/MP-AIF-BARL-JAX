@@ -25,7 +25,6 @@ reviewers ask.
 
 from __future__ import annotations
 
-from itertools import product as iter_product
 from typing import TYPE_CHECKING, Callable, Optional
 
 import jax.numpy as jnp
@@ -168,78 +167,129 @@ class IDSPlanner:
     ) -> np.ndarray:
         """Compute ``I(a) = E_o[KL(q(θ|o,a) || q(θ))]`` per action.
 
-        Enumerates joint observations over ALL channels. θ-independent
-        channels are kept in the enumeration because, under a
-        θ-dependent transition ``T``, the predictive p(x_new|a, θ) is
-        a function of θ — so even observations whose B factor is
-        θ-independent (success/failure, position) can change q(θ) by
-        revealing which θ-conditioned trajectory landed there.
-        Excluding them under θ-dependent T zeros out info gain on
-        actions whose discriminative power flows through T (e.g.
-        door-opening outcomes).
+        Vectorized across the inner joint observation space, chunked
+        over the highest-cardinality channel (e.g. RockSample's
+        ``position`` with card = grid_size²) so the per-action
+        intermediate fits in RAM at scale. Each B channel is lifted
+        once to its native θ-tail; the product across non-outer
+        channels is precomputed; for each outer obs value the inner
+        marginals and KL are evaluated in one vectorized pass.
+
+        θ-independent channels stay in the enumeration: under
+        θ-dependent ``T`` the predictive p(x_new | a, θ) is a function
+        of θ, so an observation that pins down x_new (even through a
+        θ-indep channel) still moves q(θ).
         """
         T_np = np.asarray(T, dtype=np.float64)
         q_state_np = np.asarray(q_state, dtype=np.float64)
         q_state_np = q_state_np / (q_state_np.sum() + EPSILON)
         n_states = q_state_np.shape[0]
 
-        # θ-space layout.
         if theta_spec is not None:
             component_sizes = theta_spec.component_sizes
         else:
             component_sizes = (int(np.prod(q_static.shape)),)
+        n_components = len(component_sizes)
         q_static_np = np.asarray(q_static, dtype=np.float64).reshape(component_sizes)
         q_static_np = q_static_np / (q_static_np.sum() + EPSILON)
+        log_q_static = np.log(q_static_np + EPSILON)  # (*component_sizes,)
 
-        # Catalogue every channel with its θ-dep flag — we enumerate
-        # joint observations over the full obs vector, since θ-indep
-        # channels still inform q(θ) when T is θ-dep.
-        channels: list[tuple[int, np.ndarray, bool]] = []
+        # Channel catalogue.
         any_theta_dep_B = False
+        channels: list[tuple[np.ndarray, bool]] = []
         for c, B_c in enumerate(B_list):
             B_c_np = np.asarray(B_c, dtype=np.float64)
             if b_factor_specs is not None:
                 is_indep = b_factor_specs[c].is_theta_independent
             else:
-                # Fallback: rank-2 means θ-independent.
                 is_indep = B_c_np.ndim <= 2
             if not is_indep:
                 any_theta_dep_B = True
-            channels.append((c, B_c_np, is_indep))
+            channels.append((B_c_np, is_indep))
 
-        # Pre-build predicted x for each action.
-        # T_np shape (single-component case): (n_states_new, n_states_old, *t_theta, n_actions).
-        # Contract n_states_old with q_state. Result: (n_states_new, *t_theta, n_actions).
         t_is_indep = (
             t_factor_spec is not None and t_factor_spec.is_theta_independent
         ) or T_np.ndim == 3
 
-        # Exact-zero short-circuit: with θ-indep T AND no θ-dep B,
-        # observations carry no information about θ — I(a) ≡ 0.
+        # With θ-indep T AND no θ-dep B no observation can move q(θ),
+        # so I(a) ≡ 0 — short-circuit before lifting B.
         if t_is_indep and not any_theta_dep_B:
             return np.zeros(n_actions, dtype=np.float64)
 
+        # Pre-build predicted x marginal.
         if t_is_indep:
-            # T shape: (n_states_new, n_states_old, n_actions).
-            # predicted_x_a[x_new, a] independent of θ.
+            # T (n_states_new, n_states_old, n_actions).
             predicted_x_a = np.tensordot(T_np, q_state_np, axes=([1], [0]))
-            # predicted_x_a shape (n_states_new, n_actions)
+            # shape (n_states_new, n_actions)
         else:
-            # T shape: (n_states_new, n_states_old, *t_theta, n_actions).
-            # Contract n_states_old axis (=1).
+            # T (n_states_new, n_states_old, *t_theta, n_actions).
             predicted_x_theta_a = np.tensordot(T_np, q_state_np, axes=([1], [0]))
-            # predicted_x_theta_a shape (n_states_new, *t_theta, n_actions)
+            # shape (n_states_new, *t_theta, n_actions)
 
-        channel_cards = [B_c.shape[0] for _, B_c, _ in channels]
+        # Lift each channel B to (card_c, n_states, *θ-tail), where the
+        # θ tail has size-1 for components this channel doesn't see and
+        # full size for components it does. θ-dep channels use
+        # _align_full_components_np with n_leading=2 (obs + state).
+        B_lifted: list[np.ndarray] = []
+        channel_cards: list[int] = []
+        n_channels = len(channels)
+        for ci, (B_c, is_indep) in enumerate(channels):
+            card_c = B_c.shape[0]
+            channel_cards.append(card_c)
+            if is_indep:
+                B_full = B_c.reshape((card_c, n_states) + (1,) * n_components)
+            else:
+                B_full = _align_full_components_np(
+                    B_c, b_factor_specs[ci], theta_spec, n_leading=2,
+                )
+            B_lifted.append(B_full)
 
+        # Pick the largest-cardinality channel as the outer chunking
+        # axis. For RockSample this is ``position`` (card=grid_size²),
+        # which would otherwise multiply the peak per-action tensor by
+        # 25× and blow past RAM at K≥4.
+        outer_ci = int(np.argmax(channel_cards)) if channel_cards else 0
+        outer_card = channel_cards[outer_ci] if channel_cards else 1
+        inner_cis = [c for c in range(n_channels) if c != outer_ci]
+        n_inner = len(inner_cis)
+
+        # Pre-compute B_inner = Π_{c ∈ inner} B_lifted[c], with each
+        # inner channel's obs axis at a distinct leading position.
+        # Native θ tails (size-1 for θ-indep, full-size for θ-dep)
+        # broadcast against each other for free.
+        if n_inner == 0:
+            # Single channel total — B_inner is the identity over a
+            # length-1 outer "joint" with no inner axes.
+            B_inner = np.ones(
+                (n_states,) + (1,) * n_components, dtype=np.float64,
+            )
+        else:
+            first = inner_cis[0]
+            shape0 = [1] * n_inner
+            shape0[0] = channel_cards[first]
+            B_inner = B_lifted[first].reshape(
+                tuple(shape0) + B_lifted[first].shape[1:]
+            )
+            for pos_in_inner, ci in enumerate(inner_cis[1:], start=1):
+                shape = [1] * n_inner
+                shape[pos_in_inner] = channel_cards[ci]
+                B_inner = B_inner * B_lifted[ci].reshape(
+                    tuple(shape) + B_lifted[ci].shape[1:]
+                )
+        # B_inner shape: (*inner_cards, n_states, *θ-tail-inner-combined).
+
+        # Per-action loop: build predicted_joint, then sweep over the
+        # outer channel's obs values and accumulate info_gain.
+        log_q_static_b = log_q_static.reshape(
+            (1,) * n_inner + component_sizes
+        )
         info_gain = np.zeros(n_actions, dtype=np.float64)
-        log_q_static = np.log(q_static_np + EPSILON)
+        B_outer_full = B_lifted[outer_ci] if channel_cards else None
 
         for a in range(n_actions):
-            # Predicted joint p(x_new, θ | a, current beliefs).
+            # predicted_joint[x, *θ] = p(x_new, θ | a, beliefs).
             if t_is_indep:
-                # Broadcast T_eff[x, a] · q(θ) onto (n_states, *component_sizes).
-                shape_x = (n_states,) + (1,) * len(component_sizes)
+                shape_x = (n_states,) + (1,) * n_components
                 shape_t = (1,) + component_sizes
                 predicted_joint = (
                     predicted_x_a[:, a].reshape(shape_x)
@@ -247,7 +297,6 @@ class IDSPlanner:
                 )
             else:
                 slice_a = predicted_x_theta_a[..., a]
-                # slice_a shape (n_states_new, *t_theta_shape)
                 predicted_aligned = _align_full_components_np(
                     slice_a, t_factor_spec, theta_spec, n_leading=1,
                 )
@@ -255,43 +304,45 @@ class IDSPlanner:
                     predicted_aligned
                     * q_static_np.reshape((1,) + component_sizes)
                 )
-            # Normalise to a proper joint distribution.
             predicted_joint = predicted_joint / (predicted_joint.sum() + EPSILON)
+            # Shape: (n_states, *component_sizes).
+            pj_inner_b = predicted_joint.reshape(
+                (1,) * n_inner + (n_states,) + component_sizes
+            )
 
-            # Enumerate joint observations over all channels.
-            for joint_obs in iter_product(*(range(c) for c in channel_cards)):
-                # Build joint likelihood p(o | x, θ) over (x, θ) axes.
-                ll = np.ones((n_states,) + component_sizes, dtype=np.float64)
-                for ci, (c, B_c, is_indep) in enumerate(channels):
-                    o_c = joint_obs[ci]
-                    if is_indep:
-                        # B_c shape (n_obs, n_states): broadcast over θ axes.
-                        ll_slice = B_c[o_c]
-                        ll_slice_aligned = ll_slice.reshape(
-                            (n_states,) + (1,) * len(component_sizes),
-                        )
-                    else:
-                        # B_c shape (n_obs, n_states, *b_theta_shape).
-                        B_c_slice = B_c[o_c]
-                        ll_slice_aligned = _align_full_components_np(
-                            B_c_slice, b_factor_specs[c], theta_spec, n_leading=1,
-                        )
-                    ll = ll * ll_slice_aligned
+            for o_outer in range(outer_card):
+                # B_outer_slice shape (n_states, *outer_θ_tail).
+                if B_outer_full is not None:
+                    B_outer_slice = B_outer_full[o_outer]
+                    B_outer_b = B_outer_slice.reshape(
+                        (1,) * n_inner + B_outer_slice.shape
+                    )
+                    B_full = B_inner * B_outer_b
+                else:
+                    B_full = B_inner
 
-                unnorm = ll * predicted_joint  # (n_states, *component_sizes)
-                p_o = unnorm.sum()
-                if p_o < EPSILON:
-                    continue
-                # q(θ | o, a) = marginalise x out of normalised unnorm.
-                q_theta_new = unnorm.sum(axis=0) / p_o  # (*component_sizes,)
-                log_q_theta_new = np.log(q_theta_new + EPSILON)
-                # KL(q_new || q_static) = sum q_new (log q_new - log q_static).
-                kl = float(
-                    (q_theta_new * (log_q_theta_new - log_q_static)).sum()
+                # unnorm[*inner_obs, x, *θ] = B_full · predicted_joint.
+                unnorm = B_full * pj_inner_b
+                state_axis = n_inner
+                theta_axes = tuple(range(n_inner + 1, n_inner + 1 + n_components))
+
+                p_o = unnorm.sum(axis=(state_axis,) + theta_axes)
+                q_theta_unnorm = unnorm.sum(axis=state_axis)
+
+                valid = p_o >= EPSILON
+                safe_p_o = np.where(valid, p_o, 1.0)
+                q_theta_new = q_theta_unnorm / safe_p_o.reshape(
+                    p_o.shape + (1,) * n_components
                 )
-                # Clamp negative KL (numerical noise on small distributions).
-                if kl < 0.0:
-                    kl = 0.0
-                info_gain[a] += p_o * kl
+                log_q_theta_new = np.log(q_theta_new + EPSILON)
+                kl_per = (
+                    q_theta_new * (log_q_theta_new - log_q_static_b)
+                ).sum(axis=tuple(range(n_inner, n_inner + n_components)))
+                # Clamp float noise; zero invalid obs (matches the old
+                # `if p_o < EPSILON: continue` and `if kl < 0: kl = 0`).
+                kl_per = np.maximum(kl_per, 0.0)
+                kl_per = np.where(valid, kl_per, 0.0)
+
+                info_gain[a] += (p_o * kl_per).sum()
 
         return info_gain
