@@ -46,13 +46,16 @@ class EpisodeResult:
     n_steps: int
     actions: tuple[int, ...]
     states_visited: tuple[int, ...]
+    observations: tuple[tuple[float, ...], ...]
     probe_visits: int
+    initial_q_static: np.ndarray
     final_q_static: np.ndarray
     posterior_mass_on_true_theta: float
     posterior_entropy: float
     terminal_reward: float
     cumulative_reward: float
     planning_time_s: float
+    terminated_early: bool
 
 
 @dataclass(frozen=True)
@@ -164,9 +167,11 @@ def run_episode(
 
     q_state = _start_q_state_for(env)
     q_static = q_static_init
+    initial_q_static_np = np.asarray(q_static_init).copy()
 
     actions: list[int] = []
     states_visited: list[int] = [env.agent_state]
+    observations: list[list[float]] = []
     # Count distinct probe *cells* visited, not distinct probe states.
     # In spatial envs (MiniGridDoorCodeEnv) one probe cell maps to many
     # state indices across heading/stage, so adding raw states would
@@ -211,6 +216,7 @@ def run_episode(
         terminal_reward = env_step.reward
         cumulative_reward += float(env_step.reward)
         obs = jnp.asarray(env_step.obs, dtype=jnp.float32)
+        observations.append(np.asarray(env_step.obs, dtype=np.float32).tolist())
 
         # Skip the state update if the agent died and learn_on_failure=False.
         # Probe-derived updates from earlier steps in this episode remain.
@@ -248,13 +254,16 @@ def run_episode(
         n_steps=len(actions),
         actions=tuple(actions),
         states_visited=tuple(states_visited),
+        observations=tuple(tuple(o) for o in observations),
         probe_visits=len(probes_visited),
+        initial_q_static=initial_q_static_np,
         final_q_static=q_static_np.copy(),
         posterior_mass_on_true_theta=float(q_static_flat[theta_true]),
         posterior_entropy=_entropy(q_static_flat),
         terminal_reward=float(terminal_reward),
         cumulative_reward=cumulative_reward,
         planning_time_s=planning_time_s,
+        terminated_early=bool(terminated),
     )
 
 
@@ -352,9 +361,11 @@ class OuterLoopResult:
         """Return a JSON-friendly summary (config + per-episode arrays as
         nested lists, plus aggregate curves with mean and 5/95 percentiles).
 
-        Excludes full final_q_static vectors and per-step state histories
-        — those grow O(K! * n_episodes * n_seeds) and are unwieldy for
-        paper-scale runs. Re-run the block if you need them.
+        Also emits a `trajectories` block: per-seed, per-episode list of
+        dicts with the action sequence, observations, states visited,
+        initial / final q(theta), and terminated_early flag. Replay-
+        sufficient: with `inference/state_inference.py.bayesian_state_update`
+        these reproduce every per-step belief without rerunning the planner.
         """
         per_episode = {
             "success": self.success.tolist(),
@@ -385,6 +396,20 @@ class OuterLoopResult:
             posterior_mass_true=self.posterior_mass_true,
             terminal_reward=self.terminal_reward,
         )
+        trajectories = [
+            [
+                {
+                    "actions": list(ep.actions),
+                    "observations": [list(o) for o in ep.observations],
+                    "states_visited": list(ep.states_visited),
+                    "initial_q_static": np.asarray(ep.initial_q_static).reshape(-1).tolist(),
+                    "final_q_static": np.asarray(ep.final_q_static).reshape(-1).tolist(),
+                    "terminated_early": bool(ep.terminated_early),
+                }
+                for ep in block.episodes
+            ]
+            for block in self.blocks
+        ]
         return {
             "config": self.config,
             "n_seeds": self.n_seeds,
@@ -393,6 +418,7 @@ class OuterLoopResult:
             "per_episode": per_episode,
             "curves": curves,
             "derived": derived,
+            "trajectories": trajectories,
         }
 
 

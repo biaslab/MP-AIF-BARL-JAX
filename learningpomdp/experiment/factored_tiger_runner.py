@@ -220,6 +220,8 @@ class FactoredTigerEpisodeResult:
     n_steps: int
     actions: tuple[int, ...]
     states_visited: tuple[int, ...]
+    observations: tuple[tuple[float, ...], ...]
+    initial_q_static: np.ndarray
     final_q_static: np.ndarray
     cumulative_reward: float
     n_listens: int
@@ -235,6 +237,7 @@ class FactoredTigerEpisodeResult:
     posterior_entropy_persistent: float
     posterior_entropy_episodic: float
     planning_time_s: float
+    terminated_early: bool
 
 
 @dataclass(frozen=True)
@@ -285,15 +288,18 @@ def run_episode(
 
     q_state = _start_q_state_for(env)
     q_static = q_static_init
+    initial_q_static_np = np.asarray(q_static_init).copy()
 
     actions: list[int] = []
     states_visited: list[int] = [env.agent_state]
+    observations: list[list[float]] = []
     cumulative_reward = 0.0
     n_listens = 0
     n_opens = 0
     n_safe_opens = 0
     n_tiger_opens = 0
     planning_time_s = 0.0
+    terminated = False
 
     for step in range(max_steps):
         if clip_horizon:
@@ -341,6 +347,7 @@ def run_episode(
                     n_tiger_opens += 1
 
         obs = jnp.asarray(env_step.obs, dtype=jnp.float32)
+        observations.append(np.asarray(env_step.obs, dtype=np.float32).tolist())
         action_onehot = jnp.zeros(n_actions, dtype=jnp.float32).at[action].set(1.0)
         q_state, q_static = bayesian_state_update(
             q_state, q_static, T, log_B_list, obs, action_onehot,
@@ -353,6 +360,10 @@ def run_episode(
             planner.post_step_update(
                 q_state, q_static, env_step.reward, env_step.terminated,
             )
+
+        if env_step.terminated:
+            terminated = True
+            break
 
     q_static_np = np.asarray(q_static)
     ep_components = tuple(
@@ -370,6 +381,8 @@ def run_episode(
         n_steps=len(actions),
         actions=tuple(actions),
         states_visited=tuple(states_visited),
+        observations=tuple(tuple(o) for o in observations),
+        initial_q_static=initial_q_static_np,
         final_q_static=q_static_np.copy(),
         cumulative_reward=float(cumulative_reward),
         n_listens=n_listens,
@@ -380,6 +393,7 @@ def run_episode(
         max_possible_reward=max_possible_reward,
         episode_theta_true=int(episode_theta_true),
         planning_time_s=planning_time_s,
+        terminated_early=bool(terminated),
         **summaries,
     )
 
@@ -518,6 +532,21 @@ class FactoredTigerOuterLoopResult:
         # episodic marginal is meaningless for calibration since it
         # resamples each episode.
         derived = build_derived_metrics(self.posterior_mass_on_persistent_theta)
+        trajectories = [
+            [
+                {
+                    "actions": list(ep.actions),
+                    "observations": [list(o) for o in ep.observations],
+                    "states_visited": list(ep.states_visited),
+                    "initial_q_static": np.asarray(ep.initial_q_static).reshape(-1).tolist(),
+                    "final_q_static": np.asarray(ep.final_q_static).reshape(-1).tolist(),
+                    "episode_theta_true": int(ep.episode_theta_true),
+                    "terminated_early": bool(ep.terminated_early),
+                }
+                for ep in block.episodes
+            ]
+            for block in self.blocks
+        ]
         return {
             "config": self.config,
             "n_seeds": self.n_seeds,
@@ -526,6 +555,7 @@ class FactoredTigerOuterLoopResult:
             "per_episode": per_episode,
             "curves": curves,
             "derived": derived,
+            "trajectories": trajectories,
         }
 
 

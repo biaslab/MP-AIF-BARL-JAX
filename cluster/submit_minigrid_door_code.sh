@@ -12,6 +12,8 @@ N_SHARDS=$(uv run python -c \
     "import yaml; print(yaml.safe_load(open('params.yaml'))['cluster']['minigrid_door_code']['n_shards'])")
 TOTAL_SEEDS=$(uv run python -c \
     "import yaml; print(yaml.safe_load(open('params.yaml'))['minigrid']['runner']['n_seeds'])")
+N_EPISODES=$(uv run python -c \
+    "import yaml; print(yaml.safe_load(open('params.yaml'))['minigrid']['runner']['n_episodes'])")
 if [ "$N_SHARDS" -gt "$TOTAL_SEEDS" ]; then
     echo "  clamping n_shards ${N_SHARDS} -> ${TOTAL_SEEDS} (only ${TOTAL_SEEDS} seeds)"
     N_SHARDS="$TOTAL_SEEDS"
@@ -24,10 +26,25 @@ for planner in "${GPU_PLANNERS[@]}"; do
         echo "  ${planner}: skipped (${OUTPUT} exists)"
         continue
     fi
+    MISSING=$(uv run python cluster/_missing_shards.py \
+        --shard-dir output/minigrid_door_code/shards \
+        --planner "${planner}" \
+        --runner door_code \
+        --n-shards "${N_SHARDS}" \
+        --total-seeds "${TOTAL_SEEDS}" \
+        --n-episodes "${N_EPISODES}")
+    if [ -z "$MISSING" ]; then
+        AJID=$(sbatch --parsable \
+            --job-name="agg-minigrid_door_code-${planner}" \
+            --export="ALL,STAGE=minigrid_door_code,PLANNER=${planner}" \
+            cluster/job_aggregate.sh)
+        echo "  ${planner}: all shards present, aggregate ${AJID}"
+        continue
+    fi
     JID=$(sbatch --parsable \
         --job-name="mg-${planner}" \
         --export="ALL,PLANNER=${planner},N_SHARDS=${N_SHARDS}" \
-        --array="0-$((N_SHARDS - 1))" \
+        --array="${MISSING}" \
         cluster/job_minigrid_door_code.sh)
     AJID=$(sbatch --parsable \
         --job-name="agg-minigrid_door_code-${planner}" \
@@ -35,7 +52,7 @@ for planner in "${GPU_PLANNERS[@]}"; do
         --kill-on-invalid-dep=yes \
         --export="ALL,STAGE=minigrid_door_code,PLANNER=${planner}" \
         cluster/job_aggregate.sh)
-    echo "  ${planner}: array ${JID}, aggregate ${AJID}"
+    echo "  ${planner}: array ${JID} (missing=${MISSING}), aggregate ${AJID}"
 done
 
 echo ""
