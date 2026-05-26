@@ -4,7 +4,7 @@
 #SBATCH --gpus=1
 #SBATCH --cpus-per-task=18
 #SBATCH --mem=64G
-#SBATCH --time=08:00:00
+#SBATCH --time=00:45:00
 #SBATCH --output=logs/minigrid_%x_%A_%a.out
 #SBATCH --error=logs/minigrid_%x_%A_%a.err
 # Required env: PLANNER, N_SHARDS

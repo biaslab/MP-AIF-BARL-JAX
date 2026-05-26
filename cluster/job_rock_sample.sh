@@ -4,7 +4,7 @@
 #SBATCH --gpus=1
 #SBATCH --cpus-per-task=18
 #SBATCH --mem=64G
-#SBATCH --time=12:00:00
+#SBATCH --time=09:00:00
 #SBATCH --output=logs/rock_sample_%x_%A_%a.out
 #SBATCH --error=logs/rock_sample_%x_%A_%a.err
 # Required env: PLANNER, N_SHARDS

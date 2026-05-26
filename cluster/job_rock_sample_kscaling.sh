@@ -4,7 +4,7 @@
 #SBATCH --gpus=1
 #SBATCH --cpus-per-task=18
 #SBATCH --mem=64G
-#SBATCH --time=16:00:00
+#SBATCH --time=09:00:00
 #SBATCH --output=logs/rs_kscaling_%x_%A_%a.out
 #SBATCH --error=logs/rs_kscaling_%x_%A_%a.err
 # Required env: PLANNER, K, N_SHARDS
