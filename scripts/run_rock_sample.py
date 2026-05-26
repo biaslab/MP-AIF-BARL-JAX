@@ -26,6 +26,7 @@ import math
 from functools import partial
 from pathlib import Path
 
+from learningpomdp.experiment.io import is_valid_shard_json
 from learningpomdp.experiment.rock_sample_runner import run_outer_loop
 from learningpomdp.planning.aif_planner import AIFPlanner
 from learningpomdp.planning.bamcp_planner import BAMCPPlanner
@@ -235,6 +236,19 @@ def main() -> None:
             f"(total_seeds={total_seeds}, seeds_per_shard={seeds_per_shard})"
         )
     shard_seed = args.seed + args.shard_index * 1_000_003
+
+    if is_valid_shard_json(
+        args.output,
+        runner="rock_sample",
+        expected_n_seeds=shard_size,
+        expected_n_episodes=args.n_episodes,
+    ):
+        print(
+            f"skip: {args.output} exists and validates "
+            f"(n_seeds={shard_size}, n_episodes={args.n_episodes})",
+            flush=True,
+        )
+        return
 
     env_kwargs = dict(
         K=args.K,

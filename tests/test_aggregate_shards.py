@@ -124,6 +124,74 @@ def test_aggregator_rebuilds_derived_for_factored_envs(tmp_path: Path) -> None:
     assert agg["derived"]["episodes_to_identify"]["median"] == 1.0
 
 
+def test_aggregator_concatenates_trajectories(tmp_path: Path) -> None:
+    """Trajectories — per-seed list of per-episode dicts — must
+    concat along the seed axis without dropping entries or changing
+    order. This is the load-bearing part of the "save every action,
+    recompute metrics later" workflow."""
+    shard_dir = tmp_path / "shards"
+    shard_dir.mkdir()
+
+    def _trajectory(actions: list[int]) -> dict:
+        return {
+            "actions": actions,
+            "observations": [[0.0]] * len(actions),
+            "states_visited": list(range(len(actions) + 1)),
+            "initial_q_static": [0.5, 0.5],
+            "final_q_static": [0.5, 0.5],
+            "terminated_early": False,
+        }
+
+    _write_shard(
+        shard_dir / "aif.shard0.json",
+        posterior_key="posterior_mass_on_true_theta",
+        posterior=[[0.1, 0.2]],
+        seed=0,
+    )
+    _write_shard(
+        shard_dir / "aif.shard1.json",
+        posterior_key="posterior_mass_on_true_theta",
+        posterior=[[0.3, 0.4]],
+        seed=1,
+    )
+    # Inject trajectories into both shards (one seed each, two episodes).
+    for p, marker in [(shard_dir / "aif.shard0.json", 100),
+                       (shard_dir / "aif.shard1.json", 200)]:
+        with p.open() as f:
+            data = json.load(f)
+        data["trajectories"] = [[_trajectory([marker, marker + 1]),
+                                  _trajectory([marker + 2])]]
+        with p.open("w") as f:
+            json.dump(data, f)
+
+    out = tmp_path / "aif.json"
+    agg = _run_aggregator(str(shard_dir / "aif.shard*.json"), out)
+    assert "trajectories" in agg
+    # 2 shards × 1 seed each -> 2 seeds total, preserving shard order.
+    assert len(agg["trajectories"]) == 2
+    assert agg["trajectories"][0][0]["actions"] == [100, 101]
+    assert agg["trajectories"][0][1]["actions"] == [102]
+    assert agg["trajectories"][1][0]["actions"] == [200, 201]
+    assert agg["trajectories"][1][1]["actions"] == [202]
+
+
+def test_aggregator_omits_trajectories_when_legacy_shard(tmp_path: Path) -> None:
+    """If even one shard lacks trajectories (pre-trajectories runner
+    output), the aggregator must produce a valid JSON without the
+    `trajectories` key rather than crash or mix shards."""
+    shard_dir = tmp_path / "shards"
+    shard_dir.mkdir()
+    _write_shard(
+        shard_dir / "aif.shard0.json",
+        posterior_key="posterior_mass_on_true_theta",
+        posterior=[[0.1]],
+        seed=0,
+    )
+    out = tmp_path / "aif.json"
+    agg = _run_aggregator(str(shard_dir / "aif.shard*.json"), out)
+    assert "trajectories" not in agg
+
+
 def test_aggregator_skips_derived_when_no_posterior_key(tmp_path: Path) -> None:
     # Shards without either posterior key (hypothetical future env) get
     # no derived block rather than a crash.

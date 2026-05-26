@@ -132,6 +132,17 @@ def main() -> None:
     for s in shards:
         theta_trues.extend(s.get("theta_trues", []))
 
+    # Trajectories (per-seed list of per-episode dicts) — concat along
+    # the seed axis. Plain list.extend; contents are jagged JSON
+    # (variable per-step length) and don't need numpy round-tripping.
+    # Shards from a pre-trajectories run won't have this key, so skip
+    # rather than fail; the aggregate will simply lack `trajectories`.
+    trajectories: list = []
+    have_trajectories = all("trajectories" in s for s in shards)
+    if have_trajectories:
+        for s in shards:
+            trajectories.extend(s["trajectories"])
+
     total_n_seeds = sum(int(s["n_seeds"]) for s in shards)
 
     # Overwrite `config.n_seeds` with the total so plot_*.py — which read
@@ -148,6 +159,8 @@ def main() -> None:
         "per_episode": per_episode,
         "curves": curves,
     }
+    if have_trajectories:
+        aggregated["trajectories"] = trajectories
 
     # Rebuild `derived` from the aggregated posterior. Per-shard derived
     # blocks would only describe that shard's seed slice; the figures
