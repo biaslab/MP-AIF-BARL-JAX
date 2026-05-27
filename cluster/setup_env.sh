@@ -36,14 +36,20 @@ fi
 
 export UV_PROJECT_ENVIRONMENT="$PROJECT_DIR/.venv-gpu"
 
-# Build (or refresh) the venv from the lockfile. uv sync is fast when
-# already in sync; on compute nodes with no internet it succeeds as long
-# as the venv was prepared on the login node first.
-if [ ! -d "$UV_PROJECT_ENVIRONMENT" ]; then
-    echo "Creating $UV_PROJECT_ENVIRONMENT with --extra gpu ..."
+# Build the venv from the lockfile. Only sync when the venv is absent or a
+# refresh is explicitly requested via FORCE_UV_SYNC: a compute job re-sourcing
+# this on every array task would otherwise hammer the project dir with metadata
+# I/O at startup, and when that dir is on a degraded GPFS mount the simultaneous
+# storm across an array trips node-health checks and the jobs get killed. Build
+# or refresh once on the login node with `FORCE_UV_SYNC=1 source ...` (compute
+# nodes have no internet, so the venv must exist before sbatch regardless).
+if [ ! -d "$UV_PROJECT_ENVIRONMENT" ] || [ -n "${FORCE_UV_SYNC:-}" ]; then
+    echo "Syncing $UV_PROJECT_ENVIRONMENT (with --extra gpu) ..."
+    uv sync --extra gpu --project "$PROJECT_DIR" \
+        || { echo "uv sync --extra gpu failed" >&2; return 1; }
+else
+    echo "Using existing venv $UV_PROJECT_ENVIRONMENT (skipping uv sync; set FORCE_UV_SYNC=1 to refresh)"
 fi
-uv sync --extra gpu --project "$PROJECT_DIR" \
-    || { echo "uv sync --extra gpu failed" >&2; return 1; }
 
 # Surface the venv tools on PATH so plain `python` / `uv run` work.
 export PATH="$UV_PROJECT_ENVIRONMENT/bin:$PATH"

@@ -201,9 +201,15 @@ cluster:
   # core per task). The rock_sample / factored_tiger runners do, so we use
   # fewer fat shards with --workers across seeds. Sharding sized so each
   # CPU job finishes well under 8h at 10000 BAMCP simulations.
+  #
+  # max_concurrent caps simultaneously-running array tasks (SLURM --array=...%N)
+  # so a fresh submission does not dispatch the whole array at once. Limits the
+  # node-startup thundering herd that trips GPFS node-health checks during a
+  # scratch incident. Set it >= n_shards on the long-running rock_sample stages
+  # so their few-but-multi-hour shards still run fully in parallel.
   cpu:
-    door_code: { n_shards: 100 }                   # 1 seed per shard, 1 core
-    minigrid_door_code: { n_shards: 100 }          # 1 seed per shard, 1 core
-    rock_sample: { n_shards: 10, workers: 4 }      # 5 seeds/shard; reduced workers 10→4 after 40G OOM
-    rock_sample_kscaling: { n_shards: 10, workers: 4 }
-    factored_tiger: { n_shards: 20, workers: 2 }   # 5 seeds/shard; reduced workers 10→2 after 20G OOM at K=8
+    door_code: { n_shards: 100, max_concurrent: 20 }          # 1 seed per shard, 1 core
+    minigrid_door_code: { n_shards: 100, max_concurrent: 20 } # 1 seed per shard, 1 core
+    rock_sample: { n_shards: 10, workers: 4, max_concurrent: 10 }      # 5 seeds/shard; reduced workers 10→4 after 40G OOM
+    rock_sample_kscaling: { n_shards: 10, workers: 4, max_concurrent: 10 }
+    factored_tiger: { n_shards: 20, workers: 2, max_concurrent: 8 }   # 5 seeds/shard; reduced workers 10→2 after 20G OOM at K=8

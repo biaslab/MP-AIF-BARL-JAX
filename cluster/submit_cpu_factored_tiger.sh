@@ -12,6 +12,8 @@ N_SHARDS=$(uv run python -c \
     "import yaml; print(yaml.safe_load(open('params.yaml'))['cluster']['cpu']['factored_tiger']['n_shards'])")
 WORKERS=$(uv run python -c \
     "import yaml; print(yaml.safe_load(open('params.yaml'))['cluster']['cpu']['factored_tiger']['workers'])")
+MAX_CONCURRENT=$(uv run python -c \
+    "import yaml; print(yaml.safe_load(open('params.yaml'))['cluster']['cpu']['factored_tiger']['max_concurrent'])")
 TOTAL_SEEDS=$(uv run python -c \
     "import yaml; print(yaml.safe_load(open('params.yaml'))['factored_tiger']['runner']['n_seeds'])")
 N_EPISODES=$(uv run python -c \
@@ -46,7 +48,7 @@ for planner in "${CPU_PLANNERS[@]}"; do
     JID=$(sbatch --parsable \
         --job-name="ft-cpu-${planner}" \
         --export="ALL,PLANNER=${planner},N_SHARDS=${N_SHARDS},WORKERS=${WORKERS}" \
-        --array="${MISSING}" \
+        --array="${MISSING}%${MAX_CONCURRENT}" \
         cluster/job_cpu_factored_tiger.sh)
     AJID=$(sbatch --parsable \
         --job-name="agg-cpu-factored_tiger-${planner}" \

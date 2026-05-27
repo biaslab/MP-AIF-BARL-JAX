@@ -15,6 +15,8 @@ N_SHARDS=$(uv run python -c \
     "import yaml; print(yaml.safe_load(open('params.yaml'))['cluster']['cpu']['rock_sample_kscaling']['n_shards'])")
 WORKERS=$(uv run python -c \
     "import yaml; print(yaml.safe_load(open('params.yaml'))['cluster']['cpu']['rock_sample_kscaling']['workers'])")
+MAX_CONCURRENT=$(uv run python -c \
+    "import yaml; print(yaml.safe_load(open('params.yaml'))['cluster']['cpu']['rock_sample_kscaling']['max_concurrent'])")
 TOTAL_SEEDS=$(uv run python -c \
     "import yaml; print(yaml.safe_load(open('params.yaml'))['rock_sample']['runner']['n_seeds'])")
 N_EPISODES=$(uv run python -c \
@@ -50,7 +52,7 @@ for K in $K_LIST; do
         JID=$(sbatch --parsable \
             --job-name="rsk-cpu-K${K}-${planner}" \
             --export="ALL,PLANNER=${planner},K=${K},N_SHARDS=${N_SHARDS},WORKERS=${WORKERS}" \
-            --array="${MISSING}" \
+            --array="${MISSING}%${MAX_CONCURRENT}" \
             cluster/job_cpu_rock_sample_kscaling.sh)
         AJID=$(sbatch --parsable \
             --job-name="agg-cpu-rsk-K${K}-${planner}" \
