@@ -10,6 +10,8 @@ mkdir -p logs
 CPU_PLANNERS=(belief_q boss bamcp pomcp ids random)
 N_SHARDS=$(uv run python -c \
     "import yaml; print(yaml.safe_load(open('params.yaml'))['cluster']['cpu']['minigrid_door_code']['n_shards'])")
+MAX_CONCURRENT=$(uv run python -c \
+    "import yaml; print(yaml.safe_load(open('params.yaml'))['cluster']['cpu']['minigrid_door_code']['max_concurrent'])")
 TOTAL_SEEDS=$(uv run python -c \
     "import yaml; print(yaml.safe_load(open('params.yaml'))['minigrid']['runner']['n_seeds'])")
 N_EPISODES=$(uv run python -c \
@@ -44,7 +46,7 @@ for planner in "${CPU_PLANNERS[@]}"; do
     JID=$(sbatch --parsable \
         --job-name="mg-cpu-${planner}" \
         --export="ALL,PLANNER=${planner},N_SHARDS=${N_SHARDS}" \
-        --array="${MISSING}" \
+        --array="${MISSING}%${MAX_CONCURRENT}" \
         cluster/job_cpu_minigrid_door_code.sh)
     AJID=$(sbatch --parsable \
         --job-name="agg-cpu-minigrid_door_code-${planner}" \
