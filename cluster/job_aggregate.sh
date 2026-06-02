@@ -7,6 +7,7 @@
 #SBATCH --output=logs/aggregate_%x_%A.out
 #SBATCH --error=logs/aggregate_%x_%A.err
 # Required env: STAGE, PLANNER. For rock_sample_kscaling, also K.
+# For door_code_simscaling, also SIMS.
 #
 # Tiny postprocess job. One instance is submitted per (planner [, K])
 # combination by the submit scripts, with --dependency=afterok on the
@@ -30,6 +31,10 @@ if [ "$STAGE" = "rock_sample_kscaling" ]; then
     K_VAL="${K:?K not set for rock_sample_kscaling}"
     OUT_DIR="output/rock_sample_kscaling/K${K_VAL}"
     LABEL="K=${K_VAL} ${PLANNER}"
+elif [ "$STAGE" = "door_code_simscaling" ]; then
+    SIMS_VAL="${SIMS:?SIMS not set for door_code_simscaling}"
+    OUT_DIR="output/door_code_simscaling/sims${SIMS_VAL}"
+    LABEL="sims=${SIMS_VAL} ${PLANNER}"
 else
     OUT_DIR="output/${STAGE}"
     LABEL="${PLANNER}"

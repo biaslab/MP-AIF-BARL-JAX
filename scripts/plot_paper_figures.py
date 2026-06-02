@@ -150,8 +150,14 @@ def plot_envs(input_root: Path, output_dir: Path) -> None:
             runs, "cumulative_reward", "episode return", reward_ylim,
             output_dir / f"{dirname}_return.pdf",
         )
+        # Oracle is excluded from the mass panel: it plans on a one-hot
+        # at theta-star, so the logged filter mass only measures what a
+        # Bayesian filter would learn from *watching* purely exploitative
+        # behaviour — a reward bound, not an identification baseline.
+        # Random stays: it is a meaningful passive-identification floor.
         _save_panel(
-            runs, mass_metric, r"$q(\theta = \theta^\star)$", (-0.02, 1.02),
+            {n: s for n, s in runs.items() if n != "oracle"},
+            mass_metric, r"$q(\theta = \theta^\star)$", (-0.02, 1.02),
             output_dir / f"{dirname}_mass.pdf",
         )
 

@@ -184,13 +184,22 @@ def main() -> None:
     oracle_run = runs.get("oracle")
     eps_axis = np.arange(n_episodes)
 
+    # Oracle is excluded from the identification panels (mass, Brier,
+    # episodes-to-identify): it plans on a one-hot at theta-star, so the
+    # logged filter mass only measures what a Bayesian filter would learn
+    # from watching purely exploitative behaviour — a reward bound, not
+    # an identification baseline. Random stays (passive-identification
+    # floor).
+    ident_names = [n for n in available if n != "oracle"]
+
     for name in available:
         s = runs[name]
         c = PLANNER_COLORS[name]
         lab = PLANNER_LABELS[name]
         ls = PLANNER_LINESTYLES.get(name, "-")
         _curve_with_band(ax_succ, s, "success", c, lab, linestyle=ls)
-        _curve_with_band(ax_mass, s, "posterior_mass_on_true_theta", c, lab, linestyle=ls)
+        if name in ident_names:
+            _curve_with_band(ax_mass, s, "posterior_mass_on_true_theta", c, lab, linestyle=ls)
         _curve_with_band(ax_probe, s, "probe_visits", c, lab, linestyle=ls)
 
         # Regret: cumsum(oracle.mean - planner_per_seed). Oracle is the
@@ -205,7 +214,7 @@ def main() -> None:
                 ax_regret.fill_between(eps_axis, regret_p05, regret_p95, color=c, alpha=0.15)
 
         # Brier from derived block. Methods only — bounds optional.
-        if "derived" in s:
+        if "derived" in s and name in ident_names:
             _curve_with_band(ax_brier, s, "brier", c, lab, linestyle=ls, group="derived")
 
     ax_succ.set_xlabel("episode within block")
@@ -293,7 +302,7 @@ def main() -> None:
     identify_lo = []
     identify_hi = []
     frac_ids = []
-    for name in available:
+    for name in ident_names:
         d = runs[name].get("derived", {}).get("episodes_to_identify", {})
         med = d.get("median")
         p25 = d.get("p25")
@@ -305,15 +314,17 @@ def main() -> None:
         frac_ids.append(frac)
     identify_med_arr = np.asarray(identify_med, dtype=float)
     yerr = np.vstack([identify_lo, identify_hi])
+    ident_xs = np.arange(len(ident_names))
     ax_identify.bar(
-        xs, np.where(np.isfinite(identify_med_arr), identify_med_arr, 0.0),
-        color=bar_colors, alpha=0.85, yerr=yerr, capsize=3,
+        ident_xs, np.where(np.isfinite(identify_med_arr), identify_med_arr, 0.0),
+        color=[PLANNER_COLORS[n] for n in ident_names], alpha=0.85,
+        yerr=yerr, capsize=3,
     )
     # Annotation offset scales with the axis range so labels stay legible
     # whether identify-medians are small (~1 episode) or large (~tens).
     _y_top = ax_identify.get_ylim()[1]
     _y_offset = 0.02 * _y_top if _y_top > 0 else 0.2
-    for x, frac, med, hi in zip(xs, frac_ids, identify_med_arr, identify_hi):
+    for x, frac, med, hi in zip(ident_xs, frac_ids, identify_med_arr, identify_hi):
         # Annotate only where the bar carries a usable median; otherwise
         # write "0%" so the reader knows no seeds crossed.
         label = f"{int(round(100 * frac))}%" if np.isfinite(med) else "0%"
@@ -322,8 +333,10 @@ def main() -> None:
             x, bar_top + _y_offset,
             label, ha="center", fontsize=8, color="black",
         )
-    ax_identify.set_xticks(xs)
-    ax_identify.set_xticklabels(labs, rotation=30, ha="right")
+    ax_identify.set_xticks(ident_xs)
+    ax_identify.set_xticklabels(
+        [PLANNER_LABELS[n] for n in ident_names], rotation=30, ha="right",
+    )
     ax_identify.set_ylabel("episodes until q(θ*) ≥ 0.9")
     ax_identify.set_title("Sample efficiency (median + IQR)")
     ax_identify.grid(True, alpha=0.3, axis="y")

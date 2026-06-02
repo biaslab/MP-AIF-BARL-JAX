@@ -78,6 +78,71 @@ stages:
     outs:
       - output/door_code/figure.pdf
 
+  # BAMCP sims-budget ablation — sweep MCTS rollouts per plan() call
+  # around the canonical 10000 (Guez 2012 paper-grade norm) to show the
+  # door-code 0.00 flatline is budget-invariant, not a simulation-budget
+  # artifact. BAMCP only: BOSS, IDS and POMCP inherit their action
+  # values from the same MCTS machinery. Output JSONs live at
+  # output/door_code_simscaling/sims<sims>/bamcp.json.
+  door_code_simscaling:
+    matrix:
+      sims: ${door_code_simscaling.sims_sweep}
+    cmd: >-
+      uv run python scripts/run_door_code.py
+      --planner bamcp
+      --K ${env.K}
+      --lock-length ${env.lock_length}
+      --probe-noise ${env.probe_noise}
+      --n-seeds ${door_code_simscaling.n_seeds}
+      --n-episodes ${runner.n_episodes}
+      --max-steps ${runner.max_steps}
+      --horizon ${runner.horizon}
+      --seed ${runner.seed}
+      --planner-iterations ${planner.iterations}
+      --planner-damping ${planner.damping}
+      --q-lr ${planner.q_lr}
+      --q-epsilon ${planner.q_epsilon}
+      --q-gamma ${planner.q_gamma}
+      --boss-n-samples ${planner.boss_n_samples}
+      --bamcp-n-simulations ${item.sims}
+      --bamcp-depth ${planner.bamcp_depth}
+      --bamcp-ucb-c ${planner.bamcp_ucb_c}
+      --bamcp-gamma ${planner.bamcp_gamma}
+      --ids-bamcp-n-simulations ${planner.ids_bamcp_n_simulations}
+      --ids-epsilon-info ${planner.ids_epsilon_info}
+      --learn-on-failure ${runner.learn_on_failure}
+      --clip-horizon ${runner.clip_horizon}
+      --output output/door_code_simscaling/sims${item.sims}/bamcp.json
+    deps:
+      - scripts/run_door_code.py
+      - learningpomdp/
+    params:
+      - env
+      - runner
+      - planner
+      - door_code_simscaling
+    outs:
+      - output/door_code_simscaling/sims${item.sims}/bamcp.json
+
+  # Note: figure.pdf is a SIBLING of the per-sims subdirectories (same
+  # DVC overlapping deps/outs constraint as plot_rock_sample_kscaling).
+  # The sims<N> deps mirror door_code_simscaling.sims_sweep; extend both
+  # together.
+  plot_door_code_simscaling:
+    cmd: >-
+      uv run python scripts/plot_door_code_simscaling.py
+      --input-dir output/door_code_simscaling
+      --output output/door_code_simscaling/figure.pdf
+    deps:
+      - scripts/plot_door_code_simscaling.py
+      - output/door_code_simscaling/sims1000/bamcp.json
+      - output/door_code_simscaling/sims10000/bamcp.json
+      - output/door_code_simscaling/sims40000/bamcp.json
+    params:
+      - door_code_simscaling.sims_sweep
+    outs:
+      - output/door_code_simscaling/figure.pdf
+
   # M2 — Farama-MiniGrid spatial sibling. Same planner slate as M1
   # (the planners are environment-agnostic; they consume T/B/goal),
   # one (K, grid_size) config; all env knobs come from params.yaml's
