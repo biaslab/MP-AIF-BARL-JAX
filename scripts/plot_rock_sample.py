@@ -174,10 +174,16 @@ def main() -> None:
             ax_episodic, s, "posterior_entropy_episodic", c, lab,
             linestyle=ls,
         )
-        _curve_with_band(
-            ax_mass, s, "posterior_mass_on_persistent_theta", c, lab,
-            linestyle=ls,
-        )
+        # Oracle is excluded from the identification panels (mass, Brier):
+        # it plans on a one-hot at theta-star, so the logged filter mass
+        # only measures what a Bayesian filter would learn from watching
+        # purely exploitative behaviour — a reward bound, not an
+        # identification baseline. Random stays (passive floor).
+        if name != "oracle":
+            _curve_with_band(
+                ax_mass, s, "posterior_mass_on_persistent_theta", c, lab,
+                linestyle=ls,
+            )
         _curve_with_band(ax_good, s, "n_good_sampled", c, lab, linestyle=ls)
         _curve_with_band(ax_bad, s, "n_bad_sampled", c, lab, linestyle=ls)
         _curve_with_band(
@@ -192,7 +198,7 @@ def main() -> None:
         if ls == "-":
             ax_regret.fill_between(eps_axis, regret_p05, regret_p95, color=c, alpha=0.15)
 
-        if "derived" in s:
+        if "derived" in s and name != "oracle":
             _curve_with_band(ax_brier, s, "brier", c, lab, linestyle=ls, group="derived")
 
     ax_reward.set_xlabel("episode within block")

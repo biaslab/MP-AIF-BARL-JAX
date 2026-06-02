@@ -182,6 +182,15 @@ factored_tiger:
     ids_bamcp_n_simulations: 10000
     ids_epsilon_info: 1.0e-6
 
+# BAMCP sims-budget ablation on door_code — shows the 0.00 flatline is
+# budget-invariant around the canonical 10000 (Guez 2012 norm). BAMCP
+# only: BOSS, IDS and POMCP inherit their action values from the same
+# MCTS machinery. Reduced seed count (vs runner.n_seeds=100) keeps the
+# 40000-sims arm cluster-feasible.
+door_code_simscaling:
+  sims_sweep: [1000, 10000, 40000]
+  n_seeds: 25
+
 # Snellius cluster — number of SLURM array tasks (= shards) per stage.
 # Each shard runs ceil(n_seeds / n_shards) seeds with an independent base
 # RNG; scripts/aggregate_shards.py stitches the per-shard JSONs into a
@@ -209,6 +218,7 @@ cluster:
   # so their few-but-multi-hour shards still run fully in parallel.
   cpu:
     door_code: { n_shards: 100, max_concurrent: 20 }          # 1 seed per shard, 1 core
+    door_code_simscaling: { n_shards: 25, max_concurrent: 20 } # 1 seed per shard, 1 core
     minigrid_door_code: { n_shards: 100, max_concurrent: 20 } # 1 seed per shard, 1 core
     rock_sample: { n_shards: 10, workers: 4, max_concurrent: 10 }      # 5 seeds/shard; reduced workers 10→4 after 40G OOM
     rock_sample_kscaling: { n_shards: 10, workers: 4, max_concurrent: 10 }
