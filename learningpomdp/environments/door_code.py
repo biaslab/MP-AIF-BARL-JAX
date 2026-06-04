@@ -434,6 +434,10 @@ class DoorCodeEnv:
             lock_length cells of pi in order.
         goal: optional override for the goal preference tensor with
             shape (n_states, n_static). If None, uses create_goal.
+        success_logit: goal-prior logit on the SUCCESS state (preference
+            strength). Ignored when `goal` is given.
+        failure_logit: goal-prior logit on the FAILURE state (cost of
+            failure). Ignored when `goal` is given.
         obs_seed: seed for the env's stochastic-emission RNG.
     """
 
@@ -446,6 +450,8 @@ class DoorCodeEnv:
         lock_length: int = 1,
         lock_doors_fn: Callable[[tuple[int, ...]], tuple[int, ...]] | None = None,
         goal: np.ndarray | None = None,
+        success_logit: float = 4.0,
+        failure_logit: float = -4.0,
         obs_seed: int | None = 0,
     ) -> None:
         if K < 2:
@@ -505,7 +511,10 @@ class DoorCodeEnv:
             K, self._partition_table, probe_noise=probe_noise, L=lock_length,
         )
         if goal is None:
-            self._goal = create_goal(K, M, L=lock_length)
+            self._goal = create_goal(
+                K, M, success_logit=success_logit,
+                failure_logit=failure_logit, L=lock_length,
+            )
         else:
             expected_shape = (self.n_states, self.n_static)
             if goal.shape != expected_shape:

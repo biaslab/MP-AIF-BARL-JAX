@@ -6,10 +6,11 @@ Per-episode metric arrays plus mean / 5th / 95th percentile curves are
 written as JSON. tqdm shows progress over outer seeds.
 
 Open env knobs (see DoorCodeEnv docstring): partitions, lock_doors_fn,
-goal. Not currently wired through CLI flags — edit this script for
-ablations on those axes. Standard config knobs (K, M, lock_length,
-probe_noise, max_steps, horizon, n_seeds, n_episodes, seed,
-learn_on_failure) ARE on the CLI and tracked by params.yaml/dvc.yaml.
+full goal-tensor override. Not currently wired through CLI flags — edit
+this script for ablations on those axes. Standard config knobs (K, M,
+lock_length, probe_noise, success_logit, failure_logit, max_steps,
+horizon, n_seeds, n_episodes, seed, learn_on_failure) ARE on the CLI
+and tracked by params.yaml/dvc.yaml.
 
 Example:
 
@@ -190,6 +191,12 @@ def main() -> None:
                         help="number of doors that must be opened in sequence")
     parser.add_argument("--probe-noise", type=float, default=0.2,
                         help="per-probe bit-flip probability in [0, 0.5]")
+    parser.add_argument("--success-logit", type=float, default=4.0,
+                        help="goal-prior logit on the SUCCESS state "
+                             "(preference strength; door_code.create_goal)")
+    parser.add_argument("--failure-logit", type=float, default=-4.0,
+                        help="goal-prior logit on the FAILURE state "
+                             "(cost of failure; door_code.create_goal)")
 
     # ---- Runner ----
     parser.add_argument("--max-steps", type=int, default=2,
@@ -263,6 +270,7 @@ def main() -> None:
 
     env_kwargs = dict(
         K=args.K, probe_noise=args.probe_noise, lock_length=args.lock_length,
+        success_logit=args.success_logit, failure_logit=args.failure_logit,
     )
     if args.M is not None:
         env_kwargs["M"] = args.M
@@ -277,7 +285,9 @@ def main() -> None:
     clip_horizon = args.clip_horizon == "true"
     print(
         f"planner={args.planner}  K={args.K}  M={M}  L={args.lock_length}  "
-        f"probe_noise={args.probe_noise}  max_steps={args.max_steps}  "
+        f"probe_noise={args.probe_noise}  "
+        f"goal_logits=({args.success_logit}, {args.failure_logit})  "
+        f"max_steps={args.max_steps}  "
         f"horizon={args.horizon}  n_episodes={args.n_episodes}  "
         f"n_seeds={shard_size}/{total_seeds} "
         f"(shard {args.shard_index}/{args.n_shards}, base seed={shard_seed})  "

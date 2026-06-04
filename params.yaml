@@ -191,6 +191,17 @@ door_code_simscaling:
   sims_sweep: [1000, 10000, 40000]
   n_seeds: 25
 
+# Goal-prior preference ablation on door_code — AIF only (the sample-
+# based baselines ignore the goal prior and plan on env reward). Sweeps
+# the two free parameters of door_code.create_goal: success_logit
+# (preference strength) and failure_logit (cost of failure). The
+# (4, -4) cell reproduces the canonical goal prior at reduced seed
+# count, same convention as door_code_simscaling.
+door_code_preference:
+  success_logits: [1, 2, 4, 8]
+  failure_logits: [-1, -2, -4, -8]
+  n_seeds: 25
+
 # Snellius cluster — number of SLURM array tasks (= shards) per stage.
 # Each shard runs ceil(n_seeds / n_shards) seeds with an independent base
 # RNG; scripts/aggregate_shards.py stitches the per-shard JSONs into a

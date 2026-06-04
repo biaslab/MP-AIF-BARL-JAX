@@ -143,6 +143,78 @@ stages:
     outs:
       - output/door_code_simscaling/figure.pdf
 
+  # Goal-prior preference ablation — 4x4 grid over the two free
+  # parameters of door_code.create_goal (success_logit x failure_logit),
+  # AIF only: the sample-based baselines ignore the goal prior and plan
+  # on env reward, so there is nothing to sweep for them. The
+  # (succ=4, fail=-4) cell reproduces the canonical goal prior at
+  # door_code_preference.n_seeds. Output JSONs live at
+  # output/door_code_preference/succ<S>_fail<F>/aif.json.
+  door_code_preference:
+    matrix:
+      succ: ${door_code_preference.success_logits}
+      fail: ${door_code_preference.failure_logits}
+    cmd: >-
+      uv run python scripts/run_door_code.py
+      --planner aif
+      --K ${env.K}
+      --lock-length ${env.lock_length}
+      --probe-noise ${env.probe_noise}
+      --success-logit ${item.succ}
+      --failure-logit ${item.fail}
+      --n-seeds ${door_code_preference.n_seeds}
+      --n-episodes ${runner.n_episodes}
+      --max-steps ${runner.max_steps}
+      --horizon ${runner.horizon}
+      --seed ${runner.seed}
+      --planner-iterations ${planner.iterations}
+      --planner-damping ${planner.damping}
+      --learn-on-failure ${runner.learn_on_failure}
+      --clip-horizon ${runner.clip_horizon}
+      --output output/door_code_preference/succ${item.succ}_fail${item.fail}/aif.json
+    deps:
+      - scripts/run_door_code.py
+      - learningpomdp/
+    params:
+      - env
+      - runner
+      - planner
+      - door_code_preference
+    outs:
+      - output/door_code_preference/succ${item.succ}_fail${item.fail}/aif.json
+
+  # Note: figure.pdf is a SIBLING of the per-cell subdirectories (same
+  # DVC overlapping deps/outs constraint as plot_door_code_simscaling).
+  # The succ<S>_fail<F> deps mirror door_code_preference.{success_logits,
+  # failure_logits}; extend both together.
+  plot_door_code_preference:
+    cmd: >-
+      uv run python scripts/plot_door_code_preference.py
+      --input-dir output/door_code_preference
+      --output output/door_code_preference/figure.pdf
+    deps:
+      - scripts/plot_door_code_preference.py
+      - output/door_code_preference/succ1_fail-1/aif.json
+      - output/door_code_preference/succ1_fail-2/aif.json
+      - output/door_code_preference/succ1_fail-4/aif.json
+      - output/door_code_preference/succ1_fail-8/aif.json
+      - output/door_code_preference/succ2_fail-1/aif.json
+      - output/door_code_preference/succ2_fail-2/aif.json
+      - output/door_code_preference/succ2_fail-4/aif.json
+      - output/door_code_preference/succ2_fail-8/aif.json
+      - output/door_code_preference/succ4_fail-1/aif.json
+      - output/door_code_preference/succ4_fail-2/aif.json
+      - output/door_code_preference/succ4_fail-4/aif.json
+      - output/door_code_preference/succ4_fail-8/aif.json
+      - output/door_code_preference/succ8_fail-1/aif.json
+      - output/door_code_preference/succ8_fail-2/aif.json
+      - output/door_code_preference/succ8_fail-4/aif.json
+      - output/door_code_preference/succ8_fail-8/aif.json
+    params:
+      - door_code_preference
+    outs:
+      - output/door_code_preference/figure.pdf
+
   # M2 — Farama-MiniGrid spatial sibling. Same planner slate as M1
   # (the planners are environment-agnostic; they consume T/B/goal),
   # one (K, grid_size) config; all env knobs come from params.yaml's

@@ -1541,3 +1541,1071 @@ stages:
       hash: md5
       md5: c0857253f9eaebf2bdbb76ea0f09d9e1
       size: 34967
+  door_code_preference@2--4:
+    cmd: uv run python scripts/run_door_code.py --planner aif --K 6 
+      --lock-length 4 --probe-noise 0.2 --success-logit 2 --failure-logit -4 
+      --n-seeds 25 --n-episodes 25 --max-steps 16 --horizon 8 --seed 0 
+      --planner-iterations 70 --planner-damping 0.9 --learn-on-failure false 
+      --clip-horizon true --output 
+      output/door_code_preference/succ2_fail-4/aif.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: d96865a96916e454d96cd42f6329bf96.dir
+      size: 678611
+      nfiles: 64
+    - path: scripts/run_door_code.py
+      hash: md5
+      md5: dda5648ff2f5b8904880465d214c2e54
+      size: 14522
+    params:
+      params.yaml:
+        door_code_preference:
+          success_logits:
+          - 1
+          - 2
+          - 4
+          - 8
+          failure_logits:
+          - -1
+          - -2
+          - -4
+          - -8
+          n_seeds: 25
+        env:
+          K: 6
+          lock_length: 4
+          probe_noise: 0.2
+        planner:
+          iterations: 70
+          damping: 0.9
+          q_lr: 0.2
+          q_epsilon: 0.2
+          q_gamma: 0.99
+          boss_n_samples: 10
+          bamcp_n_simulations: 10000
+          bamcp_depth: 6
+          bamcp_ucb_c: 1.0
+          bamcp_gamma: 0.99
+          ids_bamcp_n_simulations: 10000
+          ids_epsilon_info: 1e-06
+        runner:
+          n_seeds: 100
+          n_episodes: 25
+          max_steps: 16
+          horizon: 8
+          clip_horizon: true
+          seed: 0
+          learn_on_failure: false
+    outs:
+    - path: output/door_code_preference/succ2_fail-4/aif.json
+      hash: md5
+      md5: e4c27fe13a26c2f185a8ebad20cf0f76
+      size: 31397639
+  door_code_preference@2--8:
+    cmd: uv run python scripts/run_door_code.py --planner aif --K 6 
+      --lock-length 4 --probe-noise 0.2 --success-logit 2 --failure-logit -8 
+      --n-seeds 25 --n-episodes 25 --max-steps 16 --horizon 8 --seed 0 
+      --planner-iterations 70 --planner-damping 0.9 --learn-on-failure false 
+      --clip-horizon true --output 
+      output/door_code_preference/succ2_fail-8/aif.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: d96865a96916e454d96cd42f6329bf96.dir
+      size: 678611
+      nfiles: 64
+    - path: scripts/run_door_code.py
+      hash: md5
+      md5: dda5648ff2f5b8904880465d214c2e54
+      size: 14522
+    params:
+      params.yaml:
+        door_code_preference:
+          success_logits:
+          - 1
+          - 2
+          - 4
+          - 8
+          failure_logits:
+          - -1
+          - -2
+          - -4
+          - -8
+          n_seeds: 25
+        env:
+          K: 6
+          lock_length: 4
+          probe_noise: 0.2
+        planner:
+          iterations: 70
+          damping: 0.9
+          q_lr: 0.2
+          q_epsilon: 0.2
+          q_gamma: 0.99
+          boss_n_samples: 10
+          bamcp_n_simulations: 10000
+          bamcp_depth: 6
+          bamcp_ucb_c: 1.0
+          bamcp_gamma: 0.99
+          ids_bamcp_n_simulations: 10000
+          ids_epsilon_info: 1e-06
+        runner:
+          n_seeds: 100
+          n_episodes: 25
+          max_steps: 16
+          horizon: 8
+          clip_horizon: true
+          seed: 0
+          learn_on_failure: false
+    outs:
+    - path: output/door_code_preference/succ2_fail-8/aif.json
+      hash: md5
+      md5: 70524dba2224ce7f5e68a5cbda900c41
+      size: 31404124
+  door_code_preference@4--8:
+    cmd: uv run python scripts/run_door_code.py --planner aif --K 6 
+      --lock-length 4 --probe-noise 0.2 --success-logit 4 --failure-logit -8 
+      --n-seeds 25 --n-episodes 25 --max-steps 16 --horizon 8 --seed 0 
+      --planner-iterations 70 --planner-damping 0.9 --learn-on-failure false 
+      --clip-horizon true --output 
+      output/door_code_preference/succ4_fail-8/aif.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: d96865a96916e454d96cd42f6329bf96.dir
+      size: 678611
+      nfiles: 64
+    - path: scripts/run_door_code.py
+      hash: md5
+      md5: dda5648ff2f5b8904880465d214c2e54
+      size: 14522
+    params:
+      params.yaml:
+        door_code_preference:
+          success_logits:
+          - 1
+          - 2
+          - 4
+          - 8
+          failure_logits:
+          - -1
+          - -2
+          - -4
+          - -8
+          n_seeds: 25
+        env:
+          K: 6
+          lock_length: 4
+          probe_noise: 0.2
+        planner:
+          iterations: 70
+          damping: 0.9
+          q_lr: 0.2
+          q_epsilon: 0.2
+          q_gamma: 0.99
+          boss_n_samples: 10
+          bamcp_n_simulations: 10000
+          bamcp_depth: 6
+          bamcp_ucb_c: 1.0
+          bamcp_gamma: 0.99
+          ids_bamcp_n_simulations: 10000
+          ids_epsilon_info: 1e-06
+        runner:
+          n_seeds: 100
+          n_episodes: 25
+          max_steps: 16
+          horizon: 8
+          clip_horizon: true
+          seed: 0
+          learn_on_failure: false
+    outs:
+    - path: output/door_code_preference/succ4_fail-8/aif.json
+      hash: md5
+      md5: cbbd17225680fec916bf54e2830d0ff5
+      size: 31369537
+  door_code_preference@8--1:
+    cmd: uv run python scripts/run_door_code.py --planner aif --K 6 
+      --lock-length 4 --probe-noise 0.2 --success-logit 8 --failure-logit -1 
+      --n-seeds 25 --n-episodes 25 --max-steps 16 --horizon 8 --seed 0 
+      --planner-iterations 70 --planner-damping 0.9 --learn-on-failure false 
+      --clip-horizon true --output 
+      output/door_code_preference/succ8_fail-1/aif.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: d96865a96916e454d96cd42f6329bf96.dir
+      size: 678611
+      nfiles: 64
+    - path: scripts/run_door_code.py
+      hash: md5
+      md5: dda5648ff2f5b8904880465d214c2e54
+      size: 14522
+    params:
+      params.yaml:
+        door_code_preference:
+          success_logits:
+          - 1
+          - 2
+          - 4
+          - 8
+          failure_logits:
+          - -1
+          - -2
+          - -4
+          - -8
+          n_seeds: 25
+        env:
+          K: 6
+          lock_length: 4
+          probe_noise: 0.2
+        planner:
+          iterations: 70
+          damping: 0.9
+          q_lr: 0.2
+          q_epsilon: 0.2
+          q_gamma: 0.99
+          boss_n_samples: 10
+          bamcp_n_simulations: 10000
+          bamcp_depth: 6
+          bamcp_ucb_c: 1.0
+          bamcp_gamma: 0.99
+          ids_bamcp_n_simulations: 10000
+          ids_epsilon_info: 1e-06
+        runner:
+          n_seeds: 100
+          n_episodes: 25
+          max_steps: 16
+          horizon: 8
+          clip_horizon: true
+          seed: 0
+          learn_on_failure: false
+    outs:
+    - path: output/door_code_preference/succ8_fail-1/aif.json
+      hash: md5
+      md5: d87f4fc2ec0c1b1ea4db2f046a53f2ee
+      size: 31302918
+  door_code_preference@8--8:
+    cmd: uv run python scripts/run_door_code.py --planner aif --K 6 
+      --lock-length 4 --probe-noise 0.2 --success-logit 8 --failure-logit -8 
+      --n-seeds 25 --n-episodes 25 --max-steps 16 --horizon 8 --seed 0 
+      --planner-iterations 70 --planner-damping 0.9 --learn-on-failure false 
+      --clip-horizon true --output 
+      output/door_code_preference/succ8_fail-8/aif.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: d96865a96916e454d96cd42f6329bf96.dir
+      size: 678611
+      nfiles: 64
+    - path: scripts/run_door_code.py
+      hash: md5
+      md5: dda5648ff2f5b8904880465d214c2e54
+      size: 14522
+    params:
+      params.yaml:
+        door_code_preference:
+          success_logits:
+          - 1
+          - 2
+          - 4
+          - 8
+          failure_logits:
+          - -1
+          - -2
+          - -4
+          - -8
+          n_seeds: 25
+        env:
+          K: 6
+          lock_length: 4
+          probe_noise: 0.2
+        planner:
+          iterations: 70
+          damping: 0.9
+          q_lr: 0.2
+          q_epsilon: 0.2
+          q_gamma: 0.99
+          boss_n_samples: 10
+          bamcp_n_simulations: 10000
+          bamcp_depth: 6
+          bamcp_ucb_c: 1.0
+          bamcp_gamma: 0.99
+          ids_bamcp_n_simulations: 10000
+          ids_epsilon_info: 1e-06
+        runner:
+          n_seeds: 100
+          n_episodes: 25
+          max_steps: 16
+          horizon: 8
+          clip_horizon: true
+          seed: 0
+          learn_on_failure: false
+    outs:
+    - path: output/door_code_preference/succ8_fail-8/aif.json
+      hash: md5
+      md5: 080e6abd628ec270d4cf9b2fbe31de9c
+      size: 31302882
+  door_code_preference@4--2:
+    cmd: uv run python scripts/run_door_code.py --planner aif --K 6 
+      --lock-length 4 --probe-noise 0.2 --success-logit 4 --failure-logit -2 
+      --n-seeds 25 --n-episodes 25 --max-steps 16 --horizon 8 --seed 0 
+      --planner-iterations 70 --planner-damping 0.9 --learn-on-failure false 
+      --clip-horizon true --output 
+      output/door_code_preference/succ4_fail-2/aif.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: d96865a96916e454d96cd42f6329bf96.dir
+      size: 678611
+      nfiles: 64
+    - path: scripts/run_door_code.py
+      hash: md5
+      md5: dda5648ff2f5b8904880465d214c2e54
+      size: 14522
+    params:
+      params.yaml:
+        door_code_preference:
+          success_logits:
+          - 1
+          - 2
+          - 4
+          - 8
+          failure_logits:
+          - -1
+          - -2
+          - -4
+          - -8
+          n_seeds: 25
+        env:
+          K: 6
+          lock_length: 4
+          probe_noise: 0.2
+        planner:
+          iterations: 70
+          damping: 0.9
+          q_lr: 0.2
+          q_epsilon: 0.2
+          q_gamma: 0.99
+          boss_n_samples: 10
+          bamcp_n_simulations: 10000
+          bamcp_depth: 6
+          bamcp_ucb_c: 1.0
+          bamcp_gamma: 0.99
+          ids_bamcp_n_simulations: 10000
+          ids_epsilon_info: 1e-06
+        runner:
+          n_seeds: 100
+          n_episodes: 25
+          max_steps: 16
+          horizon: 8
+          clip_horizon: true
+          seed: 0
+          learn_on_failure: false
+    outs:
+    - path: output/door_code_preference/succ4_fail-2/aif.json
+      hash: md5
+      md5: 570b9a594267cd663892deff3f265fce
+      size: 31339889
+  door_code_preference@8--2:
+    cmd: uv run python scripts/run_door_code.py --planner aif --K 6 
+      --lock-length 4 --probe-noise 0.2 --success-logit 8 --failure-logit -2 
+      --n-seeds 25 --n-episodes 25 --max-steps 16 --horizon 8 --seed 0 
+      --planner-iterations 70 --planner-damping 0.9 --learn-on-failure false 
+      --clip-horizon true --output 
+      output/door_code_preference/succ8_fail-2/aif.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: d96865a96916e454d96cd42f6329bf96.dir
+      size: 678611
+      nfiles: 64
+    - path: scripts/run_door_code.py
+      hash: md5
+      md5: dda5648ff2f5b8904880465d214c2e54
+      size: 14522
+    params:
+      params.yaml:
+        door_code_preference:
+          success_logits:
+          - 1
+          - 2
+          - 4
+          - 8
+          failure_logits:
+          - -1
+          - -2
+          - -4
+          - -8
+          n_seeds: 25
+        env:
+          K: 6
+          lock_length: 4
+          probe_noise: 0.2
+        planner:
+          iterations: 70
+          damping: 0.9
+          q_lr: 0.2
+          q_epsilon: 0.2
+          q_gamma: 0.99
+          boss_n_samples: 10
+          bamcp_n_simulations: 10000
+          bamcp_depth: 6
+          bamcp_ucb_c: 1.0
+          bamcp_gamma: 0.99
+          ids_bamcp_n_simulations: 10000
+          ids_epsilon_info: 1e-06
+        runner:
+          n_seeds: 100
+          n_episodes: 25
+          max_steps: 16
+          horizon: 8
+          clip_horizon: true
+          seed: 0
+          learn_on_failure: false
+    outs:
+    - path: output/door_code_preference/succ8_fail-2/aif.json
+      hash: md5
+      md5: 78d5fac6ad3ed6f195d7b6f5945ebfa6
+      size: 31302912
+  door_code_preference@1--4:
+    cmd: uv run python scripts/run_door_code.py --planner aif --K 6 
+      --lock-length 4 --probe-noise 0.2 --success-logit 1 --failure-logit -4 
+      --n-seeds 25 --n-episodes 25 --max-steps 16 --horizon 8 --seed 0 
+      --planner-iterations 70 --planner-damping 0.9 --learn-on-failure false 
+      --clip-horizon true --output 
+      output/door_code_preference/succ1_fail-4/aif.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: d96865a96916e454d96cd42f6329bf96.dir
+      size: 678611
+      nfiles: 64
+    - path: scripts/run_door_code.py
+      hash: md5
+      md5: dda5648ff2f5b8904880465d214c2e54
+      size: 14522
+    params:
+      params.yaml:
+        door_code_preference:
+          success_logits:
+          - 1
+          - 2
+          - 4
+          - 8
+          failure_logits:
+          - -1
+          - -2
+          - -4
+          - -8
+          n_seeds: 25
+        env:
+          K: 6
+          lock_length: 4
+          probe_noise: 0.2
+        planner:
+          iterations: 70
+          damping: 0.9
+          q_lr: 0.2
+          q_epsilon: 0.2
+          q_gamma: 0.99
+          boss_n_samples: 10
+          bamcp_n_simulations: 10000
+          bamcp_depth: 6
+          bamcp_ucb_c: 1.0
+          bamcp_gamma: 0.99
+          ids_bamcp_n_simulations: 10000
+          ids_epsilon_info: 1e-06
+        runner:
+          n_seeds: 100
+          n_episodes: 25
+          max_steps: 16
+          horizon: 8
+          clip_horizon: true
+          seed: 0
+          learn_on_failure: false
+    outs:
+    - path: output/door_code_preference/succ1_fail-4/aif.json
+      hash: md5
+      md5: fe15b9ed23239e2ae01adcc4743b06ce
+      size: 31424976
+  door_code_preference@4--1:
+    cmd: uv run python scripts/run_door_code.py --planner aif --K 6 
+      --lock-length 4 --probe-noise 0.2 --success-logit 4 --failure-logit -1 
+      --n-seeds 25 --n-episodes 25 --max-steps 16 --horizon 8 --seed 0 
+      --planner-iterations 70 --planner-damping 0.9 --learn-on-failure false 
+      --clip-horizon true --output 
+      output/door_code_preference/succ4_fail-1/aif.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: d96865a96916e454d96cd42f6329bf96.dir
+      size: 678611
+      nfiles: 64
+    - path: scripts/run_door_code.py
+      hash: md5
+      md5: dda5648ff2f5b8904880465d214c2e54
+      size: 14522
+    params:
+      params.yaml:
+        door_code_preference:
+          success_logits:
+          - 1
+          - 2
+          - 4
+          - 8
+          failure_logits:
+          - -1
+          - -2
+          - -4
+          - -8
+          n_seeds: 25
+        env:
+          K: 6
+          lock_length: 4
+          probe_noise: 0.2
+        planner:
+          iterations: 70
+          damping: 0.9
+          q_lr: 0.2
+          q_epsilon: 0.2
+          q_gamma: 0.99
+          boss_n_samples: 10
+          bamcp_n_simulations: 10000
+          bamcp_depth: 6
+          bamcp_ucb_c: 1.0
+          bamcp_gamma: 0.99
+          ids_bamcp_n_simulations: 10000
+          ids_epsilon_info: 1e-06
+        runner:
+          n_seeds: 100
+          n_episodes: 25
+          max_steps: 16
+          horizon: 8
+          clip_horizon: true
+          seed: 0
+          learn_on_failure: false
+    outs:
+    - path: output/door_code_preference/succ4_fail-1/aif.json
+      hash: md5
+      md5: 7665b7872cbc815701d8500804b4875e
+      size: 31307755
+  door_code_preference@2--2:
+    cmd: uv run python scripts/run_door_code.py --planner aif --K 6 
+      --lock-length 4 --probe-noise 0.2 --success-logit 2 --failure-logit -2 
+      --n-seeds 25 --n-episodes 25 --max-steps 16 --horizon 8 --seed 0 
+      --planner-iterations 70 --planner-damping 0.9 --learn-on-failure false 
+      --clip-horizon true --output 
+      output/door_code_preference/succ2_fail-2/aif.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: d96865a96916e454d96cd42f6329bf96.dir
+      size: 678611
+      nfiles: 64
+    - path: scripts/run_door_code.py
+      hash: md5
+      md5: dda5648ff2f5b8904880465d214c2e54
+      size: 14522
+    params:
+      params.yaml:
+        door_code_preference:
+          success_logits:
+          - 1
+          - 2
+          - 4
+          - 8
+          failure_logits:
+          - -1
+          - -2
+          - -4
+          - -8
+          n_seeds: 25
+        env:
+          K: 6
+          lock_length: 4
+          probe_noise: 0.2
+        planner:
+          iterations: 70
+          damping: 0.9
+          q_lr: 0.2
+          q_epsilon: 0.2
+          q_gamma: 0.99
+          boss_n_samples: 10
+          bamcp_n_simulations: 10000
+          bamcp_depth: 6
+          bamcp_ucb_c: 1.0
+          bamcp_gamma: 0.99
+          ids_bamcp_n_simulations: 10000
+          ids_epsilon_info: 1e-06
+        runner:
+          n_seeds: 100
+          n_episodes: 25
+          max_steps: 16
+          horizon: 8
+          clip_horizon: true
+          seed: 0
+          learn_on_failure: false
+    outs:
+    - path: output/door_code_preference/succ2_fail-2/aif.json
+      hash: md5
+      md5: 51c80a69c8e00f7c0e971f4af77a9857
+      size: 31394293
+  door_code_preference@8--4:
+    cmd: uv run python scripts/run_door_code.py --planner aif --K 6 
+      --lock-length 4 --probe-noise 0.2 --success-logit 8 --failure-logit -4 
+      --n-seeds 25 --n-episodes 25 --max-steps 16 --horizon 8 --seed 0 
+      --planner-iterations 70 --planner-damping 0.9 --learn-on-failure false 
+      --clip-horizon true --output 
+      output/door_code_preference/succ8_fail-4/aif.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: d96865a96916e454d96cd42f6329bf96.dir
+      size: 678611
+      nfiles: 64
+    - path: scripts/run_door_code.py
+      hash: md5
+      md5: dda5648ff2f5b8904880465d214c2e54
+      size: 14522
+    params:
+      params.yaml:
+        door_code_preference:
+          success_logits:
+          - 1
+          - 2
+          - 4
+          - 8
+          failure_logits:
+          - -1
+          - -2
+          - -4
+          - -8
+          n_seeds: 25
+        env:
+          K: 6
+          lock_length: 4
+          probe_noise: 0.2
+        planner:
+          iterations: 70
+          damping: 0.9
+          q_lr: 0.2
+          q_epsilon: 0.2
+          q_gamma: 0.99
+          boss_n_samples: 10
+          bamcp_n_simulations: 10000
+          bamcp_depth: 6
+          bamcp_ucb_c: 1.0
+          bamcp_gamma: 0.99
+          ids_bamcp_n_simulations: 10000
+          ids_epsilon_info: 1e-06
+        runner:
+          n_seeds: 100
+          n_episodes: 25
+          max_steps: 16
+          horizon: 8
+          clip_horizon: true
+          seed: 0
+          learn_on_failure: false
+    outs:
+    - path: output/door_code_preference/succ8_fail-4/aif.json
+      hash: md5
+      md5: 4249eb7f146fab6a255252d5ed3efb51
+      size: 31302883
+  door_code_preference@1--2:
+    cmd: uv run python scripts/run_door_code.py --planner aif --K 6 
+      --lock-length 4 --probe-noise 0.2 --success-logit 1 --failure-logit -2 
+      --n-seeds 25 --n-episodes 25 --max-steps 16 --horizon 8 --seed 0 
+      --planner-iterations 70 --planner-damping 0.9 --learn-on-failure false 
+      --clip-horizon true --output 
+      output/door_code_preference/succ1_fail-2/aif.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: d96865a96916e454d96cd42f6329bf96.dir
+      size: 678611
+      nfiles: 64
+    - path: scripts/run_door_code.py
+      hash: md5
+      md5: dda5648ff2f5b8904880465d214c2e54
+      size: 14522
+    params:
+      params.yaml:
+        door_code_preference:
+          success_logits:
+          - 1
+          - 2
+          - 4
+          - 8
+          failure_logits:
+          - -1
+          - -2
+          - -4
+          - -8
+          n_seeds: 25
+        env:
+          K: 6
+          lock_length: 4
+          probe_noise: 0.2
+        planner:
+          iterations: 70
+          damping: 0.9
+          q_lr: 0.2
+          q_epsilon: 0.2
+          q_gamma: 0.99
+          boss_n_samples: 10
+          bamcp_n_simulations: 10000
+          bamcp_depth: 6
+          bamcp_ucb_c: 1.0
+          bamcp_gamma: 0.99
+          ids_bamcp_n_simulations: 10000
+          ids_epsilon_info: 1e-06
+        runner:
+          n_seeds: 100
+          n_episodes: 25
+          max_steps: 16
+          horizon: 8
+          clip_horizon: true
+          seed: 0
+          learn_on_failure: false
+    outs:
+    - path: output/door_code_preference/succ1_fail-2/aif.json
+      hash: md5
+      md5: faa64183ca6d0aa26e3d4e450b76b6f6
+      size: 31397622
+  door_code_preference@2--1:
+    cmd: uv run python scripts/run_door_code.py --planner aif --K 6 
+      --lock-length 4 --probe-noise 0.2 --success-logit 2 --failure-logit -1 
+      --n-seeds 25 --n-episodes 25 --max-steps 16 --horizon 8 --seed 0 
+      --planner-iterations 70 --planner-damping 0.9 --learn-on-failure false 
+      --clip-horizon true --output 
+      output/door_code_preference/succ2_fail-1/aif.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: d96865a96916e454d96cd42f6329bf96.dir
+      size: 678611
+      nfiles: 64
+    - path: scripts/run_door_code.py
+      hash: md5
+      md5: dda5648ff2f5b8904880465d214c2e54
+      size: 14522
+    params:
+      params.yaml:
+        door_code_preference:
+          success_logits:
+          - 1
+          - 2
+          - 4
+          - 8
+          failure_logits:
+          - -1
+          - -2
+          - -4
+          - -8
+          n_seeds: 25
+        env:
+          K: 6
+          lock_length: 4
+          probe_noise: 0.2
+        planner:
+          iterations: 70
+          damping: 0.9
+          q_lr: 0.2
+          q_epsilon: 0.2
+          q_gamma: 0.99
+          boss_n_samples: 10
+          bamcp_n_simulations: 10000
+          bamcp_depth: 6
+          bamcp_ucb_c: 1.0
+          bamcp_gamma: 0.99
+          ids_bamcp_n_simulations: 10000
+          ids_epsilon_info: 1e-06
+        runner:
+          n_seeds: 100
+          n_episodes: 25
+          max_steps: 16
+          horizon: 8
+          clip_horizon: true
+          seed: 0
+          learn_on_failure: false
+    outs:
+    - path: output/door_code_preference/succ2_fail-1/aif.json
+      hash: md5
+      md5: e74762e4046c63e1ebf6d24e46f46fa6
+      size: 31379253
+  door_code_preference@1--1:
+    cmd: uv run python scripts/run_door_code.py --planner aif --K 6 
+      --lock-length 4 --probe-noise 0.2 --success-logit 1 --failure-logit -1 
+      --n-seeds 25 --n-episodes 25 --max-steps 16 --horizon 8 --seed 0 
+      --planner-iterations 70 --planner-damping 0.9 --learn-on-failure false 
+      --clip-horizon true --output 
+      output/door_code_preference/succ1_fail-1/aif.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: d96865a96916e454d96cd42f6329bf96.dir
+      size: 678611
+      nfiles: 64
+    - path: scripts/run_door_code.py
+      hash: md5
+      md5: dda5648ff2f5b8904880465d214c2e54
+      size: 14522
+    params:
+      params.yaml:
+        door_code_preference:
+          success_logits:
+          - 1
+          - 2
+          - 4
+          - 8
+          failure_logits:
+          - -1
+          - -2
+          - -4
+          - -8
+          n_seeds: 25
+        env:
+          K: 6
+          lock_length: 4
+          probe_noise: 0.2
+        planner:
+          iterations: 70
+          damping: 0.9
+          q_lr: 0.2
+          q_epsilon: 0.2
+          q_gamma: 0.99
+          boss_n_samples: 10
+          bamcp_n_simulations: 10000
+          bamcp_depth: 6
+          bamcp_ucb_c: 1.0
+          bamcp_gamma: 0.99
+          ids_bamcp_n_simulations: 10000
+          ids_epsilon_info: 1e-06
+        runner:
+          n_seeds: 100
+          n_episodes: 25
+          max_steps: 16
+          horizon: 8
+          clip_horizon: true
+          seed: 0
+          learn_on_failure: false
+    outs:
+    - path: output/door_code_preference/succ1_fail-1/aif.json
+      hash: md5
+      md5: c1637658ef1f58817c76f5de42d776e6
+      size: 31393498
+  door_code_preference@1--8:
+    cmd: uv run python scripts/run_door_code.py --planner aif --K 6 
+      --lock-length 4 --probe-noise 0.2 --success-logit 1 --failure-logit -8 
+      --n-seeds 25 --n-episodes 25 --max-steps 16 --horizon 8 --seed 0 
+      --planner-iterations 70 --planner-damping 0.9 --learn-on-failure false 
+      --clip-horizon true --output 
+      output/door_code_preference/succ1_fail-8/aif.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: d96865a96916e454d96cd42f6329bf96.dir
+      size: 678611
+      nfiles: 64
+    - path: scripts/run_door_code.py
+      hash: md5
+      md5: dda5648ff2f5b8904880465d214c2e54
+      size: 14522
+    params:
+      params.yaml:
+        door_code_preference:
+          success_logits:
+          - 1
+          - 2
+          - 4
+          - 8
+          failure_logits:
+          - -1
+          - -2
+          - -4
+          - -8
+          n_seeds: 25
+        env:
+          K: 6
+          lock_length: 4
+          probe_noise: 0.2
+        planner:
+          iterations: 70
+          damping: 0.9
+          q_lr: 0.2
+          q_epsilon: 0.2
+          q_gamma: 0.99
+          boss_n_samples: 10
+          bamcp_n_simulations: 10000
+          bamcp_depth: 6
+          bamcp_ucb_c: 1.0
+          bamcp_gamma: 0.99
+          ids_bamcp_n_simulations: 10000
+          ids_epsilon_info: 1e-06
+        runner:
+          n_seeds: 100
+          n_episodes: 25
+          max_steps: 16
+          horizon: 8
+          clip_horizon: true
+          seed: 0
+          learn_on_failure: false
+    outs:
+    - path: output/door_code_preference/succ1_fail-8/aif.json
+      hash: md5
+      md5: 9acff69168ab33089f09c87571a7cdca
+      size: 31427640
+  door_code_preference@4--4:
+    cmd: uv run python scripts/run_door_code.py --planner aif --K 6 
+      --lock-length 4 --probe-noise 0.2 --success-logit 4 --failure-logit -4 
+      --n-seeds 25 --n-episodes 25 --max-steps 16 --horizon 8 --seed 0 
+      --planner-iterations 70 --planner-damping 0.9 --learn-on-failure false 
+      --clip-horizon true --output 
+      output/door_code_preference/succ4_fail-4/aif.json
+    deps:
+    - path: learningpomdp/
+      hash: md5
+      md5: d96865a96916e454d96cd42f6329bf96.dir
+      size: 678611
+      nfiles: 64
+    - path: scripts/run_door_code.py
+      hash: md5
+      md5: dda5648ff2f5b8904880465d214c2e54
+      size: 14522
+    params:
+      params.yaml:
+        door_code_preference:
+          success_logits:
+          - 1
+          - 2
+          - 4
+          - 8
+          failure_logits:
+          - -1
+          - -2
+          - -4
+          - -8
+          n_seeds: 25
+        env:
+          K: 6
+          lock_length: 4
+          probe_noise: 0.2
+        planner:
+          iterations: 70
+          damping: 0.9
+          q_lr: 0.2
+          q_epsilon: 0.2
+          q_gamma: 0.99
+          boss_n_samples: 10
+          bamcp_n_simulations: 10000
+          bamcp_depth: 6
+          bamcp_ucb_c: 1.0
+          bamcp_gamma: 0.99
+          ids_bamcp_n_simulations: 10000
+          ids_epsilon_info: 1e-06
+        runner:
+          n_seeds: 100
+          n_episodes: 25
+          max_steps: 16
+          horizon: 8
+          clip_horizon: true
+          seed: 0
+          learn_on_failure: false
+    outs:
+    - path: output/door_code_preference/succ4_fail-4/aif.json
+      hash: md5
+      md5: 635a4819269369ae2317af6a83c9b49e
+      size: 31365810
+  plot_door_code_preference:
+    cmd: uv run python scripts/plot_door_code_preference.py --input-dir 
+      output/door_code_preference --output 
+      output/door_code_preference/figure.pdf
+    deps:
+    - path: output/door_code_preference/succ1_fail-1/aif.json
+      hash: md5
+      md5: c1637658ef1f58817c76f5de42d776e6
+      size: 31393498
+    - path: output/door_code_preference/succ1_fail-2/aif.json
+      hash: md5
+      md5: faa64183ca6d0aa26e3d4e450b76b6f6
+      size: 31397622
+    - path: output/door_code_preference/succ1_fail-4/aif.json
+      hash: md5
+      md5: fe15b9ed23239e2ae01adcc4743b06ce
+      size: 31424976
+    - path: output/door_code_preference/succ1_fail-8/aif.json
+      hash: md5
+      md5: 9acff69168ab33089f09c87571a7cdca
+      size: 31427640
+    - path: output/door_code_preference/succ2_fail-1/aif.json
+      hash: md5
+      md5: e74762e4046c63e1ebf6d24e46f46fa6
+      size: 31379253
+    - path: output/door_code_preference/succ2_fail-2/aif.json
+      hash: md5
+      md5: 51c80a69c8e00f7c0e971f4af77a9857
+      size: 31394293
+    - path: output/door_code_preference/succ2_fail-4/aif.json
+      hash: md5
+      md5: e4c27fe13a26c2f185a8ebad20cf0f76
+      size: 31397639
+    - path: output/door_code_preference/succ2_fail-8/aif.json
+      hash: md5
+      md5: 70524dba2224ce7f5e68a5cbda900c41
+      size: 31404124
+    - path: output/door_code_preference/succ4_fail-1/aif.json
+      hash: md5
+      md5: 7665b7872cbc815701d8500804b4875e
+      size: 31307755
+    - path: output/door_code_preference/succ4_fail-2/aif.json
+      hash: md5
+      md5: 570b9a594267cd663892deff3f265fce
+      size: 31339889
+    - path: output/door_code_preference/succ4_fail-4/aif.json
+      hash: md5
+      md5: 635a4819269369ae2317af6a83c9b49e
+      size: 31365810
+    - path: output/door_code_preference/succ4_fail-8/aif.json
+      hash: md5
+      md5: cbbd17225680fec916bf54e2830d0ff5
+      size: 31369537
+    - path: output/door_code_preference/succ8_fail-1/aif.json
+      hash: md5
+      md5: d87f4fc2ec0c1b1ea4db2f046a53f2ee
+      size: 31302918
+    - path: output/door_code_preference/succ8_fail-2/aif.json
+      hash: md5
+      md5: 78d5fac6ad3ed6f195d7b6f5945ebfa6
+      size: 31302912
+    - path: output/door_code_preference/succ8_fail-4/aif.json
+      hash: md5
+      md5: 4249eb7f146fab6a255252d5ed3efb51
+      size: 31302883
+    - path: output/door_code_preference/succ8_fail-8/aif.json
+      hash: md5
+      md5: 080e6abd628ec270d4cf9b2fbe31de9c
+      size: 31302882
+    - path: scripts/plot_door_code_preference.py
+      hash: md5
+      md5: 3f7978a0ecfbe9f690ead9ea9ef363ad
+      size: 6601
+    params:
+      params.yaml:
+        door_code_preference:
+          success_logits:
+          - 1
+          - 2
+          - 4
+          - 8
+          failure_logits:
+          - -1
+          - -2
+          - -4
+          - -8
+          n_seeds: 25
+    outs:
+    - path: output/door_code_preference/figure.pdf
+      hash: md5
+      md5: 88b0fcb9f31aa0c96641af2641ea4454
+      size: 33178
