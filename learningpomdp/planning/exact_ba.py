@@ -32,6 +32,17 @@ therefore shares the experiment's one filter — a node's belief is
 bit-for-bit the belief the runner would hold after the same history — rather
 than measuring a differently-filtered problem.
 
+"Exact" therefore means *exact given the runners' filter*, and that filter
+runs at JAX's default float32 — this module does not enable
+``jax_enable_x64``. The backup itself is float64, but its inputs are the
+float32 beliefs the experiment actually holds, which is the point of sharing
+the filter: switching the reference to float64 would make it exact for a
+problem no runner solves. So values carry ~float32 relative accuracy
+(~1e-7), and anything downstream that compares them must use a *relative*
+tolerance scaled to the value magnitude — see ``_AgreementProbe`` in
+``scripts/run_exact_reference.py``, where Factored Tiger's ±100 values put
+the float32 noise floor around 1e-5 in absolute terms.
+
 Note that this filter is *factored*: it re-forms ``q(x, θ) = q(x) q(θ)`` at every
 predict step. On both reduced instances that costs nothing, because the
 observation channels pin ``x`` exactly (door_code's ``position`` channel is
@@ -385,7 +396,10 @@ class ExactBAPlanner:
         terminal_states: absorbing states after which no reward accrues
             (door_code's SUCCESS / FAILURE). Empty for bounded-horizon envs.
         gamma: return discount. 1.0 matches the runners' undiscounted
-            ``cumulative_reward`` metric.
+            ``cumulative_reward`` metric. It is deliberately *not* the 0.99
+            the BAMCP baseline discounts its rollouts at, so a value
+            comparison against that arm carries a small objective mismatch on
+            top of the approximation gap — flagged, not silently equalized.
         max_nodes: cap on expanded nodes per episode.
         key_decimals: belief-hash precision — see ``_belief_key``.
     """
@@ -438,10 +452,11 @@ class ExactBAPlanner:
                 "it via plan() (rock_sample / factored_tiger)."
             )
         if self._solver is None:
-            # Once per episode (prepare_episode drops the solver). The
-            # precompute is cheap next to one tree, and rebuilding from the
-            # tensors handed in on this call means the model can never be
-            # stale with respect to them.
+            # Built once per episode (prepare_episode drops the solver), from
+            # the tensors of that episode's *first* plan() call — not on every
+            # call. Sound because T / B_list are fixed within an episode for
+            # every runner here; a runner that re-estimated them mid-episode
+            # would have to drop the solver whenever they changed.
             model = _Model(
                 T, B_list, theta_spec, t_factor_spec, b_factor_specs,
                 table, self._terminal_states,

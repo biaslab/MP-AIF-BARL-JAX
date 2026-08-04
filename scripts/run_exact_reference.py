@@ -39,6 +39,20 @@ hands every planner exactly the number of decisions remaining. That is
 what makes the exact arm a lookahead-parity control rather than a
 differently-configured planner.
 
+Two confounds this stage does *not* remove, stated so they are not read as
+parity:
+
+  - **Discount.** The exact arm and AIF-MP are undiscounted (``--gamma``
+    defaults to 1.0, matching the undiscounted ``cumulative_reward`` the
+    runners report), while BAMCP discounts its rollouts at
+    ``--bamcp-gamma`` 0.99, its canonical value everywhere else in the
+    repo. So the ``bamcp``-vs-exact gap mixes approximation error with a
+    small objective mismatch; the ``aif``-vs-exact gap does not. Neither
+    value is changed here — this is the canonical BAMCP configuration.
+  - **The instance is reduced**, and the reduction is not the canonical
+    benchmark: see ``params.yaml``'s ``exact_reference`` block. Numbers
+    from this stage characterise the reduced instance only.
+
 Example:
 
     uv run python scripts/run_exact_reference.py \\
@@ -51,6 +65,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 from pathlib import Path
 
 import jax.numpy as jnp
@@ -58,9 +73,6 @@ import numpy as np
 
 from learningpomdp.environments.door_code import DoorCodeEnv
 from learningpomdp.experiment import door_code_runner, factored_tiger_runner
-from learningpomdp.experiment.factored_tiger_runner import (
-    _build_factored_tiger_reward_table,
-)
 from learningpomdp.planning.aif_planner import AIFPlanner
 from learningpomdp.planning.bamcp_planner import BAMCPPlanner
 from learningpomdp.planning.exact_ba import ExactBAPlanner
@@ -93,18 +105,31 @@ class _AgreementProbe:
     trajectory and return are AIF-MP's. The exact solver is queried purely
     to record, per decision, whether AIF-MP's argmax action is exactly
     optimal and how much exact value it forgoes when it is not.
+
+    Because both planners run inside one ``plan()`` call, the runner's
+    ``planning_time_s`` for this arm would be AIF-MP *plus* the exact solve.
+    The two are timed separately here and ``_arm_summary`` drops the
+    contaminated field — see ``aif_plan_time_s`` / ``exact_probe_time_s``.
+
+    ``rel_tol`` is the tie tolerance, **relative** to the largest action
+    value at the node: ties here are analytically exact but computed through
+    the runners' float32 filter, so an absolute threshold is meaningless
+    across benchmarks whose values differ by two orders of magnitude
+    (door_code ±1, Factored Tiger ±100) and can only under-count ties.
     """
 
     def __init__(
-        self, aif: AIFPlanner, exact: ExactBAPlanner, tol: float = 1e-9,
+        self, aif: AIFPlanner, exact: ExactBAPlanner, rel_tol: float = 1e-6,
     ) -> None:
         self._aif = aif
         self._exact = exact
-        self._tol = tol
+        self._rel_tol = rel_tol
         self.n_decisions = 0
         self.n_optimal = 0
         self.n_argmax_match = 0
         self.value_regret: list[float] = []
+        self.aif_plan_time_s = 0.0
+        self.exact_probe_time_s = 0.0
 
     def prepare_episode(self, q_static: jnp.ndarray, rng) -> None:
         self._exact.prepare_episode(q_static, rng)
@@ -123,23 +148,34 @@ class _AgreementProbe:
         b_factor_specs=None,
         reward_table=None,
     ):
+        _t0 = time.perf_counter()
         dist = self._aif.plan(
             q_state, q_static, T, B_list, goal, horizon,
             theta_spec=theta_spec, t_factor_spec=t_factor_spec,
             b_factor_specs=b_factor_specs, theta_mask=theta_mask,
         )
+        # Block before stopping the clock, exactly as the runners do, so
+        # AIF-MP's async compute is not charged to the exact solve below.
+        if hasattr(dist, "block_until_ready"):
+            dist.block_until_ready()
+        self.aif_plan_time_s += time.perf_counter() - _t0
+
+        _t1 = time.perf_counter()
         self._exact.plan(
             q_state, q_static, T, B_list, goal, horizon,
             theta_mask=theta_mask, theta_spec=theta_spec,
             t_factor_spec=t_factor_spec, b_factor_specs=b_factor_specs,
             reward_table=reward_table,
         )
+        self.exact_probe_time_s += time.perf_counter() - _t1
+
         values = self._exact.last_action_values
         if values is not None:
             action = int(np.argmax(np.asarray(dist)))
             best = float(values.max())
+            tol = self._rel_tol * max(1.0, float(np.abs(values).max()))
             self.n_decisions += 1
-            self.n_optimal += int(float(values[action]) >= best - self._tol)
+            self.n_optimal += int(float(values[action]) >= best - tol)
             self.n_argmax_match += int(action == int(np.argmax(values)))
             self.value_regret.append(best - float(values[action]))
         return dist
@@ -151,8 +187,14 @@ class _AgreementProbe:
             "n_decisions": self.n_decisions,
             "rate": self.n_optimal / n,
             "argmax_rate": self.n_argmax_match / n,
+            "rel_tol": self._rel_tol,
             "mean_value_regret": float(regret.mean()) if regret.size else 0.0,
             "max_value_regret": float(regret.max()) if regret.size else 0.0,
+            # AIF-MP's own planning cost, and the probe's overhead on top of
+            # it. The runner's per-episode planning_time_s for the aif arm
+            # is the sum of the two, so it is dropped from that arm's summary.
+            "aif_plan_time_s": self.aif_plan_time_s,
+            "exact_probe_time_s": self.exact_probe_time_s,
         }
 
 
@@ -250,10 +292,20 @@ def _exact_planner(args) -> ExactBAPlanner:
     return ExactBAPlanner(gamma=args.gamma, max_nodes=args.max_nodes)
 
 
-def _arm_summary(result) -> dict:
-    """Runner summary minus the trajectory dump (kept out to bound size)."""
+def _arm_summary(result, drop_planning_time: bool = False) -> dict:
+    """Runner summary minus the trajectory dump (kept out to bound size).
+
+    ``drop_planning_time`` removes ``planning_time_s`` for the aif arm, whose
+    ``plan()`` also runs the exact solver: the runner times the whole call,
+    so that field would report AIF-MP plus the probe under AIF-MP's name.
+    The clean split lives in ``action_agreement.aif_plan_time_s`` /
+    ``exact_probe_time_s``.
+    """
     summary = result.to_summary_dict()
     summary.pop("trajectories", None)
+    if drop_planning_time:
+        summary["per_episode"].pop("planning_time_s", None)
+        summary["curves"].pop("planning_time_s", None)
     return summary
 
 
@@ -313,7 +365,10 @@ def main() -> None:
     parser.add_argument("--planner-damping", type=float, default=0.9)
     parser.add_argument("--bamcp-n-simulations", type=int, default=10000)
     parser.add_argument("--bamcp-ucb-c", type=float, default=1.0)
-    parser.add_argument("--bamcp-gamma", type=float, default=0.99)
+    parser.add_argument("--bamcp-gamma", type=float, default=0.99,
+                        help="BAMCP rollout discount; canonical 0.99, left "
+                             "deliberately unequal to --gamma — see the "
+                             "module docstring's confound note")
 
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -395,7 +450,7 @@ def main() -> None:
         },
         "arms": {
             "exact": _arm_summary(exact_result),
-            "aif": _arm_summary(aif_result),
+            "aif": _arm_summary(aif_result, drop_planning_time=True),
             "bamcp": _arm_summary(bamcp_result),
         },
     }
@@ -416,6 +471,10 @@ def main() -> None:
     print(f"  action agreement   {agreement['rate']:.3f} over "
           f"{agreement['n_decisions']} decisions "
           f"(strict argmax {agreement['argmax_rate']:.3f})", flush=True)
+    print(f"  aif arm plan time  aif={agreement['aif_plan_time_s']:.1f}s + "
+          f"exact probe={agreement['exact_probe_time_s']:.1f}s "
+          f"(the arm's planning_time_s is dropped: it is their sum)",
+          flush=True)
     print(f"  mean action-value regret vs exact: "
           f"{agreement['mean_value_regret']:.4f} "
           f"(max {agreement['max_value_regret']:.4f})", flush=True)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import itertools
+
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -110,6 +112,167 @@ def test_one_step_door_code_value_matches_hand_computation():
     np.testing.assert_allclose(values[: env.M], 0.0, atol=1e-6)
     np.testing.assert_allclose(values[env.M:], -1.0 / 3.0, atol=1e-6)
     assert solution.value == pytest.approx(0.0, abs=1e-6)
+
+
+# --- The theta-posterior backup against an independent brute force ----------
+
+
+def _brute_force_value(
+    joint: np.ndarray,
+    T_sa: np.ndarray,
+    B_mats: list[np.ndarray],
+    reward: np.ndarray,
+    remaining: int,
+) -> float:
+    """Exact Bayes-adaptive value, re-derived from scratch.
+
+    Deliberately independent of `exact_ba.py`: its own history recursion, its
+    own Bayes rule (predict through T, multiply the per-channel likelihoods,
+    renormalise), its own float64 arithmetic, and carried on the *joint*
+    q(x, θ) rather than on a factored pair. Nothing here calls the solver.
+
+    Args:
+        joint: (n_states, n_theta) prior over (x, θ).
+        T_sa: (n_states_new, n_states_old, n_actions), θ-independent.
+        B_mats: per channel, (n_obs_c, n_states, n_theta).
+        reward: (n_states, n_actions, n_theta) immediate reward of (x, a, θ).
+        remaining: decisions left.
+    """
+    if remaining <= 0:
+        return 0.0
+    best = -np.inf
+    for action in range(T_sa.shape[-1]):
+        value = float((joint * reward[:, action, :]).sum())
+        if remaining > 1:
+            predicted = np.einsum("ns,st->nt", T_sa[..., action], joint)
+            for obs in itertools.product(*(range(B.shape[0]) for B in B_mats)):
+                posterior = predicted.copy()
+                for c, o in enumerate(obs):
+                    posterior = posterior * B_mats[c][o]
+                prob = posterior.sum()
+                if prob <= 1e-12:
+                    continue
+                value += prob * _brute_force_value(
+                    posterior / prob, T_sa, B_mats, reward, remaining - 1
+                )
+        best = max(best, value)
+    return float(best)
+
+
+def _theta_channel_kwargs(
+    T_sa: np.ndarray, B_probe: np.ndarray, extra_channels: list[np.ndarray]
+) -> dict:
+    """Solver kwargs for a θ-independent T and θ-dependent probe channel."""
+    n_theta = B_probe.shape[-1]
+    return dict(
+        T=jnp.asarray(T_sa, dtype=jnp.float32),
+        B_list=[jnp.asarray(B, dtype=jnp.float32)
+                for B in extra_channels + [B_probe]],
+        theta_spec=ThetaSpec(component_sizes=(n_theta,)),
+        t_factor_spec=FactorSpec(theta_components=()),
+        b_factor_specs=tuple(
+            [FactorSpec(theta_components=()) for _ in extra_channels]
+            + [FactorSpec(theta_components=(0,))]
+        ),
+    )
+
+
+def test_theta_posterior_backup_matches_independent_brute_force():
+    """The one property that makes this solver Bayes-adaptive: q(θ) carried
+    correctly *across* steps. One state, two θ, a noisy θ-dependent probe, so
+    every step's observation reshapes q(θ) and the second and third decisions
+    can only be scored right by backing up through the updated posterior.
+
+    Checked against the brute force above (own enumeration, own Bayes rule)
+    and — so the check has teeth — against the same instance with the probe
+    made uninformative, i.e. the value a solver that dropped the posterior
+    update would return. The optimum must strictly beat it.
+    """
+    # BET_0 pays +1 if θ=0, BET_1 pays +1 if θ=1; both are 0 in expectation
+    # under the uniform prior, so all the value comes from learning θ.
+    T_sa = np.ones((1, 1, 3))
+    B_probe = np.array([[[0.8, 0.3]], [[0.2, 0.7]]])  # (n_obs, n_states, n_theta)
+    reward = np.zeros((1, 3, 2))
+    reward[0, 1, :] = [1.0, -1.0]
+    reward[0, 2, :] = [-1.0, 1.0]
+
+    kwargs = _theta_channel_kwargs(T_sa, B_probe, extra_channels=[])
+    joint = np.full((1, 2), 0.5)
+
+    for remaining in (2, 3):
+        solution = solve_exact(
+            jnp.ones(1, dtype=jnp.float32),
+            jnp.ones(2, dtype=jnp.float32) / 2.0,
+            remaining=remaining,
+            reward_table=reward,
+            **kwargs,
+        )
+        expected = _brute_force_value(joint, T_sa, [B_probe], reward, remaining)
+        assert solution.value == pytest.approx(expected, abs=1e-4), (
+            f"remaining={remaining}"
+        )
+        frozen = _brute_force_value(
+            joint, T_sa, [np.full_like(B_probe, 0.5)], reward, remaining
+        )
+        assert solution.value > frozen + 0.1, (
+            f"remaining={remaining}: value {solution.value} is no better than "
+            f"the no-learning value {frozen}, so the test has no teeth"
+        )
+
+
+def test_action_controlled_information_matches_independent_brute_force():
+    """Same brute force, now with the *action* deciding what is learned.
+
+    Two states: the probe is informative only in LAB, and MOVE is the only
+    way there. So the optimum has to propagate the hyperstate through T and
+    value the information it buys, not just react to observations it gets for
+    free. An identity position channel pins x, which is what keeps the
+    runners' factored filter exact here (see the module docstring), so the
+    joint-belief brute force is the right comparison.
+    """
+    HOME, LAB = 0, 1
+    # actions: MOVE (toggles), BET_0, BET_1 (stay put).
+    T_sa = np.zeros((2, 2, 3))
+    T_sa[LAB, HOME, 0] = 1.0
+    T_sa[HOME, LAB, 0] = 1.0
+    for action in (1, 2):
+        T_sa[HOME, HOME, action] = 1.0
+        T_sa[LAB, LAB, action] = 1.0
+
+    B_position = np.eye(2)                       # (n_obs, n_states), pins x
+    B_probe = np.zeros((2, 2, 2))                # (n_obs, n_states, n_theta)
+    B_probe[:, HOME, :] = 0.5                    # uninformative at home
+    B_probe[0, LAB, :] = [0.9, 0.2]
+    B_probe[1, LAB, :] = [0.1, 0.8]
+
+    reward = np.zeros((2, 3, 2))
+    reward[:, 1, :] = [1.0, -1.0]
+    reward[:, 2, :] = [-1.0, 1.0]
+
+    kwargs = _theta_channel_kwargs(T_sa, B_probe, extra_channels=[B_position])
+    joint = np.zeros((2, 2))
+    joint[HOME, :] = 0.5
+
+    for remaining in (2, 3):
+        solution = solve_exact(
+            jnp.zeros(2, dtype=jnp.float32).at[HOME].set(1.0),
+            jnp.ones(2, dtype=jnp.float32) / 2.0,
+            remaining=remaining,
+            reward_table=reward,
+            **kwargs,
+        )
+        expected = _brute_force_value(
+            joint, T_sa, [B_position[:, :, None] * np.ones(2), B_probe],
+            reward, remaining,
+        )
+        assert solution.value == pytest.approx(expected, abs=1e-4), (
+            f"remaining={remaining}"
+        )
+
+    # Teeth: with three decisions the optimum must be MOVE-then-bet, which is
+    # worth strictly more than any policy that never learns θ (value 0).
+    assert solution.value > 0.1
+    assert int(np.argmax(solution.action_values)) == 0
 
 
 # --- Fully observed instance against plain value iteration ------------------
