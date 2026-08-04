@@ -10,12 +10,26 @@ params.door_code_depth.depth_sweep and plots, per planner:
 `bamcp_depth` bounds the TOTAL simulated lookahead of one MCTS
 simulation (tree descent plus leaf rollout), so it is the tree-search
 family's counterpart to AIF-MP's `runner.horizon`. The dashed vertical
-line marks that horizon: cells to its left give the tree-search planners
-strictly less lookahead than AIF-MP, cells to its right strictly more.
-The curve is what turns "we matched depth to the horizon" from an
-assertion into evidence — if it is flat, the tree-search arms were never
-lookahead-limited and the matched-depth choice is not load-bearing; if
-it rises, the previously unmatched depth was a confound.
+line marks that horizon, and the sweep runs UP TO it, never past it:
+cells left of the line give the tree-search planners strictly less
+lookahead than AIF-MP, and there are no cells to the right because there
+is nothing there to measure. The planner applies
+`max_depth = min(depth, max(horizon, 1))` and `depth` enters nowhere
+else, so any `bamcp_depth > runner.horizon` produces a bit-identical run
+— same actions, same RNG stream. An above-H cell would have drawn a flat
+right tail that was flat *by construction*, which is exactly the reading
+("flat => never lookahead-limited") this ablation is supposed to earn.
+
+The corollary is the stronger fairness argument: matched lookahead is the
+SATURATION POINT of the depth axis, not a tuned parameter. No setting of
+`bamcp_depth` buys the tree-search family more lookahead than AIF-MP's
+horizon, so the matched value is the most generous one available to the
+baselines.
+
+What the measured cells buy: if the curve is flat below H, the
+tree-search arms were never lookahead-limited and the matched-depth
+choice is not load-bearing; if it rises towards H, the previously
+unmatched depth was a real confound.
 
 Usage:
     uv run python scripts/plot_door_code_depth.py \\

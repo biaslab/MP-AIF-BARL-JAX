@@ -19,6 +19,7 @@ import argparse
 import importlib.util
 from pathlib import Path
 
+import numpy as np
 import pytest
 import yaml
 
@@ -149,9 +150,101 @@ def test_planner_seeds_vary_per_shard(script) -> None:
     )
 
 
-def test_depth_sweeps_straddle_the_matched_depth() -> None:
-    """A depth-sensitivity sweep that never crosses the canonical depth
-    cannot show whether the matched choice is load-bearing."""
+# The two runners that build planners through a `planner_factory` (the
+# door_code / minigrid scripts construct a single instance and shard one
+# seed per task instead).
+FACTORY_SCRIPTS = ["run_rock_sample.py", "run_factored_tiger.py"]
+
+# (planner name, which base seed its stream comes from).
+FACTORY_PLANNERS = [
+    ("bamcp", "seed"),
+    ("factored_bamcp", "seed"),
+    ("boss", "seed"),
+    ("ids", "ids_rollout_seed"),
+]
+
+
+def _factory_args(planner: str) -> argparse.Namespace:
+    """Minimal Namespace covering everything `_build_planner_factory` reads."""
+    return argparse.Namespace(
+        planner=planner,
+        seed=0, ids_rollout_seed=7919, shard_index=0,
+        planner_iterations=10, planner_damping=0.9,
+        bamcp_n_simulations=8, bamcp_depth=2,
+        bamcp_ucb_c=1.0, bamcp_gamma=0.99, boss_n_samples=2,
+        rollout_policy="uniform", rollout_epsilon=0.1, rollout_q_lr=0.1,
+        ids_bamcp_n_simulations=8, ids_bamcp_depth=2,
+        ids_epsilon_info=1.0e-6,
+    )
+
+
+def _planner_rng(planner) -> "object":
+    """The MCTS generator: IDS keeps its tree in a composed BAMCP."""
+    return getattr(planner, "_rng", None) or planner._bamcp._rng
+
+
+@pytest.mark.parametrize("script", FACTORY_SCRIPTS)
+@pytest.mark.parametrize("planner, base_attr", FACTORY_PLANNERS)
+def test_planner_streams_vary_per_outer_seed(script, planner, base_attr) -> None:
+    """Each outer-loop seed must get its own MCTS stream.
+
+    `_planner_seeds` fixed the cross-*shard* collision, but the factory
+    bound a single `rollout_seed` and both runners call it once per outer
+    seed — so every seed built `default_rng(<same int>)`, and because the
+    number of draws per plan() call is fixed by n_simulations, even the
+    derived Numba seeds coincided seed-for-seed. The canonical rock_sample
+    and factored_tiger stages are single-shard, so *all* of their seeds
+    shared one MCTS noise stream: the means survive, but the cross-seed
+    ±1.96·SEM understates planner variance, which is the wrong direction to
+    err in a paper arguing AIF-MP beats those baselines.
+
+    Index 0 must stay unshifted, so seed 0 of every shard keeps the stream
+    it had and the shard-level guarantee above is untouched.
+    """
+    module = _load_run_script(script)
+    args = _factory_args(planner)
+    factory = module._build_planner_factory(args)
+
+    draws = [
+        _planner_rng(factory(i)).integers(0, 2**31 - 1, size=4).tolist()
+        for i in range(3)
+    ]
+    assert len({tuple(d) for d in draws}) == len(draws), (
+        f"{script}:{planner}: outer seeds share one planner stream: {draws}"
+    )
+
+    base = getattr(args, base_attr)
+    expected = np.random.default_rng(base).integers(
+        0, 2**31 - 1, size=4,
+    ).tolist()
+    assert draws[0] == expected, (
+        f"{script}:{planner}: seed index 0 no longer reproduces "
+        f"default_rng({base}), so shard 0's canonical stream moved"
+    )
+
+
+def test_depth_sweeps_reach_the_matched_depth_without_exceeding_it() -> None:
+    """A depth sweep must reach the canonical depth and must not go past it.
+
+    Reaching it is what makes the curve informative: without a cell below
+    and a cell at the matched depth, the sweep cannot show whether the
+    tree-search arms are lookahead-limited.
+
+    Not going past it is a correctness requirement, not taste.
+    ``BAMCPPlanner`` uses ``max_depth = min(self.depth, max(horizon, 1))``
+    and ``self.depth`` enters nowhere else — not even the RNG stream — and
+    the horizon handed to ``plan()`` never exceeds ``runner.horizon``. So a
+    cell with ``depth > horizon`` is *bit-identical* to the cell at
+    ``depth == horizon``, and its flat right tail would be flat by
+    construction rather than measured. This test previously mandated such a
+    cell; the earlier ``[2, 4, 6, 8, 12]`` and ``[3, 6, 10, 15, 20]``
+    sweeps each shipped one duplicate cell per planner.
+
+    The positive reading is the stronger fairness claim: matched lookahead
+    is the *saturation point* of the depth axis, so no setting of
+    ``bamcp_depth`` gives the tree-search family more lookahead than
+    AIF-MP's horizon.
+    """
     params = _load()
     cases = [
         ("door_code_depth", params["runner"]["horizon"]),
@@ -163,9 +256,11 @@ def test_depth_sweeps_straddle_the_matched_depth() -> None:
             f"{block_name}.depth_sweep has no cell below the canonical "
             f"depth {horizon}: {sweep}"
         )
-        assert max(sweep) > horizon, (
-            f"{block_name}.depth_sweep has no cell above the canonical "
-            f"depth {horizon}: {sweep}"
+        assert max(sweep) == horizon, (
+            f"{block_name}.depth_sweep must top out at the canonical depth "
+            f"{horizon}, got max {max(sweep)} in {sweep}. Cells above the "
+            f"horizon are bit-identical no-ops (min(depth, horizon) "
+            f"saturates), so they buy a duplicate run, not a data point."
         )
 
 

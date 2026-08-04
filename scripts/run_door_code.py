@@ -142,11 +142,11 @@ def _build_planner(args, K: int, M: int, L: int):
             rollout_q_lr=args.rollout_q_lr,
         )
     if args.planner == "ids":
-        # IDS — Information-Directed Sampling. Stochastic-policy Δ(π)²/
-        # (I(π)+ε) rule with BAMCP as the Q oracle and closed-form I(a)
+        # IDS — Information-Directed Sampling. Deterministic argmin of
+        # Δ(a)²/(I(a)+ε) with BAMCP as the Q oracle and closed-form I(a)
         # over discrete θ-dependent observations. Its BAMCP gets IDS's
-        # OWN depth and rollout seed so its Monte-Carlo noise is
-        # independent of the BAMCP arm's.
+        # OWN depth and rollout seed, which is the only thing making its
+        # Monte-Carlo noise independent of the BAMCP arm's.
         return IDSPlanner(
             bamcp=BAMCPPlanner(
                 n_simulations=args.ids_bamcp_n_simulations,
@@ -160,7 +160,6 @@ def _build_planner(args, K: int, M: int, L: int):
                 rollout_q_lr=args.rollout_q_lr,
             ),
             epsilon_info=args.ids_epsilon_info,
-            policy_seed=ids_seed,
         )
     if args.planner == "oracle":
         # Oracle: VBP planning against q(theta)=onehot(theta_true).

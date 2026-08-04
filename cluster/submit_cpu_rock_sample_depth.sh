@@ -6,8 +6,9 @@
 # BAMCP runs every depth in params.yaml's rock_sample_depth.depth_sweep,
 # IDS only rock_sample_depth.ids_depths (its endpoints). IDS costs ~110x
 # more per seed here and its cost is depth-invariant, so the interior
-# cells would be ~98% of the stage's compute for five points on a flat
-# line; see the params.yaml block. Mirrors dvc.yaml, where the two
+# cells would be the overwhelming majority of the stage's compute for extra
+# points on a flat line; see the params.yaml block. Mirrors dvc.yaml, where
+# rock_sample_depth_ids additionally carries `frozen: true`, and the two
 # planners are two stages (rock_sample_depth, rock_sample_depth_ids) for
 # the same reason.
 set -euo pipefail
@@ -39,7 +40,8 @@ fi
 # SBU they are 46% of the genoa budget remaining for this run, and they buy
 # two markers on a line already known to be flat. IDS's depth-invariance is
 # reported from profiling instead (8.07 h -> 8.18 h across this sweep). Run
-# `dvc repro rock_sample_depth_ids` by hand if budget frees up; see the
+# `dvc repro --force rock_sample_depth_ids` by hand if budget frees up (the
+# stage is `frozen` in dvc.yaml, so a plain repro skips it); see the
 # params.yaml rock_sample_depth block.
 CELLS=()
 for DEPTH in $DEPTH_LIST; do

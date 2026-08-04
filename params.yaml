@@ -251,24 +251,40 @@ door_code_preference:
 # MCTS depth-sensitivity ablation on door_code — the lookahead axis.
 # `bamcp_depth` bounds TOTAL simulated lookahead per simulation (tree
 # descent + leaf rollout), so it is the tree-search family's counterpart
-# to AIF-MP's runner.horizon. The sweep spans below and above the
-# canonical H=8 so the curve shows whether the tree-search arms are
-# lookahead-limited at all, rather than leaving the matched-depth choice
-# as an unsupported assertion. BAMCP and IDS only: BOSS and POMCP take
-# their action values from the same MCTS machinery, so they would trace
-# the same curve (same convention as door_code_simscaling). Reduced seed
-# count (vs runner.n_seeds=100) keeps the 5-cell x 2-planner grid
-# cluster-feasible.
+# to AIF-MP's runner.horizon.
+#
+# The sweep STOPS at the canonical H=8, and that is not a gap in the
+# design: the planner applies `max_depth = min(self.depth, max(horizon, 1))`
+# and the runner never passes a horizon above runner.horizon, so
+# `bamcp_depth > runner.horizon` is UNREACHABLE — a depth-12 cell would be
+# bit-identical to depth-8, including the RNG stream, and its flat right
+# tail would be flat by construction rather than measured. The positive
+# corollary is the stronger fairness argument: matched lookahead is the
+# SATURATION POINT of the depth axis, not a tuned parameter. There is no
+# setting of `bamcp_depth` that buys the tree-search family more lookahead
+# than AIF-MP's horizon, so the matched value is the most generous one
+# available to the baselines. Cells below H remain fully informative.
+#
+# BAMCP and IDS only: BOSS and POMCP take their action values from the same
+# MCTS machinery, so they would trace the same curve (same convention as
+# door_code_simscaling). Reduced seed count (vs runner.n_seeds=100) keeps
+# the 4-cell x 2-planner grid cluster-feasible.
 door_code_depth:
-  depth_sweep: [2, 4, 6, 8, 12]
+  depth_sweep: [2, 4, 6, 8]
   n_seeds: 25
 
 # MCTS depth-sensitivity ablation on rock_sample — same axis and same
-# planner subset as door_code_depth, spanning below and above the
-# canonical H=15. RockSample is the benchmark where the old unmatched
+# planner subset as door_code_depth, running from well below the canonical
+# H=15 up to H itself. RockSample is the benchmark where the old unmatched
 # depth was most severe (AIF-MP saw 15 steps of lookahead, every
 # tree-search baseline saw 6), so this is the curve that shows how much
 # of the reported gap was lookahead rather than method.
+#
+# As in door_code_depth, the sweep stops at H because above-H cells are
+# unreachable: `max_depth = min(depth, max(horizon, 1))` saturates and
+# `depth` enters nowhere else, so a depth-20 cell is bit-identical to
+# depth-15. Matched lookahead is therefore the saturation point of this
+# axis, not a tuned choice — see the door_code_depth block.
 #
 # IDS is sampled at the two ENDPOINT depths only, not the full sweep, and
 # that is a cost decision with a measurement behind it. Per-seed planning
@@ -276,15 +292,16 @@ door_code_depth:
 # BAMCP 2.1 min vs IDS 232.8 min — IDS's bottleneck is the closed-form
 # joint-observation enumeration in its information term, not tree depth,
 # so its cost is depth-INVARIANT: 8.07 h at the shallow end vs 8.18 h at
-# the deep end, a 1.4% spread across the whole range. Five IDS cells
-# would therefore account for 485 of the stage's 493 planning-hours
-# (~3281 SBU) and buy five points on a line already known to be flat.
-# Two endpoints at the full n_seeds=25 demonstrate that flatness with
-# better per-point precision than five noisy cells would, and save
-# ~1970 SBU. depth=3 and depth=20 straddle the canonical H=15, so the
-# reduced IDS series still spans the matched depth.
+# the deep end, a 1.4% spread across the whole range (that deep-end
+# profile was taken at depth 20, which is the same run as depth 15).
+# Sampling every IDS cell would account for the overwhelming majority of
+# the stage's planning-hours and buy extra points on a line already known
+# to be flat. Two endpoints at the full n_seeds=25 demonstrate that
+# flatness with better per-point precision, and save ~1970 SBU. depth=3
+# and depth=15 are the ends of the reachable range, so the reduced IDS
+# series still spans the whole axis and lands on the matched depth.
 rock_sample_depth:
-  depth_sweep: [3, 6, 10, 15, 20]
+  depth_sweep: [3, 6, 10, 15]
   # Cells for the rock_sample_depth_ids stage. That stage is DEFINED but
   # deliberately NOT submitted: even at these two endpoints it costs ~3043
   # SBU, 46% of the genoa budget remaining at the time of the run, and all
@@ -292,12 +309,14 @@ rock_sample_depth:
   # reported from profiling already in hand (8.07 h -> 8.18 h across this
   # whole sweep, because its cost is joint-observation enumeration rather
   # than tree depth), which is an argument, not a missing measurement.
-  # `dvc repro rock_sample_depth_ids` still runs it if budget appears; the
-  # cluster submit script and the plot deps both leave it out, and
-  # cluster/preflight.py lists it as deferred so the gate stays green.
+  # The stage carries `frozen: true` in dvc.yaml so that a plain
+  # `dvc repro` cannot spend the budget by accident; run it with
+  # `dvc repro --force rock_sample_depth_ids` (or unfreeze it) if budget
+  # appears. The cluster submit script and the plot deps both leave it out,
+  # and cluster/preflight.py lists it as deferred so the gate stays green.
   # Must be a subset of depth_sweep and must include its endpoints —
   # tests/test_params_consistency.py asserts both.
-  ids_depths: [3, 20]
+  ids_depths: [3, 15]
   n_seeds: 25
 
 # Rollout-policy ablation on door_code — uniform (the shipped default)

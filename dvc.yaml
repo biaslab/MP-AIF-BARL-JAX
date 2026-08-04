@@ -230,8 +230,11 @@ stages:
 
   # MCTS depth-sensitivity ablation — sweep the tree-search family's
   # TOTAL simulated lookahead (tree descent + leaf rollout, which is what
-  # `depth` bounds) below and above the canonical H=8 that AIF-MP plans
-  # to. BAMCP and IDS only: BOSS and POMCP take their action values from
+  # `depth` bounds) from below up to the canonical H=8 that AIF-MP plans
+  # to. The sweep stops at H because `min(depth, max(horizon, 1))`
+  # saturates there, making above-H cells bit-identical no-ops; see the
+  # params.yaml door_code_depth block.
+  # BAMCP and IDS only: BOSS and POMCP take their action values from
   # the same MCTS machinery, so they would trace the same curve (same
   # convention as door_code_simscaling). IDS gets the swept depth through
   # BOTH --bamcp-depth and --ids-bamcp-depth so the cell name means one
@@ -297,8 +300,6 @@ stages:
       - output/door_code_depth/depth6/ids.json
       - output/door_code_depth/depth8/bamcp.json
       - output/door_code_depth/depth8/ids.json
-      - output/door_code_depth/depth12/bamcp.json
-      - output/door_code_depth/depth12/ids.json
     params:
       - door_code_depth.depth_sweep
       - runner.horizon
@@ -655,7 +656,8 @@ stages:
       - output/rock_sample_kscaling/figure.pdf
 
   # MCTS depth-sensitivity ablation on RockSample — same axis as
-  # door_code_depth, spanning below and above the canonical H=15.
+  # door_code_depth, running from below up to the canonical H=15 (cells
+  # above H are unreachable no-ops; see the params.yaml block).
   # RockSample is where the old unmatched depth was most severe (AIF-MP
   # saw 15 steps of lookahead, every tree-search baseline 6), so this
   # curve shows how much of the reported gap was lookahead rather than
@@ -712,7 +714,17 @@ stages:
   # IDS at the endpoint depths only — same command, same n_seeds, same
   # output layout, so the plot stage and job_aggregate.sh treat these
   # cells exactly like the BAMCP ones. Cell list: rock_sample_depth.ids_depths.
+  #
+  # frozen: the stage is DEFERRED, not merely unwired from the cluster
+  # slate. Without this a plain `dvc repro` still executes it — ~3043 SBU,
+  # 46% of the remaining genoa budget, for two markers on a line already
+  # known to be flat. Freezing is what makes the deferral actually hold.
+  # To run it when budget appears: `dvc repro --force rock_sample_depth_ids`
+  # (a frozen stage is skipped even when named explicitly), or
+  # `dvc unfreeze rock_sample_depth_ids` first. Rationale in params.yaml's
+  # rock_sample_depth block.
   rock_sample_depth_ids:
+    frozen: true
     matrix:
       depth: ${rock_sample_depth.ids_depths}
       planner: [ids]
@@ -757,10 +769,10 @@ stages:
   # nested inside any of them — DVC rejects overlapping deps/outs paths.
   # The bamcp deps mirror rock_sample_depth.depth_sweep; extend the two
   # together. IDS cells are deliberately NOT deps: rock_sample_depth_ids is
-  # defined but unwired from the cluster slate on cost grounds (see the
-  # params.yaml block), so requiring its JSONs here would make the figure
-  # unbuildable after a normal run. The plot script draws IDS if the cells
-  # happen to exist and names the omission on the figure if they do not.
+  # defined but `frozen` and unwired from the cluster slate on cost grounds
+  # (see the params.yaml block), so requiring its JSONs here would make the
+  # figure unbuildable after a normal run. The plot script draws IDS if the
+  # cells happen to exist and names the omission on the figure if not.
   plot_rock_sample_depth:
     cmd: >-
       uv run python scripts/plot_rock_sample_depth.py
@@ -774,7 +786,6 @@ stages:
       - output/rock_sample_depth/depth6/bamcp.json
       - output/rock_sample_depth/depth10/bamcp.json
       - output/rock_sample_depth/depth15/bamcp.json
-      - output/rock_sample_depth/depth20/bamcp.json
     params:
       - rock_sample_depth.depth_sweep
       - rock_sample.runner.horizon

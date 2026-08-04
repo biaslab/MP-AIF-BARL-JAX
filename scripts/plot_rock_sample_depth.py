@@ -10,10 +10,15 @@ params.rock_sample_depth.depth_sweep and plots, per planner:
 `bamcp_depth` bounds the TOTAL simulated lookahead of one MCTS
 simulation (tree descent plus leaf rollout), so it is the tree-search
 family's counterpart to AIF-MP's `runner.horizon`. The dashed vertical
-line marks that horizon. RockSample is the benchmark where the old
-unmatched depth was most severe — AIF-MP saw 15 steps of lookahead while
-every tree-search baseline saw 6 — so this curve is what separates
-"AIF-MP plans better" from "AIF-MP was given more lookahead".
+line marks that horizon, and the sweep runs up to it and stops:
+`max_depth = min(depth, max(horizon, 1))` saturates there and `depth`
+enters nowhere else, so above-H cells would be bit-identical no-ops. That
+also makes matched lookahead the *saturation point* of this axis rather
+than a tuned parameter — see plot_door_code_depth.py. RockSample is the
+benchmark where the old unmatched depth was most severe — AIF-MP saw 15
+steps of lookahead while every tree-search baseline saw 6 — so this curve
+is what separates "AIF-MP plans better" from "AIF-MP was given more
+lookahead".
 
 BAMCP carries the curve and runs every depth in the sweep. IDS is optional
 here: `rock_sample_depth_ids` is defined but not submitted with the cluster

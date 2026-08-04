@@ -14,27 +14,52 @@ information gain — making it the methodological foil for AIF's
 epistemic-value term. Posterior-sampling baselines (PSRL, BAMCP, BOSS)
 explore via random θ samples; IDS exploits info gain directly.
 
-Action selection is the *stochastic-policy* IDS of Russo & Van Roy 2018:
-the information ratio is minimised over the full simplex, and because
-the objective is a ratio of a convex quadratic to an affine function
-the optimum is always attained by a distribution with support size at
-most two, so scanning action pairs is exact rather than a heuristic
-restriction. `plan()` draws a ~ π from that (generally non-degenerate)
-distribution and returns a one-hot at the draw, because the runners
-select with argmax by default and would otherwise collapse π to its
-heavier atom — which is a different, non-optimal policy, the mixture
-being what minimises the ratio. This matters for evidential
-independence: the earlier deterministic ``argmin`` over single actions
-made IDS's selection rule a thin wrapper over BAMCP's argmax-Q whenever
-the info term was flat, so its results carried no information beyond
-BAMCP's.
+Action selection is a **deterministic** ``argmin_a Δ(a)²/(I(a)+ε)`` over
+single actions, and that is a weaker rule than Russo & Van Roy's — state
+it plainly rather than dress it up:
 
-Q(a) still comes from a composed BAMCPPlanner (BAMCP already
-marginalises T over q(θ) at the root, which is the right pragmatic
-target), but that instance is IDS's *own*, with its own depth and its
-own ``rollout_seed``, so IDS's Monte-Carlo noise is independent of the
-BAMCP arm's rather than literally the same tree. I(a) is computed in
-closed form by enumerating joint observations over θ-dependent channels.
+Russo & Van Roy minimise the same ratio over the whole simplex, where a
+genuine two-atom mixture can beat every pure action. That regime needs
+every action to carry strictly positive regret. It cannot arise here,
+because ``Δ(a) = max_a' Q(a') - Q(a)`` substitutes a *point estimate* for
+Russo & Van Roy's ``Δ(a) = E[R(A*)] - E[R(a)]``, whose expectation runs
+over the random posterior-optimal action. The substitution makes
+``Δ(a*)`` exactly ``0.0``, so the pure action ``e_{a*}`` attains
+``0²/denom = 0`` — the global minimum of a non-negative objective over
+the simplex. Minimising over distributions is therefore a no-op on every
+input this planner can produce, and a support-≤2 pair scan plus a draw
+from π is exactly the single ``argmin`` above with extra machinery in
+front of it. That machinery was removed rather than left in as
+decoration (see git history: ``_min_information_ratio_policy``,
+``_realize_policy``, ``policy_seed``).
+
+Recovering the mixture regime needs Russo & Van Roy's regret proxy in
+the form ``Δ(a) = E_θ[max_a' Q_θ(a')] - E_θ[Q_θ(a)]``, which is ≥ 0 with
+equality only when one action is optimal under every θ in the support.
+BAMCP does resample θ per simulation, but its root statistics are
+*aggregated over θ*: both the NumPy tree (``_Node.action_values``) and
+the Numba kernel (``_run_bamcp_numba`` → ``(visits, totals)``) carry only
+``E_θ[Q_θ(a)]``, so ``E_θ[max_a' Q_θ(a')]`` is not reachable through
+``return_q_values=True``. Exposing it means per-θ root accumulators in
+both paths — and at the canonical budget (10000 simulations spread over
+|Θ| ≥ 256) each per-θ root Q would rest on a handful of visits, making
+``E_θ[max_a Q̂_θ(a)]`` a max-of-noise estimator with a large positive
+bias. Not built.
+
+Consequence for evidential independence, stated without hedging: **IDS's
+independence from the BAMCP arm rests only on its own ``rollout_seed``
+and its own ``ids_bamcp_depth``**, plus the marginal difference between
+selecting ``argmax_a Q(a)`` (IDS) and ``argmax_a visits(a)`` (BAMCP's
+own ``plan``). ``I(a)`` is computed exactly and does enter the objective,
+but on the reachable Δ it cannot change the selected action. Reviewer
+item 9 ("IDS's table row is identical to BAMCP's because it *is*
+BAMCP's Q") is therefore only partly addressed: IDS is a different
+Monte-Carlo draw of the same estimator, not a different decision rule.
+
+Q(a) comes from a composed BAMCPPlanner (BAMCP already marginalises T
+over q(θ) at the root, which is the right pragmatic target). I(a) is
+computed in closed form by enumerating joint observations over
+θ-dependent channels.
 
 Remaining deviation from the literature, and why it stays: I(a) here
 measures information about **θ** rather than about the optimal action
@@ -102,70 +127,8 @@ def _align_full_components_np(
     return arr.transpose(full_perm).reshape(full_shape)
 
 
-def _min_information_ratio_policy(
-    delta: np.ndarray, denom: np.ndarray,
-) -> np.ndarray:
-    """Minimise ``Δ(π)²/I(π)`` over the simplex; return the minimiser.
-
-    ``delta`` is the per-action regret proxy (≥ 0) and ``denom`` the
-    per-action information gain already regularised by ε (> 0). Both
-    ``Δ(π)`` and ``I(π)`` are affine in π, so the objective is a ratio of
-    a convex quadratic to a positive affine function; its minimum over
-    the simplex is attained at a point with support size ≤ 2 (Russo & Van
-    Roy 2018). Scanning the ``O(n²)`` pairs is therefore exact.
-
-    Within a pair ``(a, b)`` the objective along
-    ``π = α·e_a + (1-α)·e_b`` is ``f(α) = d(α)²/i(α)`` with ``d``, ``i``
-    affine. ``f'`` vanishes where ``d(α) = 0`` (unreachable in (0,1)
-    since ``d ≥ 0``) or where ``2·d'·i(α) = d(α)·i'``, which is affine in
-    α and so has at most one root. Evaluating that root together with the
-    two endpoints is exact, and taking the running minimum handles the
-    case where the stationary point is a maximum.
-    """
-    n_actions = delta.shape[0]
-    best_ratio = np.inf
-    best_pi = np.zeros(n_actions, dtype=np.float64)
-    best_pi[int(np.argmin(delta))] = 1.0
-
-    for a in range(n_actions):
-        for b in range(a, n_actions):
-            d_slope = delta[a] - delta[b]
-            i_slope = denom[a] - denom[b]
-            alphas = [0.0, 1.0]
-            if d_slope != 0.0 and i_slope != 0.0:
-                root = (
-                    delta[b] * i_slope - 2.0 * d_slope * denom[b]
-                ) / (d_slope * i_slope)
-                if 0.0 < root < 1.0:
-                    alphas.append(root)
-            for alpha in alphas:
-                d = alpha * delta[a] + (1.0 - alpha) * delta[b]
-                i = alpha * denom[a] + (1.0 - alpha) * denom[b]
-                ratio = (d * d) / i
-                if ratio < best_ratio - 1e-15:
-                    best_ratio = ratio
-                    best_pi = np.zeros(n_actions, dtype=np.float64)
-                    best_pi[a] += alpha
-                    best_pi[b] += 1.0 - alpha
-    return best_pi
-
-
-def _realize_policy(pi: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-    """Draw a ~ π and return a one-hot at the draw.
-
-    Kept separate from ``plan`` so the draw is testable without a tree
-    search, and because returning π itself would be silently collapsed
-    to its heavier atom by the runners' argmax selection.
-    """
-    n_actions = pi.shape[0]
-    action = int(rng.choice(n_actions, p=pi / pi.sum()))
-    onehot = np.zeros(n_actions, dtype=np.float64)
-    onehot[action] = 1.0
-    return onehot
-
-
 class IDSPlanner:
-    """IDS planner: stochastic policy minimising Δ(π)²/(I(π)+ε).
+    """IDS planner: deterministic argmin of Δ(a)²/(I(a)+ε).
 
     Args:
         bamcp: BAMCPPlanner instance used as the Q-value oracle. It
@@ -174,26 +137,20 @@ class IDSPlanner:
             gamma, rollout_seed) are inherited from this instance —
             construct it with IDS's own ``ids_bamcp_depth`` and
             ``ids_rollout_seed`` rather than sharing the BAMCP arm's, or
-            IDS reports the same tree twice.
+            IDS reports the same tree twice. Those two knobs are the
+            *only* thing separating IDS from the BAMCP arm; see the
+            module docstring.
         epsilon_info: ε in the information ratio. With ε > 0 the ratio
-            is finite when ``I(a) = 0``; the minimiser then reduces to
-            the Q-greedy one-hot in the all-zero-info limit. Default
-            1e-6.
-        policy_seed: RNG seed for realizing the stochastic policy. IDS
-            samples a ~ π itself and returns a one-hot at the draw (see
-            ``plan``), so pass IDS's own ``ids_rollout_seed`` to keep
-            the draw independent of the BAMCP arm.
+            is finite when ``I(a) = 0``. Default 1e-6.
     """
 
     def __init__(
         self,
         bamcp: BAMCPPlanner,
         epsilon_info: float = 1e-6,
-        policy_seed: int = 0,
     ) -> None:
         self._bamcp = bamcp
         self.epsilon_info = float(epsilon_info)
-        self._policy_rng = np.random.default_rng(policy_seed)
 
     # ----- runner hooks (IDS is stateless; forward to its BAMCP) -----
 
@@ -256,22 +213,18 @@ class IDSPlanner:
             b_factor_specs=b_factor_specs,
         )
 
-        # (c) Minimise the information ratio over 2-sparse distributions.
+        # (c) Minimise the information ratio. Δ(a*) is exactly 0.0 at the
+        # greedy action, so this single-action argmin *is* the minimiser
+        # over the whole simplex — see the module docstring for why the
+        # mixture regime is unreachable with this Δ, and why the
+        # per-θ Δ that would reach it is not available from the tree.
         delta = q_values.max() - q_values
         denom = info_gain + self.epsilon_info
-        pi = _min_information_ratio_policy(delta, denom)
+        ratio = (delta * delta) / denom
 
-        # (d) Realize the policy here rather than returning π. The
-        # runners select with argmax under deterministic=True (their
-        # default), which would collapse a two-atom π to its heavier
-        # atom — a different, non-optimal policy, since the information
-        # ratio is minimised *by* the mixture. Sampling a ~ π and
-        # returning a one-hot makes the draw survive either selection
-        # rule (argmax of a one-hot, or sampling from it, both give a).
-        # Same device RandomPlanner uses for its uniform policy.
-        return jnp.asarray(
-            _realize_policy(pi, self._policy_rng), dtype=jnp.float32,
-        )
+        onehot = np.zeros(n_actions, dtype=np.float64)
+        onehot[int(np.argmin(ratio))] = 1.0
+        return jnp.asarray(onehot, dtype=jnp.float32)
 
     # ----- info-gain computation -----
 

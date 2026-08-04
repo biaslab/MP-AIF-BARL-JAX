@@ -3,6 +3,11 @@
 Covers:
 - plan() returns a normalised one-hot distribution.
 - Sharp q(θ) collapses I(a)=0 ⇒ IDS reduces to BAMCP argmax-Q.
+- The information ratio is a no-op on every *reachable* Δ, so IDS's
+  selection is its BAMCP's argmax-Q. This is a limitation the planner's
+  docstring states plainly, and pinning it here is what stops a future
+  edit from re-advertising a stochastic policy that cannot exist under
+  ``Δ(a) = max_a' Q(a') - Q(a)``.
 - Info gain is exactly zero on θ-independent channels (synthetic env).
 - Info gain is strictly positive under a diffuse prior on door-code
   (the probe channel must move q(θ) for the baseline to be defensible
@@ -20,11 +25,7 @@ from learningpomdp.environments.door_code import DoorCodeEnv
 from learningpomdp.experiment.door_code_runner import run_outer_loop
 from learningpomdp.factors import FactorSpec, ThetaSpec
 from learningpomdp.planning.bamcp_planner import BAMCPPlanner
-from learningpomdp.planning.ids_planner import (
-    IDSPlanner,
-    _min_information_ratio_policy,
-    _realize_policy,
-)
+from learningpomdp.planning.ids_planner import IDSPlanner
 
 
 def _make_ids(n_simulations: int = 64, depth: int = 4, seed: int = 0) -> IDSPlanner:
@@ -215,80 +216,85 @@ def test_run_outer_loop_with_ids() -> None:
     assert result.success.shape == (2, 3)
 
 
-# --- Stochastic-policy IDS ---------------------------------------------------
+# --- The information ratio on reachable inputs --------------------------------
 #
-# The selection rule is now the stochastic-policy IDS of Russo & Van Roy
-# 2018: minimise Δ(π)²/I(π) over the simplex, whose optimum always has
-# support size <= 2. The previous deterministic argmin over single actions
-# made IDS a thin relabelling of BAMCP's argmax-Q whenever the info term
-# was flat, which is why its published row matched BAMCP's to two decimals.
+# `plan()` builds Δ as `q_values.max() - q_values`, so Δ ALWAYS contains an
+# exact 0.0 at the greedy action (float64 x - x). Δ²/(I+ε) is non-negative,
+# so that action attains the global minimum 0 and no information term can
+# outrank it. An earlier revision of this file exercised the ratio only on
+# hand-built deltas with no zero entry (e.g. [0.10, 1.00]) — inputs `plan()`
+# cannot produce — and concluded from them that IDS played a genuine
+# mixture. The two tests below use reachable deltas instead.
 
 
-def test_returned_policy_is_a_valid_distribution_with_support_at_most_two() -> None:
-    """Support <= 2 is not a heuristic restriction here — it is where the
-    exact optimum of the ratio lives — so it is safe to assert."""
-    delta = np.array([0.0, 0.4, 0.9, 1.5])
-    denom = np.array([1e-6, 0.5, 2.0, 0.05])
-    pi = _min_information_ratio_policy(delta, denom)
-    assert pi.shape == delta.shape
-    assert np.all(pi >= -1e-12)
-    assert pi.sum() == pytest.approx(1.0)
-    assert np.count_nonzero(pi > 1e-9) <= 2, f"support too large: {pi}"
+def test_information_ratio_is_a_no_op_on_reachable_deltas() -> None:
+    """On a Δ built the way ``plan`` builds it, I(a) cannot move the action.
 
-
-def test_zero_info_collapses_to_the_greedy_one_hot() -> None:
-    """With I(a) == 0 everywhere the ratio is Δ²/ε, minimised at Δ == 0.
-    That must be a pure action — mixing in a positive-Δ action can only
-    raise the numerator without raising the denominator."""
-    delta = np.array([1.2, 0.0, 0.7])
-    denom = np.full(3, 1e-6)
-    pi = _min_information_ratio_policy(delta, denom)
-    expected = np.array([0.0, 1.0, 0.0])
-    np.testing.assert_allclose(pi, expected, atol=1e-9)
-
-
-def test_mixes_when_mixing_beats_both_pure_actions() -> None:
-    """The load-bearing behavioural difference from the old argmin.
-
-    Every action carries strictly positive regret here, which is the
-    regime where the ratio genuinely trades off: action 0 is nearly greedy
-    but uninformative, action 1 is costly but very informative, and a
-    mixture buys most of action 1's information for a fraction of its
-    regret. The old deterministic argmin could only ever return one of the
-    two corners.
+    Reachable Δ means ``Δ = max(Q) - Q``, which contains an exact 0.0.
+    Randomised over Q and over information vectors including adversarial
+    ones (huge info on a non-greedy action, zero info on the greedy one):
+    the argmin of Δ²/(I+ε) is the lowest-index greedy action every time.
+    So the objective's only content is the tie-break, and the docstring's
+    claim that IDS's rule reduces to argmax-Q is exact, not approximate.
     """
-    delta = np.array([0.10, 1.00])
-    denom = np.array([1e-6, 10.0])
-    pi = _min_information_ratio_policy(delta, denom)
-    ratio_mix = (pi @ delta) ** 2 / (pi @ denom)
-    ratio_pure_0 = delta[0] ** 2 / denom[0]
-    ratio_pure_1 = delta[1] ** 2 / denom[1]
-    assert ratio_mix <= min(ratio_pure_0, ratio_pure_1) + 1e-12, (
-        f"mixture {pi} (ratio {ratio_mix}) is worse than the best pure "
-        f"action (ratios {ratio_pure_0}, {ratio_pure_1})"
-    )
-    assert np.count_nonzero(pi > 1e-9) == 2, (
-        f"expected a genuine two-atom policy in the trade-off regime, "
-        f"got {pi}"
-    )
-
-
-def test_policy_is_never_worse_than_any_pure_action() -> None:
-    """Randomised check of the optimality claim: the returned π must beat
-    (or tie) every one-hot, on many random (Δ, I) draws."""
     rng = np.random.default_rng(0)
-    for _ in range(200):
-        n = int(rng.integers(2, 8))
-        delta = np.abs(rng.normal(size=n))
-        delta[int(rng.integers(0, n))] = 0.0 if rng.random() < 0.3 else delta[0]
-        denom = np.abs(rng.normal(size=n)) + 1e-6
-        pi = _min_information_ratio_policy(delta, denom)
-        best_ratio = (pi @ delta) ** 2 / (pi @ denom)
-        pure_ratios = (delta ** 2) / denom
-        assert best_ratio <= pure_ratios.min() + 1e-9, (
-            f"π={pi} ratio={best_ratio} worse than best pure "
-            f"{pure_ratios.min()} (delta={delta}, denom={denom})"
+    for _ in range(500):
+        n = int(rng.integers(2, 9))
+        q_values = rng.normal(size=n)
+        delta = q_values.max() - q_values
+        assert (delta == 0.0).any(), "reachable Δ must contain an exact zero"
+
+        info = np.abs(rng.normal(size=n)) * 10.0 ** rng.integers(-3, 4)
+        info[int(rng.integers(0, n))] = 0.0
+        denom = info + 1e-6
+
+        ratio = (delta * delta) / denom
+        assert int(np.argmin(ratio)) == int(np.argmax(q_values)), (
+            f"the information term changed the selection: Q={q_values}, "
+            f"I={info}, ratio={ratio}"
         )
+
+
+def test_plan_selects_its_own_bamcp_argmax_q() -> None:
+    """End-to-end: IDS's action is the argmax-Q of the tree it composed.
+
+    This is the honest statement of reviewer item 9's residue — IDS is a
+    different Monte-Carlo draw of BAMCP's estimator, not a different
+    decision rule — and it is the regression guard: if a future edit gives
+    IDS a Δ that can actually reach the mixture regime (per-θ root Q), this
+    test is the one that must be rewritten alongside the docstring.
+    """
+    env = DoorCodeEnv(K=3, probe_noise=0.2)
+    T, B_list, goal = _door_code_args(env)
+    q_state = jnp.zeros(env.n_states, dtype=jnp.float32).at[env._START].set(1.0)
+    q_static = jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static
+    common = dict(
+        n_simulations=256, depth=4, rollout_seed=7919,
+        resample_theta_per_sim=True,
+    )
+    plan_args = dict(
+        theta_mask=env.get_modality_registry().theta_dependent_mask,
+        theta_spec=env.theta_spec,
+        t_factor_spec=env.t_factor_spec,
+        b_factor_specs=env.b_factor_specs,
+    )
+
+    ids = IDSPlanner(BAMCPPlanner(**common), epsilon_info=1.0e-6)
+    dist = np.asarray(ids.plan(
+        q_state, q_static, T, B_list, goal, horizon=4, **plan_args,
+    ), dtype=np.float64)
+
+    # A freshly seeded twin reproduces the same tree, so its root Q is the
+    # Q that IDS just minimised the ratio over.
+    q_ref, _ = BAMCPPlanner(**common).plan(
+        q_state, q_static, T, B_list, goal, horizon=4,
+        return_q_values=True, **plan_args,
+    )
+    assert np.count_nonzero(dist) == 1, f"not a one-hot: {dist}"
+    assert int(dist.argmax()) == int(np.asarray(q_ref).argmax()), (
+        f"IDS picked {int(dist.argmax())} but its BAMCP's argmax-Q is "
+        f"{int(np.asarray(q_ref).argmax())} (Q={np.asarray(q_ref)})"
+    )
 
 
 def test_plan_returns_normalised_distribution_on_door_code() -> None:
@@ -310,52 +316,12 @@ def test_plan_returns_normalised_distribution_on_door_code() -> None:
     assert dist.sum() == pytest.approx(1.0, abs=1e-5)
 
 
-def test_plan_returns_a_one_hot_so_argmax_selection_cannot_collapse_it() -> None:
-    """The runners select with argmax under ``deterministic=True`` (their
-    default, ``door_code_runner._select_action``), so returning π itself
-    would silently execute π's heavier atom — a different, non-optimal
-    policy, since the mixture is what minimises the information ratio.
-    ``plan`` therefore samples a ~ π and returns a one-hot at the draw,
-    which survives either selection rule."""
-    env = DoorCodeEnv(K=3, probe_noise=0.2)
-    T, B_list, goal = _door_code_args(env)
-    q_state = jnp.zeros(env.n_states, dtype=jnp.float32).at[env._START].set(1.0)
-    q_static = jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static
-    dist = np.asarray(_make_ids(n_simulations=64, depth=4).plan(
-        q_state, q_static, T, B_list, goal, horizon=4,
-        theta_mask=env.get_modality_registry().theta_dependent_mask,
-        theta_spec=env.theta_spec,
-        t_factor_spec=env.t_factor_spec,
-        b_factor_specs=env.b_factor_specs,
-    ), dtype=np.float64)
-    assert np.count_nonzero(dist) == 1, f"not a one-hot: {dist}"
-    assert dist.sum() == pytest.approx(1.0, abs=1e-5)
-
-
-def test_realize_policy_draws_in_proportion_to_the_mixture() -> None:
-    """The draw must follow π, not its argmax — otherwise the mixture
-    that minimises the information ratio is never actually played. Uses
-    the two-atom π that ``_min_information_ratio_policy`` produces."""
-    pi = np.array([0.0, 0.25, 0.75, 0.0])
-    rng = np.random.default_rng(0)
-    counts = np.zeros(4)
-    n_draws = 4000
-    for _ in range(n_draws):
-        counts += _realize_policy(pi, rng)
-
-    assert counts[0] == 0 and counts[3] == 0, (
-        f"drew outside π's support: {counts}"
-    )
-    freqs = counts / n_draws
-    # ~0.7% standard error at n=4000; 0.03 is a generous 4-sigma band.
-    assert freqs[1] == pytest.approx(0.25, abs=0.03), f"freqs={freqs}"
-    assert freqs[2] == pytest.approx(0.75, abs=0.03), f"freqs={freqs}"
-
-
 def test_independent_rollout_seed_decorrelates_ids_from_bamcp() -> None:
     """IDS constructed with its own rollout_seed must not reproduce the
-    BAMCP arm's tree. This is the mechanical half of reviewer item 9 — a
-    shared seed made the two arms one data point."""
+    BAMCP arm's tree. Together with ``ids_bamcp_depth`` this is the ONLY
+    thing separating the two arms — the information ratio cannot (see
+    ``test_information_ratio_is_a_no_op_on_reachable_deltas``) — so it is
+    all that remains of reviewer item 9."""
     env = DoorCodeEnv(K=3, probe_noise=0.2)
     T, B_list, goal = _door_code_args(env)
     q_state = jnp.zeros(env.n_states, dtype=jnp.float32).at[env._START].set(1.0)

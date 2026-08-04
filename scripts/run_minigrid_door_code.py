@@ -141,8 +141,9 @@ def _build_planner(args, K: int, M: int, L: int, n_states: int):
             rollout_q_lr=args.rollout_q_lr,
         )
     if args.planner == "ids":
-        # IDS's BAMCP gets IDS's OWN depth and rollout seed so its
-        # Monte-Carlo noise is independent of the BAMCP arm's.
+        # IDS's BAMCP gets IDS's OWN depth and rollout seed, which is the
+        # only thing making its Monte-Carlo noise independent of the
+        # BAMCP arm's (see IDSPlanner's module docstring).
         return IDSPlanner(
             bamcp=BAMCPPlanner(
                 n_simulations=args.ids_bamcp_n_simulations,
@@ -159,7 +160,6 @@ def _build_planner(args, K: int, M: int, L: int, n_states: int):
                 rollout_q_lr=args.rollout_q_lr,
             ),
             epsilon_info=args.ids_epsilon_info,
-            policy_seed=ids_seed,
         )
     if args.planner == "oracle":
         return OraclePlanner(VBPPlanner(

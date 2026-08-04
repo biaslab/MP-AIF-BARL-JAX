@@ -12,8 +12,9 @@
 # MCTS depth-sensitivity arm of job_cpu_door_code.sh. Each shard runs
 # ceil(n_seeds/N_SHARDS) seeds of PLANNER at DEPTH total simulated
 # lookahead (tree descent + leaf rollout) on a single Genoa core.
-# --time sized for the deepest arm: cost grows ~linearly in depth, so
-# depth=12 is ~1.5x the canonical depth=8 per-seed wall-clock + margin.
+# --time sized for the deepest arm, which is now the canonical depth=8:
+# the sweep tops out at H because min(depth, horizon) saturates above it
+# (see params.yaml), so no cell costs more than the canonical run + margin.
 # DEPTH is fed to BOTH --bamcp-depth and --ids-bamcp-depth so the cell
 # name means the same thing for both planners in the slate.
 

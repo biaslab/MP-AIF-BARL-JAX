@@ -34,35 +34,52 @@ from learningpomdp.planning.vbp_planner import VBPPlanner
 
 
 # Top-level factory helpers — must be picklable for the 'spawn' MP context.
+#
+# Every helper takes ``seed_index`` last: the runner calls the factory once
+# per outer-loop seed and passes that seed's index, and the MCTS families
+# fold it into their ``rollout_seed``. Without it all m seeds construct
+# ``default_rng(<same int>)`` and — since the draws per plan() call are
+# deterministic given n_simulations — draw a bit-identical Monte-Carlo
+# stream, which makes the tree-search noise *common* across seeds and the
+# cross-seed ±1.96·SEM understate planner variance. ``seed_index`` is at
+# most the shard's seed count (hundreds at worst), so it stays far below
+# SHARD_SEED_STRIDE and per-seed offsets can never reach into the next
+# shard's range. Index 0 is unshifted, so seed 0 of every shard keeps its
+# previous stream.
+#
+# Planners with no planner-side RNG (AIF / VBP / Oracle / PSRL / Random
+# draw from the per-seed generator the runner hands to prepare_episode /
+# plan) accept and ignore the argument, so the factory protocol stays
+# uniform across the slate.
 
 
-def _make_aif(iterations, damping):
+def _make_aif(iterations, damping, seed_index):
     return AIFPlanner(n_iterations=iterations, damping=damping)
 
 
-def _make_vbp(iterations, damping):
+def _make_vbp(iterations, damping, seed_index):
     return VBPPlanner(n_iterations=iterations, damping=damping)
 
 
-def _make_oracle(iterations, damping):
+def _make_oracle(iterations, damping, seed_index):
     return OraclePlanner(VBPPlanner(n_iterations=iterations, damping=damping))
 
 
-def _make_random():
+def _make_random(seed_index):
     return RandomPlanner()
 
 
-def _make_psrl(iterations, damping):
+def _make_psrl(iterations, damping, seed_index):
     return PSRLPlanner(VBPPlanner(n_iterations=iterations, damping=damping))
 
 
 def _make_bamcp(
     n_sims, depth, ucb_c, gamma, seed, factored,
-    rollout_policy, rollout_epsilon, rollout_q_lr,
+    rollout_policy, rollout_epsilon, rollout_q_lr, seed_index,
 ):
     return BAMCPPlanner(
         n_simulations=n_sims, depth=depth, ucb_c=ucb_c, gamma=gamma,
-        rollout_seed=seed, factored_root_sample=factored,
+        rollout_seed=seed + seed_index, factored_root_sample=factored,
         rollout_policy=rollout_policy, rollout_epsilon=rollout_epsilon,
         rollout_q_lr=rollout_q_lr,
     )
@@ -70,11 +87,11 @@ def _make_bamcp(
 
 def _make_boss(
     n_samples, n_sims, depth, ucb_c, gamma, seed,
-    rollout_policy, rollout_epsilon, rollout_q_lr,
+    rollout_policy, rollout_epsilon, rollout_q_lr, seed_index,
 ):
     return BOSSPlanner(
         n_samples=n_samples, n_simulations=n_sims, depth=depth,
-        ucb_c=ucb_c, gamma=gamma, rollout_seed=seed,
+        ucb_c=ucb_c, gamma=gamma, rollout_seed=seed + seed_index,
         rollout_policy=rollout_policy, rollout_epsilon=rollout_epsilon,
         rollout_q_lr=rollout_q_lr,
     )
@@ -82,17 +99,16 @@ def _make_boss(
 
 def _make_ids(
     ids_n_sims, depth, ucb_c, gamma, seed, epsilon_info,
-    rollout_policy, rollout_epsilon, rollout_q_lr,
+    rollout_policy, rollout_epsilon, rollout_q_lr, seed_index,
 ):
     return IDSPlanner(
         bamcp=BAMCPPlanner(
             n_simulations=ids_n_sims, depth=depth, ucb_c=ucb_c, gamma=gamma,
-            rollout_seed=seed, resample_theta_per_sim=True,
+            rollout_seed=seed + seed_index, resample_theta_per_sim=True,
             rollout_policy=rollout_policy, rollout_epsilon=rollout_epsilon,
             rollout_q_lr=rollout_q_lr,
         ),
         epsilon_info=epsilon_info,
-        policy_seed=seed,
     )
 
 
@@ -115,6 +131,12 @@ def _planner_seeds(args) -> tuple[int, int]:
 
 
 def _build_planner_factory(args):
+    """Return a picklable ``factory(seed_index) -> Planner``.
+
+    ``seed_index`` is supplied by the runner per outer-loop seed (a
+    counter inside the factory would not work — the parallel path
+    re-pickles the factory for every task, so each worker copy would
+    restart at zero)."""
     rollout_seed, ids_seed = _planner_seeds(args)
     rollout = (args.rollout_policy, args.rollout_epsilon, args.rollout_q_lr)
     if args.planner == "aif":
