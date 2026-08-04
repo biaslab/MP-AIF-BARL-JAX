@@ -1,0 +1,3 @@
+Resolved 180 packages in 1ms
+Checked 50 packages in 8ms
+boss:   0%|          | 0/5 [00:00<?, ?seed/s]boss:   0%|          | 0/5 [01:04<?, ?seed/s, avg_rew=-0.40]boss:  20%|██        | 1/5 [01:04<04:17, 64.27s/seed, avg_rew=-0.40]boss:  20%|██        | 1/5 [01:04<04:17, 64.27s/seed, avg_rew=-0.10]boss:  20%|██        | 1/5 [01:04<04:17, 64.27s/seed, avg_rew=0.00] boss:  20%|██        | 1/5 [01:04<04:17, 64.27s/seed, avg_rew=0.05]boss:  20%|██        | 1/5 [02:04<04:17, 64.27s/seed, avg_rew=-0.04]boss: 100%|██████████| 5/5 [02:04<00:00, 22.49s/seed, avg_rew=-0.04]boss: 100%|██████████| 5/5 [02:04<00:00, 25.00s/seed, avg_rew=-0.04]

@@ -1,0 +1,15 @@
+host=tcn963.local.snellius.surf.nl date=2026-05-22T16:29:02+02:00 planner=bamcp shard=9/10 workers=4
+JAX devices: [CpuDevice(id=0)]
+planner=bamcp  K=4  grid_size=5  sensor_eta=0.3  max_steps=30  horizon=15  n_episodes=10  n_seeds=5/50 (shard 9/10, base seed=9000027)  deterministic=True  workers=4
+
+Summary written to output/rock_sample/shards/bamcp.shard09.json
+  cumulative reward (ep 0 -> ep 9): 1.00 -> 1.20
+  reward / max_possible (∈[0,1]): 0.60 -> 0.40
+  senses per ep:                9.4 -> 10.0
+  rocks consumed per ep:        1.40 -> 2.40
+  good rocks sampled per ep:    1.20 -> 1.80
+  bad  rocks sampled per ep:    0.20 -> 0.60
+  mass on TRUE persistent θ:    0.121 -> 0.628
+  persistent posterior entropy: 2.490 -> 0.781
+  episodic   posterior entropy: 1.507 -> 0.956
+done planner=bamcp shard=9 at 2026-05-22T16:33:11+02:00

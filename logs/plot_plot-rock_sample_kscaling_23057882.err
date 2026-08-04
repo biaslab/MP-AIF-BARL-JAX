@@ -1,0 +1,8 @@
+Resolved 180 packages in 1ms
+Checked 50 packages in 11ms
+Traceback (most recent call last):
+  File "/gpfs/home3/wnuijten/MP-AIF-BARL-JAX/scripts/plot_rock_sample_kscaling.py", line 206, in <module>
+    main()
+  File "/gpfs/home3/wnuijten/MP-AIF-BARL-JAX/scripts/plot_rock_sample_kscaling.py", line 124, in main
+    raise FileNotFoundError(
+FileNotFoundError: missing output/rock_sample_kscaling/K2/bamcp.json; run `dvc repro rock_sample_kscaling` first

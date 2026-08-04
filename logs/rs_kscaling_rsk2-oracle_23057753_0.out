@@ -1,0 +1,15 @@
+host=gcn51.local.snellius.surf.nl date=2026-05-23T05:27:29+02:00 planner=oracle K=2 shard=0/2
+JAX devices: [CudaDevice(id=0)]
+planner=oracle  K=2  grid_size=5  sensor_eta=0.3  max_steps=30  horizon=15  n_episodes=10  n_seeds=25/50 (shard 0/2, base seed=0)  deterministic=True  workers=1
+
+Summary written to output/rock_sample_kscaling/K2/shards/oracle.shard00.json
+  cumulative reward (ep 0 -> ep 9): 1.28 -> 0.96
+  reward / max_possible (∈[0,1]): 1.00 -> 1.00
+  senses per ep:                2.9 -> 2.5
+  rocks consumed per ep:        1.28 -> 0.96
+  good rocks sampled per ep:    1.28 -> 0.96
+  bad  rocks sampled per ep:    0.00 -> 0.00
+  mass on TRUE persistent θ:    0.306 -> 0.432
+  persistent posterior entropy: 1.299 -> 0.911
+  episodic   posterior entropy: 0.493 -> 0.651
+done planner=oracle K=2 shard=0 at 2026-05-23T05:40:10+02:00

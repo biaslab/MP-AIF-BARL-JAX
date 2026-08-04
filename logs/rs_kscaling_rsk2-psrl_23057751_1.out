@@ -1,0 +1,15 @@
+host=gcn22.local.snellius.surf.nl date=2026-05-23T05:27:27+02:00 planner=psrl K=2 shard=1/2
+JAX devices: [CudaDevice(id=0)]
+planner=psrl  K=2  grid_size=5  sensor_eta=0.3  max_steps=30  horizon=15  n_episodes=10  n_seeds=25/50 (shard 1/2, base seed=1000003)  deterministic=True  workers=1
+
+Summary written to output/rock_sample_kscaling/K2/shards/psrl.shard01.json
+  cumulative reward (ep 0 -> ep 9): 0.12 -> 0.08
+  reward / max_possible (∈[0,1]): 0.07 -> 0.17
+  senses per ep:                8.1 -> 6.9
+  rocks consumed per ep:        0.36 -> 0.40
+  good rocks sampled per ep:    0.24 -> 0.24
+  bad  rocks sampled per ep:    0.12 -> 0.16
+  mass on TRUE persistent θ:    0.306 -> 0.444
+  persistent posterior entropy: 1.282 -> 0.844
+  episodic   posterior entropy: 1.022 -> 1.050
+done planner=psrl K=2 shard=1 at 2026-05-23T05:40:55+02:00

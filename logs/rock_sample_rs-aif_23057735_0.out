@@ -1,0 +1,15 @@
+host=gcn55.local.snellius.surf.nl date=2026-05-22T16:26:32+02:00 planner=aif shard=0/2
+JAX devices: [CudaDevice(id=0)]
+planner=aif  K=4  grid_size=5  sensor_eta=0.3  max_steps=30  horizon=15  n_episodes=10  n_seeds=25/50 (shard 0/2, base seed=0)  deterministic=True  workers=1
+
+Summary written to output/rock_sample/shards/aif.shard00.json
+  cumulative reward (ep 0 -> ep 9): 1.60 -> 1.48
+  reward / max_possible (∈[0,1]): 0.64 -> 0.71
+  senses per ep:                16.0 -> 15.4
+  rocks consumed per ep:        2.40 -> 2.36
+  good rocks sampled per ep:    2.00 -> 1.92
+  bad  rocks sampled per ep:    0.40 -> 0.44
+  mass on TRUE persistent θ:    0.420 -> 0.999
+  persistent posterior entropy: 1.292 -> 0.005
+  episodic   posterior entropy: 0.622 -> 0.402
+done planner=aif shard=0 at 2026-05-22T22:29:17+02:00

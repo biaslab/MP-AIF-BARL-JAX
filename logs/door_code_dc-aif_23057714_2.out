@@ -1,0 +1,11 @@
+host=gcn39.local.snellius.surf.nl date=2026-05-22T16:17:59+02:00 planner=aif shard=2/5
+JAX devices: [CudaDevice(id=0)]
+planner=aif  K=6  M=10  L=4  probe_noise=0.2  max_steps=16  horizon=8  n_episodes=25  n_seeds=20/100 (shard 2/5, base seed=2000006)  deterministic=True  learn_on_failure=False  clip_horizon=True
+
+Summary written to output/door_code/shards/aif.shard02.json
+  cumulative successes/block: 18.7 / 25
+  deaths/block:               5.10
+  success rate (ep 0  -> ep 24): 0.00 -> 0.80
+  posterior mass on true theta: 0.07 -> 0.79
+  probe visits per ep:         9.70 -> 0.00
+done planner=aif shard=2 at 2026-05-22T16:19:50+02:00

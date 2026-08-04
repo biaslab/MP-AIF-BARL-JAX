@@ -1,0 +1,10 @@
+Resolved 180 packages in 1ms
+Checked 50 packages in 1ms
+Traceback (most recent call last):
+  File "/gpfs/home3/wnuijten/MP-AIF-BARL-JAX/scripts/plot_rock_sample.py", line 274, in <module>
+    main()
+  File "/gpfs/home3/wnuijten/MP-AIF-BARL-JAX/scripts/plot_rock_sample.py", line 136, in main
+    runs = _load(args.input_dir)
+  File "/gpfs/home3/wnuijten/MP-AIF-BARL-JAX/scripts/plot_rock_sample.py", line 88, in _load
+    raise FileNotFoundError(f"missing {path}; run `dvc repro` first")
+FileNotFoundError: missing output/rock_sample/bamcp.json; run `dvc repro` first

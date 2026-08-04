@@ -1,0 +1,5 @@
+Resolved 180 packages in 1ms
+Checked 50 packages in 2ms
+ids:   0%|          | 0/1 [00:00<?, ?seed/s]/home/wnuijten/.local/share/uv/python/cpython-3.10-linux-x86_64-gnu/lib/python3.10/subprocess.py:1796: RuntimeWarning: os.fork() was called. os.fork() is incompatible with multithreaded code, and JAX is multithreaded, so this will likely lead to a deadlock.
+  self.pid = _posixsubprocess.fork_exec(
+ids:   0%|          | 0/1 [23:44<?, ?seed/s, deaths=0.0/blk, succ=0.00]ids: 100%|██████████| 1/1 [23:44<00:00, 1424.96s/seed, deaths=0.0/blk, succ=0.00]ids: 100%|██████████| 1/1 [23:44<00:00, 1424.96s/seed, deaths=0.0/blk, succ=0.00]

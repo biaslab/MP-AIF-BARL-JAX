@@ -1,0 +1,11 @@
+host=gcn39.local.snellius.surf.nl date=2026-05-22T16:20:28+02:00 planner=vbp shard=2/5
+JAX devices: [CudaDevice(id=0)]
+planner=vbp  K=6  M=10  L=4  probe_noise=0.2  max_steps=16  horizon=8  n_episodes=25  n_seeds=20/100 (shard 2/5, base seed=2000006)  deterministic=True  learn_on_failure=False  clip_horizon=True
+
+Summary written to output/door_code/shards/vbp.shard02.json
+  cumulative successes/block: 2.2 / 25
+  deaths/block:               15.05
+  success rate (ep 0  -> ep 24): 0.00 -> 0.10
+  posterior mass on true theta: 0.00 -> 0.19
+  probe visits per ep:         1.95 -> 0.20
+done planner=vbp shard=2 at 2026-05-22T16:23:43+02:00

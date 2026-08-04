@@ -1,0 +1,15 @@
+host=tcn1191.local.snellius.surf.nl date=2026-05-22T16:31:04+02:00 planner=boss shard=6/10 workers=4
+JAX devices: [CpuDevice(id=0)]
+planner=boss  K=4  grid_size=5  sensor_eta=0.3  max_steps=30  horizon=15  n_episodes=10  n_seeds=5/50 (shard 6/10, base seed=6000018)  deterministic=True  workers=4
+
+Summary written to output/rock_sample/shards/boss.shard06.json
+  cumulative reward (ep 0 -> ep 9): -1.20 -> 0.00
+  reward / max_possible (∈[0,1]): -1.20 -> -0.27
+  senses per ep:                0.6 -> 3.8
+  rocks consumed per ep:        3.60 -> 2.80
+  good rocks sampled per ep:    1.20 -> 1.40
+  bad  rocks sampled per ep:    2.40 -> 1.40
+  mass on TRUE persistent θ:    0.064 -> 0.158
+  persistent posterior entropy: 2.766 -> 1.822
+  episodic   posterior entropy: 0.277 -> 0.739
+done planner=boss shard=6 at 2026-05-22T16:38:52+02:00

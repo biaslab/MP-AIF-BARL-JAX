@@ -1,0 +1,13 @@
+host=gcn44.local.snellius.surf.nl date=2026-05-23T05:53:05+02:00 planner=oracle shard=0/1
+JAX devices: [CudaDevice(id=0)]
+planner=oracle  K=6  listen_accuracy=0.85  max_steps=25  horizon=10  n_episodes=5  n_seeds=100/100 (shard 0/1, base seed=0)  deterministic=True  workers=1
+
+Summary written to output/factored_tiger/shards/oracle.shard00.json
+  cumulative reward (ep 0 -> ep 4): 27.90 -> 27.90
+  reward / max_possible (∈[0,1]): 1.00 -> 1.00
+  listens per ep:               22.2 -> 22.2
+  safe  opens per ep:           2.79 -> 2.79
+  tiger opens per ep:           0.00 -> 0.00
+  mass on TRUE persistent θ:    0.198 -> 0.198
+  persistent posterior entropy: 1.920 -> 1.920
+done planner=oracle shard=0 at 2026-05-23T06:46:00+02:00

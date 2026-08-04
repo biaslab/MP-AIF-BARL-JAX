@@ -1,0 +1,3 @@
+host=tcn545.local.snellius.surf.nl date=2026-05-23T09:27:14+02:00 aggregate stage=rock_sample_kscaling K=4 psrl
+Aggregated 2 shards (50 seeds total) -> output/rock_sample_kscaling/K4/psrl.json
+done aggregate stage=rock_sample_kscaling K=4 psrl at 2026-05-23T09:27:15+02:00

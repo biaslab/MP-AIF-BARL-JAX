@@ -1,0 +1,15 @@
+host=gcn18.local.snellius.surf.nl date=2026-05-23T05:37:12+02:00 planner=vbp K=4 shard=0/2
+JAX devices: [CudaDevice(id=0)]
+planner=vbp  K=4  grid_size=5  sensor_eta=0.3  max_steps=30  horizon=15  n_episodes=10  n_seeds=25/50 (shard 0/2, base seed=0)  deterministic=True  workers=1
+
+Summary written to output/rock_sample_kscaling/K4/shards/vbp.shard00.json
+  cumulative reward (ep 0 -> ep 9): 0.64 -> 0.52
+  reward / max_possible (∈[0,1]): 0.27 -> 0.20
+  senses per ep:                5.7 -> 7.5
+  rocks consumed per ep:        1.36 -> 1.00
+  good rocks sampled per ep:    1.00 -> 0.76
+  bad  rocks sampled per ep:    0.36 -> 0.24
+  mass on TRUE persistent θ:    0.089 -> 0.146
+  persistent posterior entropy: 2.601 -> 2.106
+  episodic   posterior entropy: 1.782 -> 1.965
+done planner=vbp K=4 shard=0 at 2026-05-23T09:18:59+02:00

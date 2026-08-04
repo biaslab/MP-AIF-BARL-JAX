@@ -1,0 +1,11 @@
+host=tcn1078.local.snellius.surf.nl date=2026-05-22T18:09:01+02:00 planner=pomcp shard=33/100
+JAX devices: [CpuDevice(id=0)]
+planner=pomcp  K=3  M=3  L=3  grid_size=7  slip_prob=0.1  probe_noise=0.1  agent_view_size=3  max_steps=35  horizon=25  n_episodes=10  n_seeds=1/100 (shard 33/100, base seed=33000099)  deterministic=True  learn_on_failure=False  clip_horizon=True
+
+Summary written to output/minigrid_door_code/shards/pomcp.shard33.json
+  cumulative successes/block: 0.0 / 10
+  deaths/block:               0.00
+  success rate (ep 0  -> ep 9): 0.00 -> 0.00
+  posterior mass on true theta: 0.50 -> 0.50
+  probe visits per ep:         1.00 -> 1.00
+done planner=pomcp shard=33 at 2026-05-22T18:33:44+02:00

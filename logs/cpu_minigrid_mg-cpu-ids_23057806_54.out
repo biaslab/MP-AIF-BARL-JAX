@@ -1,0 +1,11 @@
+host=tcn882.local.snellius.surf.nl date=2026-05-23T05:34:08+02:00 planner=ids shard=54/100
+JAX devices: [CpuDevice(id=0)]
+planner=ids  K=3  M=3  L=3  grid_size=7  slip_prob=0.1  probe_noise=0.1  agent_view_size=3  max_steps=35  horizon=25  n_episodes=10  n_seeds=1/100 (shard 54/100, base seed=54000162)  deterministic=True  learn_on_failure=False  clip_horizon=True
+
+Summary written to output/minigrid_door_code/shards/ids.shard54.json
+  cumulative successes/block: 0.0 / 10
+  deaths/block:               0.00
+  success rate (ep 0  -> ep 9): 0.00 -> 0.00
+  posterior mass on true theta: 0.74 -> 1.00
+  probe visits per ep:         2.00 -> 2.00
+done planner=ids shard=54 at 2026-05-23T05:56:50+02:00

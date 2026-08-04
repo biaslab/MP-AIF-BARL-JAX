@@ -1,0 +1,11 @@
+host=tcn905.local.snellius.surf.nl date=2026-05-22T17:20:16+02:00 planner=ids shard=69/100
+JAX devices: [CpuDevice(id=0)]
+planner=ids  K=6  M=10  L=4  probe_noise=0.2  max_steps=16  horizon=8  n_episodes=25  n_seeds=1/100 (shard 69/100, base seed=69000207)  deterministic=True  learn_on_failure=False  clip_horizon=True
+
+Summary written to output/door_code/shards/ids.shard69.json
+  cumulative successes/block: 0.0 / 25
+  deaths/block:               0.00
+  success rate (ep 0  -> ep 24): 0.00 -> 0.00
+  posterior mass on true theta: 0.01 -> 1.00
+  probe visits per ep:         6.00 -> 9.00
+done planner=ids shard=69 at 2026-05-22T17:32:28+02:00

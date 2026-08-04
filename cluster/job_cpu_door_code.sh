@@ -3,7 +3,10 @@
 #SBATCH --partition=genoa
 #SBATCH --cpus-per-task=2
 #SBATCH --mem=3G
-#SBATCH --time=00:30:00
+# 00:45:00, raised from 00:30:00: depth 6 -> 8 takes the worst shard
+# (BOSS) from 0.27h to 0.36h, which fit the old limit but with only 28%
+# margin. Measured at 1 seed/shard.
+#SBATCH --time=00:45:00
 #SBATCH --output=logs/cpu_door_code_%x_%A_%a.out
 #SBATCH --error=logs/cpu_door_code_%x_%A_%a.err
 # Required env: PLANNER, N_SHARDS

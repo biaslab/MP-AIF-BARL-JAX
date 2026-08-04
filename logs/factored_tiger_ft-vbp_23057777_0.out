@@ -1,0 +1,13 @@
+host=gcn17.local.snellius.surf.nl date=2026-05-23T05:51:31+02:00 planner=vbp shard=0/1
+JAX devices: [CudaDevice(id=0)]
+planner=vbp  K=6  listen_accuracy=0.85  max_steps=25  horizon=10  n_episodes=5  n_seeds=100/100 (shard 0/1, base seed=0)  deterministic=True  workers=1
+
+Summary written to output/factored_tiger/shards/vbp.shard00.json
+  cumulative reward (ep 0 -> ep 4): -5.10 -> 8.40
+  reward / max_possible (∈[0,1]): -0.59 -> 0.32
+  listens per ep:               23.9 -> 23.1
+  safe  opens per ep:           0.79 -> 1.04
+  tiger opens per ep:           0.13 -> 0.02
+  mass on TRUE persistent θ:    0.091 -> 0.196
+  persistent posterior entropy: 3.142 -> 2.768
+done planner=vbp shard=0 at 2026-05-23T06:44:25+02:00

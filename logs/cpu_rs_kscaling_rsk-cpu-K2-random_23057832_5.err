@@ -1,0 +1,3 @@
+Resolved 180 packages in 1ms
+Checked 50 packages in 2ms
+random:   0%|          | 0/5 [00:00<?, ?seed/s]random:   0%|          | 0/5 [00:01<?, ?seed/s, avg_rew=0.00]random:  20%|██        | 1/5 [00:01<00:06,  1.68s/seed, avg_rew=0.00]random:  20%|██        | 1/5 [00:01<00:06,  1.68s/seed, avg_rew=0.00]random:  20%|██        | 1/5 [00:01<00:06,  1.68s/seed, avg_rew=0.00]random:  20%|██        | 1/5 [00:01<00:06,  1.68s/seed, avg_rew=0.00]random:  20%|██        | 1/5 [00:01<00:06,  1.68s/seed, avg_rew=0.00]random: 100%|██████████| 5/5 [00:01<00:00,  3.18seed/s, avg_rew=0.00]random: 100%|██████████| 5/5 [00:01<00:00,  2.52seed/s, avg_rew=0.00]

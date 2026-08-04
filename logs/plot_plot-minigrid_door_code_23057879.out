@@ -1,0 +1,3 @@
+host=tcn982.local.snellius.surf.nl date=2026-05-23T06:03:47+02:00 plot stage=minigrid_door_code
+figure saved to output/minigrid_door_code/figure.pdf
+done plot stage=minigrid_door_code at 2026-05-23T06:03:50+02:00

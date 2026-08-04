@@ -3,7 +3,10 @@
 #SBATCH --partition=genoa
 #SBATCH --cpus-per-task=21
 #SBATCH --mem=36G
-#SBATCH --time=10:00:00
+# 14h: mirrors job_cpu_rock_sample.sh. Worst cell is K=4 IDS at ~8.2h
+# (measured from output/rock_sample_kscaling/K4/ids.json); K=2 and K=3
+# are under 0.3h.
+#SBATCH --time=14:00:00
 #SBATCH --output=logs/cpu_rs_kscaling_%x_%A_%a.out
 #SBATCH --error=logs/cpu_rs_kscaling_%x_%A_%a.err
 # Required env: PLANNER, K, N_SHARDS, WORKERS

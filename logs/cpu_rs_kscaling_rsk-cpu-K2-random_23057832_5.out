@@ -1,0 +1,15 @@
+host=tcn840.local.snellius.surf.nl date=2026-05-22T16:56:12+02:00 planner=random K=2 shard=5/10 workers=4
+JAX devices: [CpuDevice(id=0)]
+planner=random  K=2  grid_size=5  sensor_eta=0.3  max_steps=30  horizon=15  n_episodes=10  n_seeds=5/50 (shard 5/10, base seed=5000015)  deterministic=True  workers=4
+
+Summary written to output/rock_sample_kscaling/K2/shards/random.shard05.json
+  cumulative reward (ep 0 -> ep 9): 0.00 -> 0.00
+  reward / max_possible (∈[0,1]): 0.00 -> 0.00
+  senses per ep:                0.0 -> 0.0
+  rocks consumed per ep:        0.00 -> 0.00
+  good rocks sampled per ep:    0.00 -> 0.00
+  bad  rocks sampled per ep:    0.00 -> 0.00
+  mass on TRUE persistent θ:    0.250 -> 0.250
+  persistent posterior entropy: 1.386 -> 1.386
+  episodic   posterior entropy: 1.386 -> 1.386
+done planner=random K=2 shard=5 at 2026-05-22T16:56:19+02:00

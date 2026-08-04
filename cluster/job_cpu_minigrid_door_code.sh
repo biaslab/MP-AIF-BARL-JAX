@@ -3,7 +3,12 @@
 #SBATCH --partition=genoa
 #SBATCH --cpus-per-task=3
 #SBATCH --mem=4G
-#SBATCH --time=00:45:00
+# 01:30:00, raised from 00:45:00: matching bamcp_depth to the horizon
+# takes minigrid tree search 15 -> 25 (x1.67), pushing the worst shard
+# from 0.50h to 0.84h. BAMCP, BOSS and IDS all crossed the old 0.75h
+# limit; POMCP sat at 0.73h. Measured from output/minigrid_door_code/
+# *.json per-seed planning_time_s at 1 seed/shard.
+#SBATCH --time=01:30:00
 #SBATCH --output=logs/cpu_minigrid_%x_%A_%a.out
 #SBATCH --error=logs/cpu_minigrid_%x_%A_%a.err
 # Required env: PLANNER, N_SHARDS

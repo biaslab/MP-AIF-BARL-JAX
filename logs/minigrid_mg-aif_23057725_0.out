@@ -1,0 +1,11 @@
+host=gcn14.local.snellius.surf.nl date=2026-05-22T16:21:59+02:00 planner=aif shard=0/5
+JAX devices: [CudaDevice(id=0)]
+planner=aif  K=3  M=3  L=3  grid_size=7  slip_prob=0.1  probe_noise=0.1  agent_view_size=3  max_steps=35  horizon=25  n_episodes=10  n_seeds=20/100 (shard 0/5, base seed=0)  deterministic=True  learn_on_failure=False  clip_horizon=True
+
+Summary written to output/minigrid_door_code/shards/aif.shard00.json
+  cumulative successes/block: 6.2 / 10
+  deaths/block:               1.20
+  success rate (ep 0  -> ep 9): 0.40 -> 0.70
+  posterior mass on true theta: 1.00 -> 1.00
+  probe visits per ep:         2.75 -> 0.00
+done planner=aif shard=0 at 2026-05-22T16:47:39+02:00

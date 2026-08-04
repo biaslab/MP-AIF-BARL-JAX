@@ -1,0 +1,11 @@
+host=gcn19.local.snellius.surf.nl date=2026-05-22T16:20:56+02:00 planner=psrl shard=0/5
+JAX devices: [CudaDevice(id=0)]
+planner=psrl  K=6  M=10  L=4  probe_noise=0.2  max_steps=16  horizon=8  n_episodes=25  n_seeds=20/100 (shard 0/5, base seed=0)  deterministic=True  learn_on_failure=False  clip_horizon=True
+
+Summary written to output/door_code/shards/psrl.shard00.json
+  cumulative successes/block: 12.8 / 25
+  deaths/block:               12.20
+  success rate (ep 0  -> ep 24): 0.00 -> 0.85
+  posterior mass on true theta: 0.00 -> 0.44
+  probe visits per ep:         0.00 -> 0.00
+done planner=psrl shard=0 at 2026-05-22T16:22:44+02:00

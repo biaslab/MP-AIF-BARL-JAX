@@ -1,0 +1,3 @@
+host=tcn545.local.snellius.surf.nl date=2026-05-23T06:46:38+02:00 aggregate stage=factored_tiger psrl
+Aggregated 1 shards (100 seeds total) -> output/factored_tiger/psrl.json
+done aggregate stage=factored_tiger psrl at 2026-05-23T06:46:38+02:00
