@@ -63,8 +63,14 @@ stages:
       uv run python scripts/plot_door_code.py
       --input-dir output/door_code
       --output output/door_code/figure.pdf
+      --cards-dir output/door_code/cards
+      --paper-slate ${plot.paper_slate}
+    params:
+      - plot.paper_slate
     deps:
       - scripts/plot_door_code.py
+      - scripts/_cards.py
+      - dissertation_theme.py
       - output/door_code/aif.json
       - output/door_code/vbp.json
       - output/door_code/psrl.json
@@ -77,6 +83,7 @@ stages:
       - output/door_code/random.json
     outs:
       - output/door_code/figure.pdf
+      - output/door_code/cards
 
   # BAMCP sims-budget ablation — sweep MCTS rollouts per plan() call
   # around the canonical 10000 (Guez 2012 paper-grade norm) to show the
@@ -135,6 +142,7 @@ stages:
       --output output/door_code_simscaling/figure.pdf
     deps:
       - scripts/plot_door_code_simscaling.py
+      - dissertation_theme.py
       - output/door_code_simscaling/sims1000/bamcp.json
       - output/door_code_simscaling/sims10000/bamcp.json
       - output/door_code_simscaling/sims40000/bamcp.json
@@ -194,6 +202,7 @@ stages:
       --output output/door_code_preference/figure.pdf
     deps:
       - scripts/plot_door_code_preference.py
+      - dissertation_theme.py
       - output/door_code_preference/succ1_fail-1/aif.json
       - output/door_code_preference/succ1_fail-2/aif.json
       - output/door_code_preference/succ1_fail-4/aif.json
@@ -287,8 +296,14 @@ stages:
       uv run python scripts/plot_minigrid_door_code.py
       --input-dir output/minigrid_door_code
       --output output/minigrid_door_code/figure.pdf
+      --cards-dir output/minigrid_door_code/cards
+      --paper-slate ${plot.paper_slate}
+    params:
+      - plot.paper_slate
     deps:
       - scripts/plot_minigrid_door_code.py
+      - scripts/_cards.py
+      - dissertation_theme.py
       - output/minigrid_door_code/aif.json
       - output/minigrid_door_code/vbp.json
       - output/minigrid_door_code/psrl.json
@@ -301,6 +316,7 @@ stages:
       - output/minigrid_door_code/random.json
     outs:
       - output/minigrid_door_code/figure.pdf
+      - output/minigrid_door_code/cards
 
   # M4 — RockSample BA-POMDP. Factorized θ. Full sample-based BA-RL
   # slate (PSRL/BAMCP/BOSS/Factored BA-POMCP) wired alongside AIF/VBP/
@@ -366,8 +382,14 @@ stages:
       uv run python scripts/plot_rock_sample.py
       --input-dir output/rock_sample
       --output output/rock_sample/figure.pdf
+      --cards-dir output/rock_sample/cards
+      --paper-slate ${plot.paper_slate}
+    params:
+      - plot.paper_slate
     deps:
       - scripts/plot_rock_sample.py
+      - scripts/_cards.py
+      - dissertation_theme.py
       - output/rock_sample/aif.json
       - output/rock_sample/vbp.json
       - output/rock_sample/psrl.json
@@ -379,6 +401,30 @@ stages:
       - output/rock_sample/random.json
     outs:
       - output/rock_sample/figure.pdf
+      - output/rock_sample/cards
+
+  rock_sample_viz:
+    cmd: >-
+      uv run python scripts/visualize_rock_sample.py
+      --input-dir output/rock_sample
+      --output-dir output/rock_sample/viz
+      --planners aif bamcp psrl oracle random
+      --seed-idx 0
+      --fps 4
+    deps:
+      - scripts/visualize_rock_sample.py
+      - dissertation_theme.py
+      - output/rock_sample/aif.json
+      - output/rock_sample/bamcp.json
+      - output/rock_sample/psrl.json
+      - output/rock_sample/oracle.json
+      - output/rock_sample/random.json
+    outs:
+      - output/rock_sample/viz
+    params:
+      - rock_sample.env.K
+      - rock_sample.env.grid_size
+      - rock_sample.env.layout_seed
 
   # M4 K-scaling — sweep K ∈ rock_sample.k_sweep to visualise the
   # factor-aware planning gap widening with #factors. Uses the canonical
@@ -444,6 +490,7 @@ stages:
       --output output/rock_sample_kscaling/figure.pdf
     deps:
       - scripts/plot_rock_sample_kscaling.py
+      - dissertation_theme.py
       - output/rock_sample_kscaling/K2
       - output/rock_sample_kscaling/K3
       - output/rock_sample_kscaling/K4
@@ -517,8 +564,14 @@ stages:
       uv run python scripts/plot_factored_tiger.py
       --input-dir output/factored_tiger
       --output output/factored_tiger/figure.pdf
+      --cards-dir output/factored_tiger/cards
+      --paper-slate ${plot.paper_slate}
+    params:
+      - plot.paper_slate
     deps:
       - scripts/plot_factored_tiger.py
+      - scripts/_cards.py
+      - dissertation_theme.py
       - output/factored_tiger/aif.json
       - output/factored_tiger/vbp.json
       - output/factored_tiger/psrl.json
@@ -530,3 +583,19 @@ stages:
       - output/factored_tiger/random.json
     outs:
       - output/factored_tiger/figure.pdf
+      - output/factored_tiger/cards
+
+  # Static benchmark-environment schematics (fig:environments-ch6). No run data:
+  # depends only on the plot script and the environment modules it draws from.
+  plot_environments:
+    cmd: >-
+      uv run python scripts/plot_environments.py
+      --output-dir output/environments
+    deps:
+      - scripts/plot_environments.py
+      - dissertation_theme.py
+      - learningpomdp/environments/rock_sample.py
+      - learningpomdp/environments/minigrid_door_code.py
+      - learningpomdp/environments/door_code.py
+    outs:
+      - output/environments

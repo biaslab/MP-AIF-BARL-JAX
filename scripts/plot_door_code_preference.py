@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 from pathlib import Path
 
 import matplotlib
@@ -33,6 +34,13 @@ matplotlib.use("Agg")
 import matplotlib.patches as mpatches
 import matplotlib.pyplot as plt
 import numpy as np
+
+# Repo-root dissertation theme (single source of truth for figure colors).
+for _p in [Path(__file__).resolve(), *Path(__file__).resolve().parents]:
+    if (_p / "dissertation_theme.py").exists():
+        sys.path.insert(0, str(_p))
+        break
+import dissertation_theme as theme  # noqa: E402
 
 _CELL_RE = re.compile(r"^succ(-?\d+)_fail(-?\d+)$")
 
@@ -81,6 +89,7 @@ def main() -> None:
         help="number of leading episodes in the early-window means",
     )
     args = parser.parse_args()
+    theme.apply_rcparams()
 
     cells = _discover_cells(args.input_dir)
     if not cells:
@@ -115,15 +124,18 @@ def main() -> None:
             grids[name][i, j] = value
 
     cfg = next(iter(summaries.values()))["config"]
+    # Themed ramps: bad -> good diverges terracotta -> teal; the sequential
+    # panels ride the teal path ramp (reversed where lower is better).
+    seq_cmap = theme.path_cmap()
     panels = [
         ("early_reward", f"Early return (episodes 0-{args.early_window - 1})",
-         "coolwarm", "{:.2f}"),
+         theme.diverging_cmap(), "{:.2f}"),
         ("early_probes", f"Early probe visits (episodes 0-{args.early_window - 1})",
-         "viridis", "{:.1f}"),
+         seq_cmap, "{:.1f}"),
         ("final_mass", "Final posterior mass on $\\theta^\\star$",
-         "viridis", "{:.2f}"),
+         seq_cmap, "{:.2f}"),
         ("identify_median", "Median episodes to identify (fraction)",
-         "viridis_r", "{:.1f}"),
+         seq_cmap.reversed(), "{:.1f}"),
     ]
 
     fig, axes = plt.subplots(1, len(panels), figsize=(5 * len(panels), 4.6))
@@ -155,7 +167,7 @@ def main() -> None:
             i = fail_values.index(_DEFAULT_CELL[1])
             ax.add_patch(mpatches.Rectangle(
                 (j - 0.5, i - 0.5), 1, 1,
-                fill=False, edgecolor="black", lw=2,
+                fill=False, edgecolor=theme.PALETTE["ink"], lw=2,
             ))
         ax.set_xticks(range(n_cols), [str(s) for s in succ_values])
         ax.set_yticks(range(n_rows), [str(f) for f in fail_values])
