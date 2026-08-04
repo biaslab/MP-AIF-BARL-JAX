@@ -221,6 +221,82 @@ def test_reward_table_is_required():
         )
 
 
+def test_drives_the_factored_tiger_runner():
+    """The Factored Tiger runner supplies the reward table through plan()
+    and filters kwargs by the planner's declared signature, so plan() must
+    declare `reward_table` to receive one at all."""
+    from learningpomdp.experiment.factored_tiger_runner import (
+        run_outer_loop as run_tiger,
+    )
+
+    planner = ExactBAPlanner()
+    result = run_tiger(
+        env_kwargs=dict(K=2, listen_accuracy=0.85, max_steps=4),
+        planner=planner,
+        n_seeds=2,
+        n_episodes=2,
+        horizon=4,
+        max_steps=4,
+        deterministic=True,
+        seed=0,
+        clip_horizon=True,
+        show_progress=False,
+        workers=1,
+    )
+
+    assert result.cumulative_reward.shape == (2, 2)
+    assert planner.n_plan_calls > 0
+    # Never opens a tiger door: at a uniform θ_k the exact value of OPEN is
+    # 0.5 * 10 - 0.5 * 100 < 0, so the optimum listens until confident.
+    assert result.n_tiger_opens.sum() == 0
+
+
+def test_within_episode_decisions_are_memo_hits():
+    """After the first decision of an episode the whole reachable tree is
+    already expanded, so every later decision must add zero nodes. This only
+    holds if the runner's belief is bit-for-bit a node of that tree — it is
+    the shared-filter protocol, asserted."""
+    max_steps = 4
+    env_kwargs = dict(K=3, lock_length=2, probe_noise=0.2)
+    env = DoorCodeEnv(**env_kwargs)
+    per_episode: list[list[int]] = []
+
+    class _Tracked(ExactBAPlanner):
+        def prepare_episode(self, q_static, rng):
+            per_episode.append([])
+            super().prepare_episode(q_static, rng)
+
+        def plan(self, *args, **kwargs):
+            out = super().plan(*args, **kwargs)
+            per_episode[-1].append(self._solver.n_nodes)
+            return out
+
+    planner = _Tracked(
+        reward_table=_door_code_reward_table(env),
+        terminal_states=(env.success_state_index, env.failure_state_index),
+    )
+    run_outer_loop(
+        env_kwargs=env_kwargs,
+        planner=planner,
+        n_seeds=1,
+        n_episodes=2,
+        horizon=max_steps,
+        max_steps=max_steps,
+        deterministic=True,
+        seed=0,
+        learn_on_failure=False,
+        clip_horizon=True,
+        show_progress=False,
+    )
+
+    assert len(per_episode) == 2
+    for counts in per_episode:
+        assert len(counts) >= 2, f"episode too short to test: {counts}"
+        # The running total is monotone, so any growth after the first
+        # decision is a memo miss.
+        assert set(counts) == {counts[0]}, f"memo missed mid-episode: {counts}"
+
+
 def test_drives_the_door_code_runner():
     """The reference must be a drop-in for the shared-filter runner: with
     clip_horizon and horizon == max_steps, `horizon` is the remaining
