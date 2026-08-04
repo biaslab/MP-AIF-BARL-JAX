@@ -17,8 +17,28 @@ Mechanically this is `PSRLPlanner`'s persistent-only path with the
 within-episode posterior on it at every step, yielding
 q(θ_episodic | θ_true_persistent) for the inner solve.
 
-Wraps a `VBPPlanner`, matching `OraclePlanner`'s choice, so the
-Oracle / Persistent-Oracle / AIF-MP comparison is apples-to-apples.
+**The inner solver matters here, unlike for the full Oracle.** With all
+of θ known the inner solve needs no information-seeking at all, so
+`OraclePlanner`'s VBP base is effectively optimal. A *persistent* oracle
+still has to earn the episodic components, so its score is as much a
+statement about how well the base planner explores as about the
+information it was handed. Measured at `K=2, grid_size=3, horizon=5`
+(2 seeds x 2 episodes, mean normalized return):
+
+    Oracle (VBP)              1.00
+    persistent oracle (AIF)   0.75
+    VBP                       0.50
+    persistent oracle (VBP)   0.38
+    AIF-MP                    0.25
+
+The VBP-based persistent oracle scores *below plain VBP*, which knows
+strictly less — it over-senses (4-5 SENSE per episode vs the full
+Oracle's 0-1) and burns the step budget. So it is a useful diagnostic of
+the base planner but **not** an upper bound on anything. The AIF-based
+one does sit between AIF-MP and the full Oracle, and is the variant that
+splits the headroom gap, since it differs from AIF-MP in exactly one
+respect: it is handed θ_persistent. `scripts/run_rock_sample.py` wires
+both (`persistent_oracle`, `persistent_oracle_aif`).
 
 **Only meaningful on rock_sample.** It is the one benchmark with both
 persistent and episodic θ components. factored_tiger's θ is purely
@@ -50,7 +70,9 @@ class PersistentOraclePlanner:
 
     Args:
         base_planner: model-based planner used for the inner solve. VBP
-            is the canonical choice (as for `OraclePlanner`).
+            mirrors `OraclePlanner`; AIF is the variant that bounds
+            AIF-MP. See the module docstring — the choice changes the
+            number substantially.
     """
 
     def __init__(self, base_planner: Planner) -> None:

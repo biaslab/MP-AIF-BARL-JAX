@@ -11,9 +11,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR/.."
 
-# persistent_oracle only runs on rock_sample; on the other stages it has
-# no shards and is reported as skipped.
-GPU_PLANNERS=(aif vbp psrl oracle persistent_oracle)
+# persistent_oracle{,_aif} only run on rock_sample; on the other stages
+# they have no shards and are reported as skipped.
+GPU_PLANNERS=(aif vbp psrl oracle persistent_oracle persistent_oracle_aif)
 
 aggregate_one_dir() {
     local out_dir="$1"

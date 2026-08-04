@@ -7,9 +7,11 @@ Covers:
   persistent (door_code) — the reason it is wired on rock_sample only.
 - On rock_sample the persistent axes are pinned to the truth at every
   step while the episodic posterior still moves within the episode.
-- On rock_sample it lands between the full Oracle and AIF-MP on return,
-  which is the point: it splits the Oracle-vs-AIF gap into residual
-  episodic uncertainty vs planner suboptimality.
+- With an AIF inner solve it lands strictly between the full Oracle and
+  AIF-MP on return, which is the point: it splits the Oracle-vs-AIF gap
+  into residual episodic uncertainty vs planner suboptimality. With a VBP
+  inner solve it only has to fall short of the full Oracle — it is not a
+  bound on AIF-MP (see the planner's module docstring).
 """
 
 import jax.numpy as jnp
@@ -181,16 +183,50 @@ def test_persistent_pinned_while_episodic_posterior_moves() -> None:
 
 # ---------- Position relative to Oracle and AIF-MP ----------
 
-def test_between_full_oracle_and_aif_on_rock_sample() -> None:
-    """Smoke-scale ordering check: Oracle >= Persistent-Oracle >= AIF-MP
-    on mean normalized return. Strict separation is a canonical-scale
-    claim (2 seeds x 2 episodes is far too noisy for it); what is
-    asserted here is that the new planner sits in the interval, i.e. that
-    knowing θ_persistent helps but does not hand over θ_episodic too.
+def test_aif_inner_lands_strictly_between_oracle_and_aif() -> None:
+    """The AIF-based persistent oracle differs from AIF-MP in exactly one
+    respect — θ_persistent is handed to it — so it must beat AIF-MP, and it
+    must still fall short of the full Oracle because θ_episodic remains
+    unknown. That interval is the headroom split reviewer item 5 asks for.
+
+    The VBP-based variant is deliberately excluded from this assertion: it
+    scores *below plain VBP*, which knows strictly less, because with the
+    persistent axes pinned it over-senses and burns the step budget. That
+    makes it a diagnostic of the base planner rather than a bound. See the
+    planner's module docstring.
     """
-    env_kwargs = dict(K=2, grid_size=3, max_steps=12)
     common = dict(
-        env_kwargs=env_kwargs, n_seeds=2, n_episodes=2, horizon=5,
+        env_kwargs=dict(K=2, grid_size=3, max_steps=12),
+        n_seeds=2, n_episodes=2, horizon=5,
+        max_steps=12, deterministic=True, seed=0, show_progress=False,
+    )
+
+    def mean_return(planner) -> float:
+        result = run_outer_loop(planner=planner, **common)
+        curves = result.to_summary_dict()["curves"]["reward_normalised"]["mean"]
+        return float(np.mean(curves))
+
+    oracle = mean_return(OraclePlanner(VBPPlanner(n_iterations=40)))
+    persistent_aif = mean_return(
+        PersistentOraclePlanner(AIFPlanner(n_iterations=40))
+    )
+    aif = mean_return(AIFPlanner(n_iterations=40))
+
+    assert aif < persistent_aif < oracle, (
+        f"expected aif < persistent_oracle_aif < oracle, got "
+        f"aif={aif:.4f} persistent_oracle_aif={persistent_aif:.4f} "
+        f"oracle={oracle:.4f}"
+    )
+
+
+def test_vbp_inner_falls_short_of_full_oracle() -> None:
+    """Whatever the base planner, withholding θ_episodic must cost
+    something relative to the full Oracle — otherwise the two oracles are
+    the same reference and there is no gap to split.
+    """
+    common = dict(
+        env_kwargs=dict(K=2, grid_size=3, max_steps=12),
+        n_seeds=2, n_episodes=2, horizon=5,
         max_steps=12, deterministic=True, seed=0, show_progress=False,
     )
 
@@ -203,10 +239,8 @@ def test_between_full_oracle_and_aif_on_rock_sample() -> None:
     persistent = mean_return(
         PersistentOraclePlanner(VBPPlanner(n_iterations=40))
     )
-    aif = mean_return(AIFPlanner(n_iterations=40))
 
-    assert aif - 1e-9 <= persistent <= oracle + 1e-9, (
-        f"expected aif <= persistent_oracle <= oracle, got "
-        f"aif={aif:.4f} persistent_oracle={persistent:.4f} "
-        f"oracle={oracle:.4f}"
+    assert persistent < oracle, (
+        f"expected persistent_oracle < oracle, got "
+        f"persistent_oracle={persistent:.4f} oracle={oracle:.4f}"
     )
