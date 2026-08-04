@@ -119,12 +119,23 @@ def _rollout_numba_boss(
     T_eff, B_pos, B_lik_all, lik_obs_card,
     reward_table, terminal_table, has_terminal,
     gamma, n_actions, n_likelihood,
+    q_rollout, use_q_rollout, rollout_epsilon, rollout_q_lr,
 ):
-    """Random-action rollout: per step, uniformly pick (action, k)."""
+    """Leaf rollout: per step pick (action, k).
+
+    ``use_q_rollout=False`` keeps the original uniform (action, k) draw
+    bit-for-bit. ``use_q_rollout=True`` makes the *real action*
+    epsilon-greedy in ``q_rollout`` (updated off-policy from the step);
+    ``k_idx`` stays uniform because that draw is BOSS's merged-action-
+    space mechanism, not the rollout policy.
+    """
     total = 0.0
     gamma_t = 1.0
     for _ in range(depth):
-        action = np.random.randint(0, n_actions)
+        if use_q_rollout and np.random.random() >= rollout_epsilon:
+            action = _argmax_int(q_rollout[state])
+        else:
+            action = np.random.randint(0, n_actions)
         k_idx = np.random.randint(0, K_samples)
         theta_flat = thetas[k_idx]
         next_state, _, reward, terminal = _step_numba_boss(
@@ -134,6 +145,14 @@ def _rollout_numba_boss(
             n_likelihood,
         )
         total += gamma_t * reward
+        if use_q_rollout:
+            if terminal:
+                target = reward
+            else:
+                target = reward + gamma * q_rollout[next_state].max()
+            q_rollout[state, action] += rollout_q_lr * (
+                target - q_rollout[state, action]
+            )
         if terminal:
             return total
         state = next_state
@@ -150,6 +169,7 @@ def _simulate_iter_boss(
     T_eff, B_pos, B_lik_all, lik_obs_card,
     reward_table, terminal_table, has_terminal,
     ucb_c, gamma, n_actions, n_likelihood,
+    q_rollout, use_q_rollout, rollout_epsilon, rollout_q_lr,
 ):
     path_node = np.empty(max_depth, dtype=np.int32)
     path_action = np.empty(max_depth, dtype=np.int32)
@@ -198,6 +218,7 @@ def _simulate_iter_boss(
                 T_eff, B_pos, B_lik_all, lik_obs_card,
                 reward_table, terminal_table, has_terminal,
                 gamma, n_actions, n_likelihood,
+                q_rollout, use_q_rollout, rollout_epsilon, rollout_q_lr,
             )
             expanded_leaf = True
             break
@@ -229,9 +250,13 @@ def _run_boss_numba(
     reward_table, terminal_table, has_terminal,
     ucb_c, gamma, n_likelihood, obs_stride_total,
     seed,
+    q_rollout, use_q_rollout, rollout_epsilon, rollout_q_lr,
 ):
     """Top-level driver. Returns root visit counts marginalised over k:
-    visits[a] = sum_k action_visits[root, a, k]."""
+    visits[a] = sum_k action_visits[root, a, k].
+
+    ``q_rollout`` is caller-owned and mutated in place so it survives
+    across plan() calls within a theta_true block."""
     np.random.seed(seed)
 
     max_nodes = n_simulations + 1
@@ -257,6 +282,7 @@ def _run_boss_numba(
             T_eff, B_pos, B_lik_all, lik_obs_card,
             reward_table, terminal_table, has_terminal,
             ucb_c, gamma, n_actions, n_likelihood,
+            q_rollout, use_q_rollout, rollout_epsilon, rollout_q_lr,
         )
 
     # Marginalise over k at the root.

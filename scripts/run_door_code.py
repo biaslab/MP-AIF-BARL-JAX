@@ -40,6 +40,19 @@ from learningpomdp.planning.random_planner import RandomPlanner
 from learningpomdp.planning.vbp_planner import VBPPlanner
 
 
+def _ids_depth(args) -> int:
+    """IDS's own tree depth, falling back to --bamcp-depth when unset.
+
+    IDS historically borrowed --bamcp-depth; the fallback keeps existing
+    invocations behaving identically while letting params.yaml set the
+    knob independently.
+    """
+    return (
+        args.bamcp_depth if args.ids_bamcp_depth is None
+        else args.ids_bamcp_depth
+    )
+
+
 def _build_planner(args, K: int, M: int, L: int):
     if args.planner == "aif":
         return AIFPlanner(
@@ -74,6 +87,9 @@ def _build_planner(args, K: int, M: int, L: int):
             ucb_c=args.bamcp_ucb_c,
             gamma=args.bamcp_gamma,
             rollout_seed=args.seed,
+            rollout_policy=args.rollout_policy,
+            rollout_epsilon=args.rollout_epsilon,
+            rollout_q_lr=args.rollout_q_lr,
         )
     if args.planner == "bamcp":
         return BAMCPPlanner(
@@ -83,6 +99,9 @@ def _build_planner(args, K: int, M: int, L: int):
             gamma=args.bamcp_gamma,
             rollout_seed=args.seed,
             resample_theta_per_sim=True,
+            rollout_policy=args.rollout_policy,
+            rollout_epsilon=args.rollout_epsilon,
+            rollout_q_lr=args.rollout_q_lr,
         )
     if args.planner == "pomcp":
         # Literal-POMCP ablation: same MCTS as BAMCP but no theta-aware
@@ -94,19 +113,27 @@ def _build_planner(args, K: int, M: int, L: int):
             gamma=args.bamcp_gamma,
             rollout_seed=args.seed,
             resample_theta_per_sim=False,
+            rollout_policy=args.rollout_policy,
+            rollout_epsilon=args.rollout_epsilon,
+            rollout_q_lr=args.rollout_q_lr,
         )
     if args.planner == "ids":
-        # IDS — Information-Directed Sampling. Δ²/(I+ε) selection rule
-        # with BAMCP as the Q oracle and closed-form I(a) over discrete
-        # θ-dependent observations.
+        # IDS — Information-Directed Sampling. Stochastic-policy Δ(π)²/
+        # (I(π)+ε) rule with BAMCP as the Q oracle and closed-form I(a)
+        # over discrete θ-dependent observations. Its BAMCP gets IDS's
+        # OWN depth and rollout seed so its Monte-Carlo noise is
+        # independent of the BAMCP arm's.
         return IDSPlanner(
             bamcp=BAMCPPlanner(
                 n_simulations=args.ids_bamcp_n_simulations,
-                depth=args.bamcp_depth,
+                depth=_ids_depth(args),
                 ucb_c=args.bamcp_ucb_c,
                 gamma=args.bamcp_gamma,
-                rollout_seed=args.seed,
+                rollout_seed=args.ids_rollout_seed,
                 resample_theta_per_sim=True,
+                rollout_policy=args.rollout_policy,
+                rollout_epsilon=args.rollout_epsilon,
+                rollout_q_lr=args.rollout_q_lr,
             ),
             epsilon_info=args.ids_epsilon_info,
         )
@@ -158,14 +185,47 @@ def main() -> None:
         "--bamcp-gamma", type=float, default=0.99,
         help="BAMCP/POMCP return discount factor",
     )
+    # Leaf-rollout policy, shared by BAMCP / POMCP / BOSS / IDS's BAMCP.
+    parser.add_argument(
+        "--rollout-policy", choices=["uniform", "eps_greedy_q"],
+        default="uniform",
+        help="MCTS leaf-rollout policy. 'uniform' (default) is the "
+             "uniform-random rollout; 'eps_greedy_q' is Guez et al. 2012's "
+             "epsilon-greedy rollout in a Q-hat learned off-policy from the "
+             "rollouts themselves, intended for problems whose reward needs "
+             "a carefully selected action sequence.",
+    )
+    parser.add_argument(
+        "--rollout-epsilon", type=float, default=0.1,
+        help="exploration rate of the eps_greedy_q rollout (ignored under "
+             "--rollout-policy uniform)",
+    )
+    parser.add_argument(
+        "--rollout-q-lr", type=float, default=0.1,
+        help="learning rate of the eps_greedy_q rollout's off-policy Q-hat "
+             "update (ignored under --rollout-policy uniform)",
+    )
     # IDS — Information-Directed Sampling hyperparameters
     parser.add_argument(
         "--ids-bamcp-n-simulations", type=int, default=256,
         help="BAMCP simulations used by IDS as its Q oracle",
     )
     parser.add_argument(
+        "--ids-bamcp-depth", type=int, default=None,
+        help="tree+rollout depth of IDS's own BAMCP instance; defaults to "
+             "--bamcp-depth. Independent knob so IDS is not forced to "
+             "share the BAMCP arm's lookahead.",
+    )
+    parser.add_argument(
+        "--ids-rollout-seed", type=int, default=1000003,
+        help="RNG seed for IDS's own BAMCP instance. Deliberately "
+             "different from --seed so IDS's Monte-Carlo noise is "
+             "independent of the BAMCP arm's instead of being the same "
+             "tree reported twice.",
+    )
+    parser.add_argument(
         "--ids-epsilon-info", type=float, default=1.0e-6,
-        help="ε regulariser in the IDS information ratio Δ²/(I+ε)",
+        help="ε regulariser in the IDS information ratio Δ(π)²/(I(π)+ε)",
     )
     parser.add_argument(
         "--planner-iterations", type=int, default=150,
@@ -285,6 +345,7 @@ def main() -> None:
     clip_horizon = args.clip_horizon == "true"
     print(
         f"planner={args.planner}  K={args.K}  M={M}  L={args.lock_length}  "
+        f"rollout_policy={args.rollout_policy}  "
         f"probe_noise={args.probe_noise}  "
         f"goal_logits=({args.success_logit}, {args.failure_logit})  "
         f"max_steps={args.max_steps}  "

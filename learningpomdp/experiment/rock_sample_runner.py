@@ -515,6 +515,13 @@ def run_block(
         int(c) for c in np.unravel_index(block_theta_true, theta_spec.component_sizes)
     )
 
+    # Block-level planner setup, once before the episode loop (distinct
+    # from prepare_episode, which fires per episode). BAMCP/BOSS reset
+    # their rollout Q-hat here — learned within a block, dropped across
+    # blocks. Planners without the hook are untouched.
+    if hasattr(planner, "prepare_block"):
+        planner.prepare_block(q_static, rng)
+
     episodes: list[RockSampleEpisodeResult] = []
     for _ep_idx in range(n_episodes):
         q_static = reset_episode_theta(q_static, theta_spec)

@@ -425,6 +425,13 @@ def run_block(
     else:
         q_static = jnp.asarray(initial_q_static, dtype=jnp.float32)
 
+    # Block-level planner setup, once before the episode loop (distinct
+    # from prepare_episode, which fires per episode). BAMCP/BOSS reset
+    # their rollout Q-hat here — learned within a block, dropped across
+    # blocks. Planners without the hook are untouched.
+    if hasattr(planner, "prepare_block"):
+        planner.prepare_block(q_static, rng)
+
     episodes: list[FactoredTigerEpisodeResult] = []
     for _ep_idx in range(n_episodes):
         # No-op for theta_spec.episode_reset_components=(), but keeps the
