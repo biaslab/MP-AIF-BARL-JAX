@@ -321,6 +321,10 @@ stages:
   # M4 — RockSample BA-POMDP. Factorized θ. Full sample-based BA-RL
   # slate (PSRL/BAMCP/BOSS/Factored BA-POMCP) wired alongside AIF/VBP/
   # Oracle/Random. BeliefQ deferred (door-code-specific belief feature).
+  # persistent_oracle is rock_sample-only: it knows θ_sensor but still
+  # infers θ_quality, splitting the Oracle-vs-AIF gap into residual
+  # episodic uncertainty vs planner suboptimality. The other three
+  # benchmarks have no episodic θ, so there it would equal `oracle`.
   rock_sample:
     foreach:
       aif:
@@ -339,6 +343,8 @@ stages:
         planner: ids
       oracle:
         planner: oracle
+      persistent_oracle:
+        planner: persistent_oracle
       random:
         planner: random
     do:
