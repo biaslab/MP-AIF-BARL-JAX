@@ -28,6 +28,21 @@ on the login node before any `sbatch`.
 | factored_tiger | `bash cluster/submit_factored_tiger.sh` |
 | all five (GPU + CPU) | `bash cluster/submit_all.sh` |
 
+Goal-prior preference sweeps (AIF only, so GPU-only — there is no
+CPU-only planner in these stages and hence no `submit_cpu_*` sibling and
+no `cluster.cpu.<stage>` params entry):
+
+| stage | submit script |
+|---|---|
+| door_code_preference | `bash cluster/submit_door_code_preference.sh` |
+| rock_sample_preference | `bash cluster/submit_rock_sample_preference.sh` |
+| factored_tiger_preference | `bash cluster/submit_factored_tiger_preference.sh` |
+
+Each loops the 2-D `(good, bad)` / `(succ, fail)` grid from `params.yaml`
+and sbatches one array per cell into
+`output/<stage>/<cell>/shards/aif.shard*.json`. They are not part of
+`submit_all.sh`, which covers only the five canonical stages.
+
 Each submit script:
 - Reads `cluster.<stage>.n_shards` from `params.yaml`
 - Reads `runner.n_seeds` (or `<stage>.runner.n_seeds`) as `--total-seeds`
@@ -142,6 +157,9 @@ cluster/
   job_rock_sample.sh
   job_rock_sample_kscaling.sh
   job_factored_tiger.sh
+  job_door_code_preference.sh        # goal-prior sweeps (GPU, aif only)
+  job_rock_sample_preference.sh
+  job_factored_tiger_preference.sh
   job_cpu_door_code.sh               # CPU SLURM templates (genoa)
   job_cpu_minigrid_door_code.sh
   job_cpu_rock_sample.sh
@@ -152,6 +170,9 @@ cluster/
   submit_rock_sample.sh
   submit_rock_sample_kscaling.sh     # double-loops K × planner
   submit_factored_tiger.sh
+  submit_door_code_preference.sh     # double-loops the 2-D logit grid
+  submit_rock_sample_preference.sh
+  submit_factored_tiger_preference.sh
   submit_cpu_door_code.sh            # CPU siblings of the above
   submit_cpu_minigrid_door_code.sh
   submit_cpu_rock_sample.sh
