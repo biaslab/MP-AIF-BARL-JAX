@@ -2,13 +2,11 @@
 
 `OraclePlanner` collapses q(θ) onto the *full* truth, episodic components
 included, so on RockSample it is handed the rock qualities for free and
-SENSE actions become worthless to it. The gap between it and AIF-MP
-therefore mixes two unrelated things — the residual episodic uncertainty
-no planner can avoid, and AIF-MP's own suboptimality. This planner splits
-that gap. It pins only the persistent components (RockSample's
-sensor-reliability pattern) to the truth and leaves the episodic ones
-(rock qualities) to be inferred from observations exactly as the agent
-does, so SENSE still pays off.
+SENSE actions become worthless to it. This planner is the intermediate
+reference point between that and the agent: it pins only the persistent
+components (RockSample's sensor-reliability pattern) to the truth and
+leaves the episodic ones (rock qualities) to be inferred from
+observations exactly as the agent does, so SENSE still pays off.
 
 Mechanically this is `PSRLPlanner`'s persistent-only path with the
 *sampling* step replaced by the truth: instead of drawing
@@ -27,11 +25,29 @@ axes pinned it over-senses (4-5 SENSE per episode vs the full Oracle's
 0-1) and burns the step budget, so the score says as much about how well
 the base planner explores as about the information it was handed.
 
-The AIF-inner arm is the one that answers the headroom question, because
-it differs from `aif` in exactly one respect — θ_persistent is handed to
-it — and it does land between `aif` and the full Oracle: mean cumulative
-reward 0.63 < 1.13 < 1.31 at 8 seeds x 2 episodes on that config. It is
-wired as `persistent_oracle`; `persistent_oracle_vbp` mirrors
+**Reference points, not a two-term decomposition.** `aif <
+persistent_oracle < oracle` holds at every seed count measured (mean
+cumulative reward 0.63 < 1.13 < 1.31 at 8 seeds x 2 episodes on that
+config), but only the lower step is an interpretable quantity:
+
+- `persistent_oracle - aif` is the **value of knowing θ_persistent**.
+  Both arms run an AIF inner solve, so exactly one thing differs: the
+  information handed to the planner. It is *not* "planner suboptimality"
+  — that would be optimal(θ known) - planner(θ known), which no arm here
+  measures.
+- `oracle - persistent_oracle` is **not** the value of knowing
+  θ_episodic, and should not be read as one: the inner solver changes
+  along with the information, since `oracle` wraps VBP while
+  `persistent_oracle` wraps AIF. At matched θ knowledge the solver effect
+  alone is 1.125 (AIF inner) vs 0.563 (VBP inner) — a 0.56 swing against
+  a 1.31 - 1.13 = 0.19 step, so the confound is ~3x the quantity it would
+  reveal. Its direction is known: AIF beats VBP at matched knowledge, so
+  the VBP-based `oracle` is a *depressed* endpoint and the contamination
+  biases the step **downward** — the true value of knowing θ_episodic is
+  likely larger than 0.19, not smaller. Reading it cleanly would need an
+  `OraclePlanner(AIFPlanner)` arm, which is not in this slate.
+
+`persistent_oracle` is the AIF-inner arm; `persistent_oracle_vbp` mirrors
 `OraclePlanner`'s VBP base and is kept only as a diagnostic of that base.
 `tests/test_persistent_oracle_planner.py -m slow` re-measures both.
 
