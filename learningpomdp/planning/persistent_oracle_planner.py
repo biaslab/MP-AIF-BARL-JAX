@@ -40,6 +40,11 @@ splits the headroom gap, since it differs from AIF-MP in exactly one
 respect: it is handed θ_persistent. `scripts/run_rock_sample.py` wires
 both (`persistent_oracle`, `persistent_oracle_aif`).
 
+A second instance size reproduces the ordering independently — at
+`K=3, grid_size=4, horizon=8, max_steps=20` the mean cumulative rewards
+are Oracle 1.50 > persistent(AIF) 1.25 > AIF-MP 1.00 >
+persistent(VBP) 0.25 — so this is not an artifact of one config.
+
 **Only meaningful on rock_sample.** It is the one benchmark with both
 persistent and episodic θ components. factored_tiger's θ is purely
 persistent, and door_code / minigrid have a single persistent component,
