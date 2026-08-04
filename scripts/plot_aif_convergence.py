@@ -14,10 +14,21 @@ in the run JSONs, so this script recomputes it directly: one
 env config the cell was run with, from the first decision of episode 0
 (agent at START, q(theta) uniform — the hardest belief in the block).
 
+The residual is `bp_core.channel_tv_residual`: the worst-conditional
+total variation between a channel and its *undamped* image. Being the
+residual of the fixed-point map rather than of the damped step, it is
+comparable across damping as well as across iterations, which is what
+licenses the two panels that vary damping at fixed iteration count.
+
 "Return vs cost" uses `aif_mp_contraction_count`, a hardware-independent
 count of tensor elements read by the fixed-point loop's contractions. It
 replaces wall-clock for the accuracy/compute tradeoff, since wall-clock
-here would be an A100 number compared against CPU baselines.
+here would be an A100 number compared against CPU baselines. It is a
+per-decision **ceiling**: it is evaluated at the nominal `runner.horizon`,
+while under `runner.clip_horizon` the horizon the planner actually
+receives shrinks as the episode budget runs down. Cells are directly
+comparable to each other (the same ceiling factor applies to all of
+them); the absolute value is an upper bound.
 
 This is a SENSITIVITY REPORT, not a hyperparameter search: the canonical
 (70, 0.9) cell is outlined rather than selected, and no cell from this
@@ -71,8 +82,14 @@ def _discover_cells(input_dir: Path) -> list[tuple[int, float]]:
 
 def _cell_dir(iters: int, damping: float) -> str:
     """Cell directory name; must match dvc.yaml's interpolation of the
-    matrix values, i.e. the params.yaml literals rendered as-is."""
-    return f"iter{iters}_damp{damping:g}"
+    matrix values.
+
+    DVC interpolates the *parsed* YAML value, so the rendering is Python's
+    str() of a float: 0.5 -> "0.5", 1.0 -> "1.0". Hence float(), not
+    format specs — a "{:g}" would render 1.0 as "1" and silently miss the
+    directory dvc.yaml wrote, reporting it as a missing run instead.
+    """
+    return f"iter{iters}_damp{float(damping)}"
 
 
 def _final_return(summary: dict) -> tuple[float, float]:
@@ -137,7 +154,12 @@ def _residual_traces(
 def _contraction_counts(
     cells: list[tuple[int, float]], config: dict,
 ) -> dict[tuple[int, float], int]:
-    """Hardware-free per-decision cost for each cell."""
+    """Hardware-free per-decision cost ceiling for each cell.
+
+    At the nominal `runner.horizon`, i.e. an upper bound — see the module
+    docstring on `clip_horizon`. Common across cells, so the panel's
+    cell-to-cell comparison is unaffected.
+    """
     from learningpomdp.environments.door_code import DoorCodeEnv
     from learningpomdp.planning.cost_model import aif_mp_contraction_count
 
@@ -238,10 +260,13 @@ def main() -> None:
             lw=2, capsize=3, label=f"{iters} iterations",
         )
 
-    # --- Bottom row: does the fixed-point iteration actually converge? ---
+    # --- Bottom row: how close to the fixed point does the loop get? ---
+    # Overlaying dampings is only legitimate because the residual is that
+    # of the undamped map (see module docstring); a residual of the damped
+    # step would carry a factor of alpha and make these curves unrelated.
     for damping in damp_values:
         # Trace from the longest cell at this damping — the most iterations
-        # of evidence available about whether the residual ever decays.
+        # of evidence available about how far the residual decays.
         longest = max(i for i in iters_values if (i, damping) in traces)
         trace = traces[(longest, damping)]
         ax_trace.plot(
@@ -273,14 +298,15 @@ def main() -> None:
          "Return vs iteration count"),
         (ax_ret_dp, "damping", "final-episode terminal reward",
          "Return vs damping"),
-        (ax_ret_cost, "tensor-element visits per decision",
+        (ax_ret_cost, "tensor-element visits per decision (nominal ceiling)",
          "final-episode terminal reward",
-         "Return vs hardware-free cost"),
-        (ax_trace, "iteration", "max |$\\Delta$ log channel|",
+         "Return vs hardware-free cost ceiling"),
+        (ax_trace, "iteration", "worst-conditional TV residual",
          "Residual trace (longest cell per damping)"),
-        (ax_res_it, "fixed-point iterations", "terminal residual",
+        (ax_res_it, "fixed-point iterations",
+         "terminal worst-conditional TV residual",
          "Terminal residual vs iteration count"),
-        (ax_res_dp, "damping", "terminal residual",
+        (ax_res_dp, "damping", "terminal worst-conditional TV residual",
          "Terminal residual vs damping"),
     ):
         ax.set_xlabel(xlabel)
@@ -294,6 +320,9 @@ def main() -> None:
     for ax in (ax_ret_it, ax_ret_dp, ax_ret_cost):
         ax.axhline(0, color=theme.PALETTE["ink"], lw=0.5, alpha=0.4)
     ax_res_it.set_xscale("log")
+    # The residual spans decades; on a linear axis the decay is invisible.
+    for ax in (ax_trace, ax_res_it, ax_res_dp):
+        ax.set_yscale("log")
 
     plt.tight_layout(rect=(0, 0, 1, 0.94))
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -303,7 +332,9 @@ def main() -> None:
 
     # The headline numbers, printed so they land in the DVC stage log
     # rather than only in the figure.
-    print("\ncell            terminal residual   cost/decision   final return")
+    print(
+        "\ncell            terminal TV res   cost ceiling/dec   final return"
+    )
     for iters, damping in cells:
         mean, err = _final_return(runs[(iters, damping)])
         mark = " <- canonical" if (iters, damping) == CANONICAL_CELL else ""

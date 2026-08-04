@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=lp-cpu-aif-timing
 #SBATCH --partition=genoa
-#SBATCH --cpus-per-task=1
+#SBATCH --cpus-per-task=2
 #SBATCH --mem=8G
 #SBATCH --time=02:00:00
 #SBATCH --output=logs/cpu_aif_timing_%x_%A_%a.out
@@ -15,10 +15,16 @@
 # as a belt-and-braces guard. That makes AIF's seconds-per-decision
 # comparable with the tree-search baselines, which are all CPU-measured.
 #
-# --cpus-per-task=1 is deliberate: the figure being measured is a timing,
-# so a single unshared core is worth more than throughput. Seeds and
-# episodes are reduced (params.yaml aif_cpu_timing) because per-decision
-# cost is shape-determined -- this stage's RETURNS ARE NOT A RESULT.
+# The whole point of the stage is a seconds-per-decision number that sits
+# in the same table as the tree-search baselines', so the hardware budget
+# has to match theirs exactly: --cpus-per-task=2 is copied from
+# job_cpu_door_code.sh, and the thread caps below are set identically in
+# both scripts. AIF is the only JAX planner in that comparison, so without
+# an explicit cap XLA would size its host thread pool from the node and
+# quietly measure a multi-threaded AIF against single-threaded NumPy/Numba
+# baselines. Seeds and episodes are reduced (params.yaml aif_cpu_timing)
+# because per-decision cost is shape-determined -- this stage's RETURNS
+# ARE NOT A RESULT.
 #
 # --time is a generous 2h: AIF on one CPU core at K=6 (|theta|=720) is
 # far slower per decision than on an A100, and over-provisioning a
@@ -30,6 +36,9 @@ mkdir -p logs output/aif_cpu_timing/shards
 
 source cluster/setup_env_cpu.sh
 export JAX_PLATFORMS=cpu
+# Thread caps, identical to job_cpu_door_code.sh so the timings compare.
+export OMP_NUM_THREADS=1
+export XLA_FLAGS="--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
 
 N_SHARDS="${N_SHARDS:?N_SHARDS not set}"
 SHARD_INDEX="${SLURM_ARRAY_TASK_ID:-0}"

@@ -27,7 +27,11 @@ on the login node before any `sbatch`.
 | rock_sample K-sweep | `bash cluster/submit_rock_sample_kscaling.sh` |
 | factored_tiger | `bash cluster/submit_factored_tiger.sh` |
 | AIF convergence sweep | `bash cluster/submit_aif_convergence.sh` |
-| all five (GPU + CPU) | `bash cluster/submit_all.sh` |
+| the five experiment stages (GPU + CPU) | `bash cluster/submit_all.sh` |
+
+`submit_all.sh` covers the five experiment stages only. The AIF
+convergence sweep and the AIF timing anchor are not wired into it yet, so
+submit those two individually.
 
 `submit_aif_convergence.sh` double-loops
 `aif_convergence.iterations_sweep` × `aif_convergence.damping_sweep`,
@@ -109,12 +113,22 @@ The AIF timing anchor is the one CPU stage that runs a *GPU-eligible*
 planner. It exists so the compute table has an AIF seconds-per-decision
 column measured on the same hardware family as the CPU-run tree-search
 baselines — the table otherwise compares an A100 against EPYC cores. It
-runs one seed per shard on a single unshared core (`--cpus-per-task=1`)
-at reduced seeds/episodes: the output is a *timing*, and its returns are
-not a result.
+runs one seed per shard at reduced seeds/episodes: the output is a
+*timing*, and its returns are not a result.
 
-(For "submit everything in one go", use `bash cluster/submit_all.sh` —
-it covers both the GPU and CPU stages.)
+Because that column only means anything against a matched baseline, the
+hardware budget is matched rather than chosen: `job_cpu_aif_timing.sh`
+and `job_cpu_door_code.sh` both set `--cpus-per-task=2` and both export
+`OMP_NUM_THREADS=1` plus a single-threaded `XLA_FLAGS`. AIF is the only
+JAX planner in the comparison, so without the explicit cap XLA would size
+its host thread pool from the node and the anchor would be a
+multi-threaded measurement set against single-threaded baselines. Change
+the two together or the table stops being comparable.
+
+(For "submit everything in one go", use `bash cluster/submit_all.sh` — it
+covers the five experiment stages on both the GPU and CPU partitions.
+`aif_convergence` and the AIF timing anchor are **not** in it yet; submit
+those two with their own scripts above.)
 
 CPU submit scripts use the same self-chained aggregator (a CPU-kind
 `job_aggregate.sh` queued behind the array JIDs), so no manual
@@ -177,7 +191,8 @@ cluster/
   submit_cpu_factored_tiger.sh
   job_cpu_aif_timing.sh              # matched-hardware AIF timing anchor
   submit_cpu_aif_timing.sh
-  submit_all.sh                      # ten-in-one (all GPU + CPU stages)
+  submit_all.sh                      # ten-in-one (the five stages, GPU + CPU;
+                                     #   not the two AIF-only stages above)
   job_aggregate.sh                   # SBATCH wrapper, chained via afterany
   aggregate_all.sh                   # manual GPU aggregation fallback
   aggregate_cpu_all.sh               # manual CPU aggregation fallback

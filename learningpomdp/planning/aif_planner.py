@@ -45,7 +45,7 @@ from .goal import Goal, is_goal_object, compute_terminal_goal, resolve_goal
 from .messages import LOG_ZERO, safe_log, safe_log_div
 from .bp_core import (
     damp_log_channel,
-    log_channel_residual,
+    channel_tv_residual,
     forward_pass,
     backward_pass,
 )
@@ -199,10 +199,12 @@ def _aif_planning_impl(
     computation is exactly the one below with the residual branches
     absent, so the canonical path is unchanged; when True the function
     additionally returns a (n_iterations,) trace of the per-iteration
-    fixed-point residual over the two damped channels updated in the
-    loop (the action channel r(u|x) and the dynamics channel r(x'|x,u)).
-    The obs channels converge in their own loop inside
-    `_precompute_obs_channels` and are not covered by that trace.
+    fixed-point residual over the two channels updated in the loop (the
+    action channel r(u|x) and the dynamics channel r(x'|x,u)), as the
+    worst-conditional total variation between each channel and its
+    undamped image (`bp_core.channel_tv_residual`). The obs channels
+    converge in their own loop inside `_precompute_obs_channels` and are
+    not covered by that trace.
     """
     n_states = q_current_state.shape[0]
     n_actions = transition_tensor.shape[-1]
@@ -310,9 +312,12 @@ def _aif_planning_impl(
 
         out = (q_u_new, log_fwd_msgs, log_bwd_msgs, new_log_r_ux, new_log_dyn_channels)
         if return_residuals:
+            # Against the *raw* (undamped) images, so the trace is the
+            # residual of the fixed-point map and not of the damped step.
             residual = jnp.maximum(
-                log_channel_residual(log_r_ux, new_log_r_ux),
-                log_channel_residual(log_dyn_channels, new_log_dyn_channels),
+                channel_tv_residual(log_r_ux, raw_log_r_ux, cond_axis=2),
+                channel_tv_residual(
+                    log_dyn_channels, raw_log_dyn_channels, cond_axis=2),
             )
             out = out + (carry[5].at[i].set(residual),)
         return out

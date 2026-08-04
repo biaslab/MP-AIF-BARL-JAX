@@ -1,16 +1,11 @@
-"""Hardware-independent per-decision cost counts.
+"""Hardware-independent per-decision cost ceiling for AIF-MP.
 
-These replace cross-hardware wall-clock as the basis for the compute
-comparison, so they have to be arithmetic anyone can check by hand.
+This replaces cross-hardware wall-clock as the basis for the compute
+comparison, so it has to be arithmetic anyone can check by hand.
 """
 
-import pytest
-
 from learningpomdp.environments.door_code import DoorCodeEnv
-from learningpomdp.planning.cost_model import (
-    aif_mp_contraction_count,
-    tree_search_step_count,
-)
+from learningpomdp.planning.cost_model import aif_mp_contraction_count
 
 
 def test_aif_contraction_count_matches_hand_computation():
@@ -40,8 +35,13 @@ def test_aif_contraction_count_is_linear_in_iterations():
 
 
 def test_aif_contraction_count_on_canonical_door_code():
-    """Pins the count against the real canonical door_code dimensions, so a
-    change in env shape or in the counted contractions is visible here."""
+    """Pins the ceiling against the real canonical door_code dimensions, so
+    a change in env shape or in the counted contractions is visible here.
+
+    Evaluated at the nominal `runner.horizon` of 8, so it is a per-decision
+    ceiling: under `runner.clip_horizon` the horizon plan() receives near
+    the end of an episode is shorter and the realized count is lower.
+    """
     env = DoorCodeEnv(K=6, lock_length=4, probe_noise=0.2)
     obs_channels = [
         (B.shape[0], int(B.shape[2]) if B.ndim == 3 else 1)
@@ -58,12 +58,14 @@ def test_aif_contraction_count_on_canonical_door_code():
     # 70 x (6*8*16^2*16 + 2*16*16 + 3*3*16*720 + 2*3*16) = 70 x 300_896
     assert count == 21_062_720
 
-
-def test_tree_search_step_count():
-    """depth bounds tree descent plus rollout combined, so every simulation
-    costs exactly `depth` transitions."""
-    assert tree_search_step_count(n_simulations=10_000, depth=6) == 60_000
-    assert tree_search_step_count(n_simulations=1, depth=1) == 1
+    # And it really is a ceiling in the horizon: the clipped-horizon
+    # decisions near the end of an episode cost strictly less.
+    clipped = aif_mp_contraction_count(
+        n_iterations=70, horizon=1,
+        n_states=env.n_states, n_actions=env.n_actions,
+        obs_channels=obs_channels,
+    )
+    assert clipped < count
 
 
 def test_theta_only_enters_through_the_obs_channels():
@@ -84,13 +86,14 @@ def test_theta_independent_channel_is_cheaper_than_theta_dependent():
     assert dep > indep
 
 
-def test_counts_reject_nothing_and_stay_integral():
-    """Both counts must be exact integers — they are element/step tallies,
-    and a float would silently lose precision at paper-grade budgets."""
+def test_count_is_an_exact_integer_at_paper_grade_budgets():
+    """An element tally must come back as an exact Python int, not a float
+    that happens to print like one: the reported figure is quoted to the
+    digit, and unbounded ints are what keep it that way as budgets grow."""
     n = aif_mp_contraction_count(
         n_iterations=10_000, horizon=25, n_states=512, n_actions=7,
         obs_channels=[(3, 4096)],
     )
     assert isinstance(n, int)
-    assert isinstance(tree_search_step_count(40_000, 15), int)
-    assert n == pytest.approx(n, rel=0)
+    assert n == 10_000 * (6 * 25 * 512**2 * 7 + 3 * 3 * 512 * 4096)
+    assert n == 2_941_255_680_000

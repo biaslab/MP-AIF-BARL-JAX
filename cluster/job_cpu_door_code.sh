@@ -19,6 +19,12 @@ mkdir -p logs output/door_code/shards
 
 source cluster/setup_env_cpu.sh
 export JAX_PLATFORMS=cpu
+# Thread caps, identical to job_cpu_aif_timing.sh. This stage's planners
+# are single-threaded NumPy/Numba anyway; pinning explicitly is what makes
+# the AIF timing anchor's seconds-per-decision comparable with theirs
+# instead of comparing a pinned run against an unpinned one.
+export OMP_NUM_THREADS=1
+export XLA_FLAGS="--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
 
 PLANNER="${PLANNER:?PLANNER not set}"
 N_SHARDS="${N_SHARDS:?N_SHARDS not set}"

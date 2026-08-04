@@ -279,8 +279,10 @@ cluster:
     rock_sample: { n_shards: 10, workers: 4, max_concurrent: 10 }      # 5 seeds/shard; reduced workers 10→4 after 40G OOM
     rock_sample_kscaling: { n_shards: 10, workers: 4, max_concurrent: 10 }
     factored_tiger: { n_shards: 20, workers: 2, max_concurrent: 8 }   # 5 seeds/shard; reduced workers 10→2 after 20G OOM at K=8
-    # Matched-hardware AIF timing anchor. One seed per shard on a single
-    # core so the per-decision figure is not contaminated by cores
-    # contending over the same node — the number this stage exists to
-    # produce is a timing, so isolation matters more than throughput.
+    # Matched-hardware AIF timing anchor. One seed per shard, on the same
+    # per-task core budget as the door_code CPU baselines (cpus-per-task=2)
+    # with the same explicit thread caps, so the seconds-per-decision it
+    # produces goes in the same table as theirs. max_concurrent is kept low
+    # so shards don't contend over one node — the number this stage exists
+    # to produce is a timing, so isolation matters more than throughput.
     aif_timing: { n_shards: 10, max_concurrent: 4 }

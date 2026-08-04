@@ -3,17 +3,19 @@
 The planner runs a fixed `n_iterations` at fixed damping with no stopping
 criterion, and nothing was reported about whether that reaches a fixed
 point. `AIFPlanner.plan(..., return_residuals=True)` exposes the
-per-iteration max |Δ log channel| so the question is answerable.
+per-iteration channel residual (`bp_core.channel_tv_residual`) so the
+question is answerable.
 
 The load-bearing test here is the bit-identity one: the diagnostic must
 be free, i.e. the default `return_residuals=False` path must produce
 exactly the bits the planner produced before the instrumentation existed.
 
-The measured behaviour, which these tests pin: the residual peaks at
-iteration 2 and then **plateaus at a nonzero value** — it does not decay
-toward zero at any iteration count tried (up to 140). So the tests assert
-that the trace *settles*, not that it converges; asserting monotone decay
-to zero would be asserting something false.
+The measured behaviour: the residual falls by two to three orders of
+magnitude over the iteration budget, non-monotonically — it is small but
+still shrinking at the canonical 70. So the tests assert *decay by orders
+of magnitude*, and deliberately assert neither monotonicity (false) nor a
+lower bound on the tail (which would pin an artifact of the measure
+rather than a property of the iteration).
 """
 
 import jax.numpy as jnp
@@ -22,7 +24,7 @@ import pytest
 
 from learningpomdp.environments.door_code import DoorCodeEnv, state_indices
 from learningpomdp.planning.aif_planner import AIFPlanner
-from learningpomdp.planning.bp_core import log_channel_residual
+from learningpomdp.planning.bp_core import channel_tv_residual
 from learningpomdp.planning.messages import LOG_ZERO
 
 # The paper's canonical message-passing cell (params.yaml planner.{iterations,
@@ -79,7 +81,12 @@ def test_return_residuals_false_is_bit_identical(K, lock_length, horizon):
 
 
 def test_residual_trace_shape_and_domain():
-    """One finite, non-negative residual per iteration."""
+    """One residual per iteration, each a total variation distance.
+
+    The [0, 1] bound is the useful half: it is what catches the
+    degenerate-conditional failure mode, where a structurally empty slice
+    normalizes to all-ones and inflates the residual past 1.
+    """
     _, args, kwargs = _instance()
     for n_iterations in (5, 20, CANONICAL_ITERATIONS):
         planner = AIFPlanner(
@@ -91,43 +98,48 @@ def test_residual_trace_shape_and_domain():
         residuals = np.asarray(residuals)
         assert residuals.shape == (n_iterations,)
         assert np.all(np.isfinite(residuals))
-        assert np.all(residuals >= 0.0)
+        assert np.all((residuals >= 0.0) & (residuals <= 1.0))
 
 
-def test_residual_trace_settles_but_does_not_vanish():
-    """The trace flattens out well before the canonical 70 iterations.
+def test_residual_trace_decays_by_orders_of_magnitude():
+    """The residual shrinks from O(1) to O(1e-3) over the iteration budget.
 
-    It flattens to a *nonzero* plateau: the damped iteration stops
-    changing its step size without ever reaching a fixed point. Both
-    halves of that are asserted, since the second half is the finding.
+    Asserted as decay across decades rather than step-by-step, because the
+    decay is not monotone: it slows to a near-shelf in the middle of the
+    trace before resuming. The trace is small but still shrinking at the
+    canonical 70, so this pins "converging", not "converged" — and no
+    lower bound on the tail is asserted.
     """
     _, args, kwargs = _instance()
     planner = AIFPlanner(
-        n_iterations=CANONICAL_ITERATIONS, damping=CANONICAL_DAMPING,
+        n_iterations=140, damping=CANONICAL_DAMPING,
     )
     _, residuals = planner.plan(*args, 3, return_residuals=True, **kwargs)
     residuals = np.asarray(residuals)
 
-    # Settled: over the last third, successive residuals agree to float32
-    # noise, so more iterations would not change the picture.
-    tail = residuals[2 * CANONICAL_ITERATIONS // 3:]
-    assert np.abs(np.diff(tail)).max() < 1e-3
+    # Starts far from the fixed point: the channels are initialized uniform.
+    assert residuals[0] > 0.1
 
-    # Never decays: the plateau sits far above any convergence tolerance.
-    assert tail.min() > 1.0, (
-        f"expected a nonzero residual plateau, got tail min {tail.min():.3e}"
+    # Down by well over an order of magnitude by the canonical iteration
+    # count, and lower again by the end of the budget.
+    assert residuals[CANONICAL_ITERATIONS - 1] < residuals[0] / 50
+    assert residuals[-1] < residuals[CANONICAL_ITERATIONS - 1]
+
+    # Decreasing, not oscillating around a level: every decade of the trace
+    # sits below the one before it.
+    decades = [residuals[:14], residuals[14:70], residuals[70:]]
+    assert [d.max() for d in decades] == sorted(
+        (d.max() for d in decades), reverse=True
     )
-    # And it is a plateau below the early peak, not a divergence.
-    assert tail.max() <= residuals.max()
 
 
 def test_argmax_action_is_stable_across_iteration_count():
-    """The *decision* is insensitive to the iteration count even though the
-    fixed point is not reached — the reason the fixed 70 has gone unnoticed.
+    """The *decision* is insensitive to the iteration count, which is why
+    the un-justified fixed 70 has gone unnoticed.
 
-    The action *distribution* keeps drifting (mass on the argmax rises
-    monotonically with iteration count), so this is a statement about
-    argmax control only, which is what the runners use.
+    The action *distribution* is not: it sharpens monotonically onto that
+    same argmax as the budget grows. So this is a statement about argmax
+    control only, which is what the runners use.
     """
     _, args, kwargs = _instance()
     dists = {
@@ -142,19 +154,56 @@ def test_argmax_action_is_stable_across_iteration_count():
     assert len(set(argmaxes.values())) == 1, (
         f"argmax action changed with iteration count: {argmaxes}"
     )
-    # Not yet converged in distribution: peak mass still moving at 70->140.
-    assert dists[140].max() > dists[CANONICAL_ITERATIONS].max()
+    peaks = [dists[n].max() for n in (10, 20, 40, CANONICAL_ITERATIONS, 140)]
+    assert peaks == sorted(peaks), f"peak mass not monotone: {peaks}"
 
 
-def test_log_channel_residual_masks_structural_zeros():
-    """LOG_ZERO entries carry no convergence signal and must be excluded,
-    or a single structural zero would pin the residual at ~1e12."""
-    log_old = jnp.array([LOG_ZERO, -1.0, -2.0])
-    log_new = jnp.array([-3.0, -1.5, -2.0])
-    # Entry 0 is LOG_ZERO in `log_old`, so only entries 1 and 2 count.
-    assert float(log_channel_residual(log_old, log_new)) == pytest.approx(0.5)
+def test_channel_tv_residual_ignores_probability_negligible_log_swings():
+    """The reason the measure lives in probability space.
+
+    Entry 0 moves by 44 in log space while moving the distribution by
+    ~1e-11. A log-space `max |Δ log r|` would report 44 and drown out
+    every entry that carries mass; the TV reports ~0.
+    """
+    log_old = jnp.array([[-69.0, 0.0]])
+    log_new = jnp.array([[-25.0, 0.0]])
+    assert float(channel_tv_residual(log_old, log_new, cond_axis=1)) < 1e-9
 
 
-def test_log_channel_residual_is_zero_at_a_fixed_point():
-    log_r = jnp.array([[-0.5, -1.0], [-2.0, -0.25]])
-    assert float(log_channel_residual(log_r, log_r)) == 0.0
+def test_channel_tv_residual_ignores_structural_zeros_for_free():
+    """exp(LOG_ZERO) is exactly 0, so structural zeros need no mask."""
+    log_old = jnp.array([[LOG_ZERO, -jnp.log(2.0), -jnp.log(2.0)]])
+    log_new = jnp.array([[LOG_ZERO, -jnp.log(4.0), jnp.log(0.75)]])
+    # Only entries 1 and 2 move: |0.5-0.25| + |0.5-0.75| = 0.5, halved.
+    assert float(
+        channel_tv_residual(log_old, log_new, cond_axis=1)
+    ) == pytest.approx(0.25, abs=1e-6)
+
+
+def test_channel_tv_residual_drops_degenerate_conditionals():
+    """A structurally empty slice normalizes to all-ones (0/0), which is not
+    a distribution and must not be reported as a residual of (n-1)/2."""
+    log_old = jnp.array([
+        [LOG_ZERO, LOG_ZERO, LOG_ZERO],       # empty -> all-zero mass
+        [-jnp.log(3.0)] * 3,                  # a real conditional
+    ])
+    log_new = jnp.array([
+        [0.0, 0.0, 0.0],                      # the 0/0 all-ones artifact
+        [-jnp.log(2.0), -jnp.log(2.0), LOG_ZERO],
+    ])
+    # Slice 0 is dropped; slice 1 gives 0.5*(1/6 + 1/6 + 1/3) = 1/3.
+    assert float(
+        channel_tv_residual(log_old, log_new, cond_axis=1)
+    ) == pytest.approx(1.0 / 3.0, abs=1e-6)
+
+
+def test_channel_tv_residual_is_zero_at_a_fixed_point():
+    """Zero iff nothing moved — and nonzero as soon as something does, so
+    the zero above is not the all-slices-dropped answer in disguise."""
+    log_r = jnp.log(jnp.array([[0.3, 0.7], [0.9, 0.1]]))
+    assert float(channel_tv_residual(log_r, log_r, cond_axis=1)) == 0.0
+
+    log_moved = jnp.log(jnp.array([[0.3, 0.7], [0.8, 0.2]]))
+    assert float(
+        channel_tv_residual(log_r, log_moved, cond_axis=1)
+    ) == pytest.approx(0.1, abs=1e-6)

@@ -1,23 +1,38 @@
-"""Hardware-independent per-decision planning cost.
+"""Hardware-independent per-decision planning cost for AIF-MP.
 
 The paper's timing table puts the message-passing planners on an A100 GPU
 and the sample-based planners on EPYC CPU cores, then draws conclusions
 from the comparison. Cross-hardware wall-clock does not license those
-conclusions. These two counts do not depend on hardware at all: they are
-analytic functions of the planner's own hyperparameters and the problem
-dimensions, so the same numbers hold on any machine.
+conclusions. This count does not depend on hardware at all: it is an
+analytic function of the planner's own hyperparameters and the problem
+dimensions, so the same number holds on any machine.
 
-The two counts are in **different units** — tensor elements visited by a
-contraction versus simulated environment transitions. Each is the correct
-scaling law *within* its method family (and so is the right thing to
-report per family); across families they are a rough order-of-magnitude
-proxy, not a like-for-like ratio. Say that when reporting them.
+The count is a **nominal ceiling**, not a measured cost. It is evaluated
+at the nominal planning horizon `runner.horizon`, but under
+`runner.clip_horizon: true` the runner shortens the horizon it hands
+`plan()` as the episode budget runs down, so the realized per-decision
+cost is at or below the reported number. Report it as a ceiling, and
+compare cells within the sweep rather than reading the absolute value as
+a measurement.
 
 Only *contractions* (logsumexp reductions over a factor's full index set)
 are counted, weighted by the number of scalar elements each one reads.
 Elementwise kernel builds of the same tensors are excluded: they are the
 same order but implementation-dependent in a way the contraction count is
 not.
+
+There is deliberately no sibling counter for the tree-search planners.
+Their nominal ceiling is just `n_simulations * depth` — under the
+canonical `planner.{bamcp_n_simulations, bamcp_depth}` that is
+10000 * 6 = 60_000 simulated transitions per decision — but it is a
+ceiling twice over and a long way above the realized cost: `depth` is
+clamped to the remaining horizon (`bamcp_planner`: `max_depth =
+min(self.depth, max(horizon, 1))`), and both `_simulate` and `_rollout`
+return as soon as a simulation reaches a terminal outcome, which most
+do well before `depth`. Quote it as a ceiling in prose; it needs no code
+until something generates the compute table. Note also that it is in
+different units from the count below — simulated transitions versus
+tensor elements read — so the two are not a like-for-like ratio.
 """
 
 from __future__ import annotations
@@ -58,11 +73,16 @@ def aif_mp_contraction_count(
 ) -> int:
     """Tensor elements read by contractions in one AIF-MP `plan()` call.
 
+    A ceiling at the given `horizon`, exact only for decisions that
+    actually plan that far ahead — see the module docstring.
+
     Args:
         n_iterations: fixed-point iterations (`planner.iterations`; both
             the dynamics loop and the obs-channel loop run this many).
-        horizon: planning horizon T (the runner's *effective* horizon
-            under `clip_horizon`, which is what plan() actually receives).
+        horizon: planning horizon T. Callers pass the *nominal*
+            `runner.horizon`, which makes the result a per-decision
+            ceiling: under `clip_horizon` the horizon plan() actually
+            receives shrinks as the episode budget runs down.
         n_states: |x|.
         n_actions: |u|.
         obs_channels: one (n_obs, n_theta) pair per observation channel,
@@ -86,19 +106,3 @@ def aif_mp_contraction_count(
         )
         obs += per_channel * n_obs * n_states * n_theta
     return n_iterations * (dyn + obs)
-
-
-def tree_search_step_count(n_simulations: int, depth: int) -> int:
-    """Simulated environment transitions per tree-search `plan()` call.
-
-    `depth` bounds tree descent *plus* rollout combined
-    (`bamcp_planner.py`: `max_depth = min(depth, max(horizon, 1))`, then
-    `(d + 1) + (max_depth - d - 1)` steps are simulated whatever the depth
-    `d` at which the search leaves the tree), so every simulation costs
-    exactly `depth` transitions and this is the true step count rather
-    than an upper bound.
-
-    Applies to every planner driven by that machinery — BAMCP, POMCP,
-    BOSS and IDS — with each one's own simulation budget.
-    """
-    return n_simulations * depth
