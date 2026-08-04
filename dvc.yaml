@@ -585,6 +585,69 @@ stages:
       - output/factored_tiger/figure.pdf
       - output/factored_tiger/cards
 
+  # Paper tables (scalars 1-4, timing, deferred baselines, sims budget,
+  # pairing) emitted as .tex from the canonical result JSONs, so no
+  # reported number is hand-transcribed. Note: output/tables is a SIBLING
+  # of the per-benchmark result directories, not nested inside any of them
+  # — DVC rejects overlapping deps/outs paths (same constraint as
+  # plot_rock_sample_kscaling). Deps are enumerated by hand and mirror
+  # make_tables.py's planner slate; the persistent-oracle arms are absent
+  # from output/ until that stage lands, and the emitter warns and skips
+  # rather than failing, so add
+  # output/rock_sample/persistent_oracle{,_aif}.json here once they exist.
+  tables:
+    cmd: >-
+      uv run python scripts/make_tables.py
+      --input-dir output
+      --output-dir output/tables
+    deps:
+      - scripts/make_tables.py
+      - learningpomdp/experiment/report.py
+      - learningpomdp/experiment/door_code_runner.py
+      - output/door_code/aif.json
+      - output/door_code/vbp.json
+      - output/door_code/psrl.json
+      - output/door_code/belief_q.json
+      - output/door_code/boss.json
+      - output/door_code/bamcp.json
+      - output/door_code/pomcp.json
+      - output/door_code/ids.json
+      - output/door_code/oracle.json
+      - output/door_code/random.json
+      - output/minigrid_door_code/aif.json
+      - output/minigrid_door_code/vbp.json
+      - output/minigrid_door_code/psrl.json
+      - output/minigrid_door_code/belief_q.json
+      - output/minigrid_door_code/boss.json
+      - output/minigrid_door_code/bamcp.json
+      - output/minigrid_door_code/pomcp.json
+      - output/minigrid_door_code/ids.json
+      - output/minigrid_door_code/oracle.json
+      - output/minigrid_door_code/random.json
+      - output/factored_tiger/aif.json
+      - output/factored_tiger/vbp.json
+      - output/factored_tiger/psrl.json
+      - output/factored_tiger/bamcp.json
+      - output/factored_tiger/boss.json
+      - output/factored_tiger/factored_bamcp.json
+      - output/factored_tiger/ids.json
+      - output/factored_tiger/oracle.json
+      - output/factored_tiger/random.json
+      - output/rock_sample/aif.json
+      - output/rock_sample/vbp.json
+      - output/rock_sample/psrl.json
+      - output/rock_sample/bamcp.json
+      - output/rock_sample/boss.json
+      - output/rock_sample/factored_bamcp.json
+      - output/rock_sample/ids.json
+      - output/rock_sample/oracle.json
+      - output/rock_sample/random.json
+      - output/door_code_simscaling/sims1000/bamcp.json
+      - output/door_code_simscaling/sims10000/bamcp.json
+      - output/door_code_simscaling/sims40000/bamcp.json
+    outs:
+      - output/tables
+
   # Static benchmark-environment schematics (fig:environments-ch6). No run data:
   # depends only on the plot script and the environment modules it draws from.
   plot_environments:
