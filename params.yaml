@@ -285,6 +285,16 @@ door_code_depth:
 # reduced IDS series still spans the matched depth.
 rock_sample_depth:
   depth_sweep: [3, 6, 10, 15, 20]
+  # Cells for the rock_sample_depth_ids stage. That stage is DEFINED but
+  # deliberately NOT submitted: even at these two endpoints it costs ~3043
+  # SBU, 46% of the genoa budget remaining at the time of the run, and all
+  # it would show is a flat line. IDS's depth-invariance is instead
+  # reported from profiling already in hand (8.07 h -> 8.18 h across this
+  # whole sweep, because its cost is joint-observation enumeration rather
+  # than tree depth), which is an argument, not a missing measurement.
+  # `dvc repro rock_sample_depth_ids` still runs it if budget appears; the
+  # cluster submit script and the plot deps both leave it out, and
+  # cluster/preflight.py lists it as deferred so the gate stays green.
   # Must be a subset of depth_sweep and must include its endpoints —
   # tests/test_params_consistency.py asserts both.
   ids_depths: [3, 20]

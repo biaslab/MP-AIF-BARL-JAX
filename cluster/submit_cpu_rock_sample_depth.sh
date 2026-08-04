@@ -35,16 +35,18 @@ if [ "$N_SHARDS" -gt "$TOTAL_SEEDS" ]; then
     N_SHARDS="$TOTAL_SEEDS"
 fi
 
-# Ragged cell list: bamcp at every depth, ids at its endpoints only.
+# BAMCP only. The rock_sample_depth_ids cells are NOT submitted: at ~3043
+# SBU they are 46% of the genoa budget remaining for this run, and they buy
+# two markers on a line already known to be flat. IDS's depth-invariance is
+# reported from profiling instead (8.07 h -> 8.18 h across this sweep). Run
+# `dvc repro rock_sample_depth_ids` by hand if budget frees up; see the
+# params.yaml rock_sample_depth block.
 CELLS=()
 for DEPTH in $DEPTH_LIST; do
     CELLS+=("${DEPTH}:bamcp")
 done
-for DEPTH in $IDS_DEPTH_LIST; do
-    CELLS+=("${DEPTH}:ids")
-done
 
-echo "=== rock_sample_depth (CPU): ${#CELLS[@]} cells (bamcp at {${DEPTH_LIST}}, ids at {${IDS_DEPTH_LIST}}) x ${N_SHARDS} shards x ${WORKERS} workers ==="
+echo "=== rock_sample_depth (CPU): ${#CELLS[@]} cells (bamcp at {${DEPTH_LIST}}; ids at {${IDS_DEPTH_LIST}} deferred, not submitted) x ${N_SHARDS} shards x ${WORKERS} workers ==="
 for cell in "${CELLS[@]}"; do
     DEPTH="${cell%%:*}"
     planner="${cell##*:}"

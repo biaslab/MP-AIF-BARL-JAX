@@ -15,13 +15,17 @@ unmatched depth was most severe — AIF-MP saw 15 steps of lookahead while
 every tree-search baseline saw 6 — so this curve is what separates
 "AIF-MP plans better" from "AIF-MP was given more lookahead".
 
-Ragged sampling: BAMCP runs every depth in the sweep, IDS only the two
-endpoints (params.rock_sample_depth.ids_depths — IDS costs ~110x more per
-seed here and its cost is depth-invariant, see that params block). A
-planner sampled at fewer than all depths is drawn as **markers with error
-bars and no connecting line**, and its legend entry says so: the interior
-is not measured, and a solid curve through it would assert a shape the
-data does not contain.
+BAMCP carries the curve and runs every depth in the sweep. IDS is optional
+here: `rock_sample_depth_ids` is defined but not submitted with the cluster
+slate, because at ~3043 SBU its two endpoint cells were 46% of the genoa
+budget remaining and would only confirm a flat line — its depth-invariance
+is reported from profiling instead (8.07 h -> 8.18 h across this sweep).
+
+So a planner may be absent entirely (omission, named on the figure) or
+sampled at fewer than all depths if the cells do exist (drawn as **markers
+with error bars and no connecting line**, with the legend saying so). The
+interior is not measured either way, and a solid curve through it would
+assert a shape the data does not contain.
 
 Usage:
     uv run python scripts/plot_rock_sample_depth.py \\
@@ -122,16 +126,30 @@ def main() -> None:
             with path.open() as f:
                 runs[(depth, planner)] = json.load(f)
             sampled.append(depth)
+        if not sampled:
+            # No cells at all means the planner was deliberately left out of
+            # the cluster slate, not that a run failed: rock_sample_depth_ids
+            # is defined but unwired on cost grounds (see params.yaml). Draw
+            # what exists and name the omission on the figure.
+            continue
         if len(sampled) < 2:
             raise FileNotFoundError(
-                f"{planner}: found {len(sampled)} depth cells under "
-                f"{args.input_dir}, need at least 2; run "
-                f"`dvc repro rock_sample_depth rock_sample_depth_ids` first"
+                f"{planner}: found 1 depth cell under {args.input_dir}; "
+                f"expected either none (omitted from the slate) or at least "
+                f"2 (one point is not a sensitivity measurement). Run "
+                f"`dvc repro rock_sample_depth` first"
             )
         planner_depths[planner] = sampled
+    if "bamcp" not in planner_depths:
+        raise FileNotFoundError(
+            f"no bamcp depth cells under {args.input_dir}; BAMCP carries the "
+            f"depth curve, so the figure cannot be drawn without it. Run "
+            f"`dvc repro rock_sample_depth` first"
+        )
 
     theme.apply_rcparams()
-    cfg = runs[(planner_depths[PLANNERS[0]][0], PLANNERS[0])]["config"]
+    _first = next(iter(planner_depths))
+    cfg = runs[(planner_depths[_first][0], _first)]["config"]
     # Depth is an ordered sweep, so per-depth markers wear the theme's
     # ordinal teal ramp; planners are told apart by linestyle.
     depth_colors = dict(zip(depths, theme.ordinal_colors(len(depths))))
@@ -157,7 +175,7 @@ def main() -> None:
     )
 
     for ax, metric, terminal, ylabel, title in panels:
-        for planner in PLANNERS:
+        for planner in planner_depths:
             p_depths = planner_depths[planner]
             if terminal:
                 means = np.array(
@@ -225,20 +243,26 @@ def main() -> None:
         1.0, color=theme.PALETTE["ink"], lw=0.5, ls=":", alpha=0.5,
     )
     ax_reward.legend(loc="best", fontsize=9)
-    partial = [
-        f"{PLANNER_LABELS[p]} at depths {planner_depths[p]}"
-        for p in PLANNERS if len(planner_depths[p]) < len(depths)
+    notes = [
+        f"{PLANNER_LABELS[p]} at depths {planner_depths[p]} only "
+        f"(markers, no interpolating line)"
+        for p in planner_depths if len(planner_depths[p]) < len(depths)
     ]
-    if partial:
-        # State the ragged sampling on the figure itself, not only in the
+    omitted = [PLANNER_LABELS[p] for p in PLANNERS if p not in planner_depths]
+    if omitted:
+        notes.append(
+            f"{', '.join(omitted)} not run — per-seed cost ~110x BAMCP's and "
+            f"depth-invariant (8.07 h -> 8.18 h across this sweep), so the "
+            f"invariance is reported from that timing, not measured here"
+        )
+    if notes:
+        # State the reduced sampling on the figure itself, not only in the
         # legend entry — a reader skimming panels must not read two markers
-        # as a sampled curve.
+        # as a sampled curve, nor a missing planner as an untested one.
         fig.text(
             0.5, 0.005,
-            f"Reduced sampling: {'; '.join(partial)} only "
-            f"(markers, no interpolating line) — per-seed cost ~110x "
-            f"BAMCP's and depth-invariant; see params.yaml "
-            f"rock_sample_depth.",
+            f"Reduced sampling: {'; '.join(notes)}. "
+            f"See params.yaml rock_sample_depth.",
             ha="center", fontsize=8, color=theme.PALETTE["ink"],
         )
 

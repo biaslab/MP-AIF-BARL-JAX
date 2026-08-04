@@ -755,9 +755,12 @@ stages:
 
   # Note: figure.pdf is a SIBLING of the per-depth subdirectories, not
   # nested inside any of them — DVC rejects overlapping deps/outs paths.
-  # The bamcp deps mirror rock_sample_depth.depth_sweep and the ids deps
-  # mirror rock_sample_depth.ids_depths; extend the matching list together
-  # with the params.
+  # The bamcp deps mirror rock_sample_depth.depth_sweep; extend the two
+  # together. IDS cells are deliberately NOT deps: rock_sample_depth_ids is
+  # defined but unwired from the cluster slate on cost grounds (see the
+  # params.yaml block), so requiring its JSONs here would make the figure
+  # unbuildable after a normal run. The plot script draws IDS if the cells
+  # happen to exist and names the omission on the figure if they do not.
   plot_rock_sample_depth:
     cmd: >-
       uv run python scripts/plot_rock_sample_depth.py
@@ -768,15 +771,12 @@ stages:
       - scripts/plot_rock_sample_depth.py
       - dissertation_theme.py
       - output/rock_sample_depth/depth3/bamcp.json
-      - output/rock_sample_depth/depth3/ids.json
       - output/rock_sample_depth/depth6/bamcp.json
       - output/rock_sample_depth/depth10/bamcp.json
       - output/rock_sample_depth/depth15/bamcp.json
       - output/rock_sample_depth/depth20/bamcp.json
-      - output/rock_sample_depth/depth20/ids.json
     params:
       - rock_sample_depth.depth_sweep
-      - rock_sample_depth.ids_depths
       - rock_sample.runner.horizon
     outs:
       - output/rock_sample_depth/figure.pdf
