@@ -49,6 +49,26 @@ def damp_log_channel(log_old, log_new, damping, cond_axis):
     return jnp.where(valid, damped - normalizer, LOG_ZERO)
 
 
+def log_channel_residual(log_old, log_new):
+    """Fixed-point residual of a damped channel update: max |Δ log r|.
+
+    Diagnostic only — nothing in the planners consumes this. It answers
+    "has the damped fixed-point iteration stopped moving?", which the
+    fixed iteration count alone cannot.
+
+    Entries that are structurally zero (LOG_ZERO) in either argument are
+    excluded: their difference carries no information about convergence
+    and would otherwise swamp the max with ~1e12.
+
+    Both arguments must be post-damping channels from consecutive
+    iterations, so the residual is that of the *damped* map. At damping
+    alpha the damped step is alpha times the undamped one, so residuals
+    are comparable across iterations at fixed alpha but not across alpha.
+    """
+    valid = (log_old > LOG_ZERO / 2) & (log_new > LOG_ZERO / 2)
+    return jnp.max(jnp.where(valid, jnp.abs(log_new - log_old), 0.0))
+
+
 # =============================================================================
 # Reduced tensors
 # =============================================================================
