@@ -224,6 +224,131 @@ stages:
     outs:
       - output/door_code_preference/figure.pdf
 
+  # AIF-MP convergence sensitivity report — 5x4 grid over the two knobs
+  # of the damped channel fixed point (planner.iterations x
+  # planner.damping), AIF only: the sample-based baselines have no
+  # message-passing iteration to sweep. The (iters=70, damp=0.9) cell
+  # reproduces the canonical message-passing config at
+  # aif_convergence.n_seeds. A SENSITIVITY REPORT, not a search — no cell
+  # is selected from it. Output JSONs live at
+  # output/aif_convergence/iter<N>_damp<D>/aif.json.
+  #
+  # params deliberately omits the `planner` block: this stage passes only
+  # --planner-iterations / --planner-damping and takes both from the
+  # matrix, so declaring `planner` would rerun all 20 cells on unrelated
+  # BAMCP/BeliefQ edits.
+  aif_convergence:
+    matrix:
+      iters: ${aif_convergence.iterations_sweep}
+      damp: ${aif_convergence.damping_sweep}
+    cmd: >-
+      uv run python scripts/run_door_code.py
+      --planner aif
+      --K ${env.K}
+      --lock-length ${env.lock_length}
+      --probe-noise ${env.probe_noise}
+      --n-seeds ${aif_convergence.n_seeds}
+      --n-episodes ${runner.n_episodes}
+      --max-steps ${runner.max_steps}
+      --horizon ${runner.horizon}
+      --seed ${runner.seed}
+      --planner-iterations ${item.iters}
+      --planner-damping ${item.damp}
+      --learn-on-failure ${runner.learn_on_failure}
+      --clip-horizon ${runner.clip_horizon}
+      --output output/aif_convergence/iter${item.iters}_damp${item.damp}/aif.json
+    deps:
+      - scripts/run_door_code.py
+      - learningpomdp/
+    params:
+      - env
+      - runner
+      - aif_convergence
+    outs:
+      - output/aif_convergence/iter${item.iters}_damp${item.damp}/aif.json
+
+  # Note: figure.pdf is a SIBLING of the per-cell subdirectories (same
+  # DVC overlapping deps/outs constraint as plot_door_code_simscaling).
+  # The iter<N>_damp<D> deps mirror aif_convergence.{iterations_sweep,
+  # damping_sweep}; extend both together.
+  #
+  # This plot stage also recomputes the per-iteration channel residual
+  # itself, by calling the planner once per cell — the residual is a
+  # planner-internal diagnostic and is not in the run JSONs. Hence the
+  # dep on learningpomdp/.
+  plot_aif_convergence:
+    cmd: >-
+      uv run python scripts/plot_aif_convergence.py
+      --input-dir output/aif_convergence
+      --output output/aif_convergence/figure.pdf
+    deps:
+      - scripts/plot_aif_convergence.py
+      - dissertation_theme.py
+      - learningpomdp/
+      - output/aif_convergence/iter10_damp0.5/aif.json
+      - output/aif_convergence/iter10_damp0.7/aif.json
+      - output/aif_convergence/iter10_damp0.9/aif.json
+      - output/aif_convergence/iter10_damp0.99/aif.json
+      - output/aif_convergence/iter20_damp0.5/aif.json
+      - output/aif_convergence/iter20_damp0.7/aif.json
+      - output/aif_convergence/iter20_damp0.9/aif.json
+      - output/aif_convergence/iter20_damp0.99/aif.json
+      - output/aif_convergence/iter40_damp0.5/aif.json
+      - output/aif_convergence/iter40_damp0.7/aif.json
+      - output/aif_convergence/iter40_damp0.9/aif.json
+      - output/aif_convergence/iter40_damp0.99/aif.json
+      - output/aif_convergence/iter70_damp0.5/aif.json
+      - output/aif_convergence/iter70_damp0.7/aif.json
+      - output/aif_convergence/iter70_damp0.9/aif.json
+      - output/aif_convergence/iter70_damp0.99/aif.json
+      - output/aif_convergence/iter140_damp0.5/aif.json
+      - output/aif_convergence/iter140_damp0.7/aif.json
+      - output/aif_convergence/iter140_damp0.9/aif.json
+      - output/aif_convergence/iter140_damp0.99/aif.json
+    params:
+      - aif_convergence
+    outs:
+      - output/aif_convergence/figure.pdf
+
+  # Matched-hardware timing anchor for the compute table: canonical-config
+  # AIF forced onto CPU, so its seconds-per-decision is comparable with
+  # the tree-search baselines' CPU numbers instead of being an A100
+  # measurement compared against EPYC cores. JAX_PLATFORMS=cpu pins the
+  # backend locally; on Snellius this runs on the genoa partition through
+  # .venv-cpu (cluster/{job,submit}_cpu_aif_timing.sh).
+  #
+  # Reduced seeds/episodes on purpose — the output is a per-decision
+  # timing, not a return. Do not quote this stage's returns as a result.
+  aif_cpu_timing:
+    cmd: >-
+      JAX_PLATFORMS=cpu
+      uv run python scripts/run_door_code.py
+      --planner aif
+      --K ${env.K}
+      --lock-length ${env.lock_length}
+      --probe-noise ${env.probe_noise}
+      --n-seeds ${aif_cpu_timing.n_seeds}
+      --n-episodes ${aif_cpu_timing.n_episodes}
+      --max-steps ${runner.max_steps}
+      --horizon ${runner.horizon}
+      --seed ${runner.seed}
+      --planner-iterations ${planner.iterations}
+      --planner-damping ${planner.damping}
+      --learn-on-failure ${runner.learn_on_failure}
+      --clip-horizon ${runner.clip_horizon}
+      --output output/aif_cpu_timing/aif.json
+    deps:
+      - scripts/run_door_code.py
+      - learningpomdp/
+    params:
+      - env
+      - runner
+      - planner.iterations
+      - planner.damping
+      - aif_cpu_timing
+    outs:
+      - output/aif_cpu_timing/aif.json
+
   # M2 — Farama-MiniGrid spatial sibling. Same planner slate as M1
   # (the planners are environment-agnostic; they consume T/B/goal),
   # one (K, grid_size) config; all env knobs come from params.yaml's

@@ -26,7 +26,14 @@ on the login node before any `sbatch`.
 | rock_sample | `bash cluster/submit_rock_sample.sh` |
 | rock_sample K-sweep | `bash cluster/submit_rock_sample_kscaling.sh` |
 | factored_tiger | `bash cluster/submit_factored_tiger.sh` |
+| AIF convergence sweep | `bash cluster/submit_aif_convergence.sh` |
 | all five (GPU + CPU) | `bash cluster/submit_all.sh` |
+
+`submit_aif_convergence.sh` double-loops
+`aif_convergence.iterations_sweep` × `aif_convergence.damping_sweep`,
+submitting one array per cell into
+`output/aif_convergence/iter<N>_damp<D>/shards/`. AIF only — the
+sample-based baselines have no message-passing fixed point to sweep.
 
 Each submit script:
 - Reads `cluster.<stage>.n_shards` from `params.yaml`
@@ -96,6 +103,15 @@ Submit / aggregate:
 | rock_sample | `bash cluster/submit_cpu_rock_sample.sh` | bamcp, boss, factored_bamcp, ids, random |
 | rock_sample K-sweep | `bash cluster/submit_cpu_rock_sample_kscaling.sh` | bamcp, boss, factored_bamcp, ids, random |
 | factored_tiger | `bash cluster/submit_cpu_factored_tiger.sh` | bamcp, boss, factored_bamcp, ids, random |
+| AIF timing anchor | `bash cluster/submit_cpu_aif_timing.sh` | aif |
+
+The AIF timing anchor is the one CPU stage that runs a *GPU-eligible*
+planner. It exists so the compute table has an AIF seconds-per-decision
+column measured on the same hardware family as the CPU-run tree-search
+baselines — the table otherwise compares an A100 against EPYC cores. It
+runs one seed per shard on a single unshared core (`--cpus-per-task=1`)
+at reduced seeds/episodes: the output is a *timing*, and its returns are
+not a result.
 
 (For "submit everything in one go", use `bash cluster/submit_all.sh` —
 it covers both the GPU and CPU stages.)
@@ -142,6 +158,7 @@ cluster/
   job_rock_sample.sh
   job_rock_sample_kscaling.sh
   job_factored_tiger.sh
+  job_aif_convergence.sh             # GPU, one task per (iters, damping) shard
   job_cpu_door_code.sh               # CPU SLURM templates (genoa)
   job_cpu_minigrid_door_code.sh
   job_cpu_rock_sample.sh
@@ -152,11 +169,14 @@ cluster/
   submit_rock_sample.sh
   submit_rock_sample_kscaling.sh     # double-loops K × planner
   submit_factored_tiger.sh
+  submit_aif_convergence.sh          # double-loops iterations × damping
   submit_cpu_door_code.sh            # CPU siblings of the above
   submit_cpu_minigrid_door_code.sh
   submit_cpu_rock_sample.sh
   submit_cpu_rock_sample_kscaling.sh
   submit_cpu_factored_tiger.sh
+  job_cpu_aif_timing.sh              # matched-hardware AIF timing anchor
+  submit_cpu_aif_timing.sh
   submit_all.sh                      # ten-in-one (all GPU + CPU stages)
   job_aggregate.sh                   # SBATCH wrapper, chained via afterany
   aggregate_all.sh                   # manual GPU aggregation fallback
