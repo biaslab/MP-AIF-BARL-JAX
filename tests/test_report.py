@@ -420,8 +420,13 @@ def test_published_scalars_reproduce(dirname: str) -> None:
     root = _canonical_output()
     for planner, expected in PUBLISHED_SCALARS[dirname].items():
         path = root / dirname / f"{planner}.json"
-        if not path.exists():
-            continue
+        # Skipping an absent arm would silently turn this row's check into a
+        # no-op, which is the failure mode the drift detector exists to
+        # prevent. Every planner with a published row must be on disk.
+        assert path.exists(), (
+            f"no {path}, so the published {dirname}/{planner} row cannot be "
+            f"checked; drop it from PUBLISHED_SCALARS or restore the run"
+        )
         row = make_tables.scalar_row(json.loads(path.read_text()), bench)
         got = (
             row["early"], row["early_ci"],
@@ -441,8 +446,11 @@ def test_published_timing_reproduces(dirname: str) -> None:
     root = _canonical_output()
     for planner, expected in PUBLISHED_TIMING[dirname].items():
         path = root / dirname / f"{planner}.json"
-        if not path.exists():
-            continue
+        assert path.exists(), (
+            f"no {path}, so the published {dirname}/{planner} timing cell "
+            f"cannot be checked; drop it from PUBLISHED_TIMING or restore "
+            f"the run"
+        )
         run = json.loads(path.read_text())
         got = per_decision_planning_time(
             run["per_episode"]["planning_time_s"],

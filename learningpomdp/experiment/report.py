@@ -133,7 +133,7 @@ def theta_pairing(theta_a: list[int], theta_b: list[int]) -> dict:
     """How much of the theta_true draw two runs share, by seed index.
 
     theta_true is drawn from a dedicated RNG seeded per shard
-    (`door_code_runner.py:550`, `run_door_code.py:256`), so two runs
+    (`door_code_runner.py:593`, `run_door_code.py:256`), so two runs
     agree seed-for-seed only if they used the same shard layout. Runs
     submitted to different SLURM partitions with different `n_shards`
     do not, which makes paired differences invalid between them.

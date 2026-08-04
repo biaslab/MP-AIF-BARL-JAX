@@ -108,7 +108,13 @@ PLANNER_LABELS = {
     "vbp": "VBP",
     "belief_q": "Belief-Q",
     "pomcp": "POMCP",
-    "persistent_oracle": "Persistent Oracle (VBP)",
+    # PR #12 ships two persistent-oracle arms and is renaming them so the
+    # unsuffixed name carries the AIF-inner variant, so the unsuffixed
+    # label names no inner solver -- hard-coding one here would print a
+    # false label after the rename. If that PR lands a third name, add it
+    # to PLANNER_LABELS, REFERENCE_SLATE and TIMING_ORDER together, or the
+    # arm is dropped without a warning.
+    "persistent_oracle": "Persistent Oracle",
     "persistent_oracle_aif": "Persistent Oracle (AIF)",
     "oracle": "Oracle",
     "random": "Random",
@@ -325,11 +331,15 @@ def scalar_table(bench: Benchmark, runs: dict[str, dict]) -> str:
         f"reaches {any_row['eti']['threshold']} within the budget; it is "
         f"the primary identification number because the median first "
         f"crossing is defined only on blocks that cross. "
-        f"Median ep. is that first-crossing median with non-crossing "
+        f"Median ep. is the first-crossing median with non-crossing "
         f"blocks right-censored at the "
         f"{any_row['eti']['n_episodes_budget']}-episode budget, counting "
         f"from one, with censored quartiles; a quantile the survival curve "
         f"never reaches within the budget prints as ``$>n$''. "
+        f"It is the Kaplan-Meier quantile, i.e. the earliest episode at "
+        f"which the crossing fraction reaches the quantile, so it differs "
+        f"from an interpolated percentile over crossing blocks alone even "
+        f"where every block crosses. "
         f"Bold marks the best learning agent per column; Oracle and Random "
         f"are reported as bounds and excluded from bold. "
     )
@@ -470,18 +480,19 @@ def simscaling_table(input_dir: Path) -> str | None:
 
 _PAIRING_PROSE = r"""\paragraph{What is and is not paired across methods.}
 Every block is one draw of $\theta^\star$ from a dedicated RNG consumed
-for nothing else (\texttt{door\_code\_runner.py:550}), and the same
+for nothing else (\texttt{run\_outer\_loop} in
+\texttt{door\_code\_runner.py}), and the same
 \texttt{-{}-seed} is passed to every planner, so a shared shard layout
 makes $\theta^\star$ identical seed-for-seed across methods.
 Environment randomness is common random numbers only at the seed level:
 \texttt{obs\_seed} is a deterministic function of the outer seed
-(\texttt{door\_code\_runner.py:562}) but probe bit-flips are drawn lazily
-(\texttt{environments/door\_code.py:655}), so two planners consume the
+(the same loop) but probe bit-flips are drawn lazily
+(\texttt{DoorCodeEnv.\_make\_obs}), so two planners consume the
 same stream at different offsets and their noise realizations are not
 step-matched.
 The shard layout is \emph{not} in fact shared across the canonical runs:
 \texttt{shard\_seed = seed + shard\_index} $\times$ \texttt{1\_000\_003}
-(\texttt{run\_door\_code.py:256}) re-seeds per shard, and the GPU and CPU
+(\texttt{run\_door\_code.py}) re-seeds per shard, and the GPU and CPU
 SLURM submissions of the same benchmark used different shard counts, so
 the two planner families drew different (but identically distributed)
 $\theta^\star$ sequences.
