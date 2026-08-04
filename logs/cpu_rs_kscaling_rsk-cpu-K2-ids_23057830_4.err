@@ -1,3 +1,0 @@
-Resolved 180 packages in 1ms
-Checked 50 packages in 2ms
-ids:   0%|          | 0/5 [00:00<?, ?seed/s]ids:   0%|          | 0/5 [01:09<?, ?seed/s, avg_rew=0.30]ids:  20%|██        | 1/5 [01:09<04:37, 69.41s/seed, avg_rew=0.30]ids:  20%|██        | 1/5 [01:09<04:37, 69.41s/seed, avg_rew=0.30]ids:  20%|██        | 1/5 [01:09<04:37, 69.41s/seed, avg_rew=0.33]ids:  20%|██        | 1/5 [01:09<04:37, 69.41s/seed, avg_rew=0.25]ids:  20%|██        | 1/5 [01:35<04:37, 69.41s/seed, avg_rew=0.34]ids: 100%|██████████| 5/5 [01:35<00:00, 15.87s/seed, avg_rew=0.34]ids: 100%|██████████| 5/5 [01:35<00:00, 19.08s/seed, avg_rew=0.34]

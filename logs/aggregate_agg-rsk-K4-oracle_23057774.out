@@ -1,3 +1,0 @@
-host=tcn755.local.snellius.surf.nl date=2026-05-23T09:28:45+02:00 aggregate stage=rock_sample_kscaling K=4 oracle
-Aggregated 2 shards (50 seeds total) -> output/rock_sample_kscaling/K4/oracle.json
-done aggregate stage=rock_sample_kscaling K=4 oracle at 2026-05-23T09:28:47+02:00

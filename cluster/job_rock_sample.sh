@@ -4,12 +4,12 @@
 #SBATCH --gpus=1
 #SBATCH --cpus-per-task=18
 #SBATCH --mem=64G
-# 12:00:00, raised from 09:00:00: AIF's 25-seed shard measures 6.05h
-# (67% of the old limit), and the two persistent-oracle arms added for
-# reviewer item 5 land on the same GPU partition at roughly VBP's 3.7h.
-# Unaffected by the bamcp_depth change — these planners use
-# runner.horizon, which did not move.
-#SBATCH --time=12:00:00
+# Left at 09:00:00. AIF's 25-seed shard measures 6.05h (33% headroom),
+# and the persistent-oracle arms are separate array jobs, so their ~3.7h
+# never stacks onto AIF's. Unaffected by the bamcp_depth change — these
+# planners use runner.horizon, which did not move. Long --time requests
+# cost queue priority on Snellius, so this is not raised speculatively.
+#SBATCH --time=09:00:00
 #SBATCH --output=logs/rock_sample_%x_%A_%a.out
 #SBATCH --error=logs/rock_sample_%x_%A_%a.err
 # Required env: PLANNER, N_SHARDS

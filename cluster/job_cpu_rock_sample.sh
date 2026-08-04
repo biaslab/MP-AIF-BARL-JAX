@@ -3,12 +3,14 @@
 #SBATCH --partition=genoa
 #SBATCH --cpus-per-task=21
 #SBATCH --mem=36G
-# 14h: worst shard is IDS at ~8.2h (measured from output/rock_sample/
-# ids.json per-seed planning_time_s, 5 seeds/shard over workers=4). The
-# old 10h left only 18% margin and IDS is the one arm with no slack.
-# Note IDS is dominated by joint-observation enumeration, NOT tree
-# depth, so matching bamcp_depth to the horizon barely moves it
-# (8.07h -> 8.18h); it was already this tight before that change.
+# 14h. Pre-sized for the tree-search PR's depth change. Worst shard is
+# IDS at ~8.2h (from output/rock_sample/ids.json per-seed
+# planning_time_s, 5 seeds/shard over workers=4); the old 10h left only
+# 18% margin and IDS is the one arm with no slack. IDS is dominated by
+# joint-observation enumeration, NOT tree depth, so matching bamcp_depth
+# to the horizon barely moves it (8.07h -> 8.18h) — it was already this
+# tight beforehand. Planning time only, so a lower bound: JAX compile
+# and `uv run` startup are on top.
 #SBATCH --time=14:00:00
 #SBATCH --output=logs/cpu_rock_sample_%x_%A_%a.out
 #SBATCH --error=logs/cpu_rock_sample_%x_%A_%a.err

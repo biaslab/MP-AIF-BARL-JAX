@@ -1,3 +1,0 @@
-Resolved 180 packages in 2ms
-Checked 50 packages in 40ms
-bamcp:   0%|          | 0/5 [00:00<?, ?seed/s]bamcp:   0%|          | 0/5 [02:09<?, ?seed/s, avg_rew=1.00]bamcp:  20%|██        | 1/5 [02:09<08:36, 129.18s/seed, avg_rew=1.00]bamcp:  20%|██        | 1/5 [02:10<08:36, 129.18s/seed, avg_rew=1.05]bamcp:  40%|████      | 2/5 [02:10<02:41, 53.70s/seed, avg_rew=1.05] bamcp:  40%|████      | 2/5 [02:10<02:41, 53.70s/seed, avg_rew=0.93]bamcp:  40%|████      | 2/5 [02:10<02:41, 53.70s/seed, avg_rew=0.68]bamcp:  40%|████      | 2/5 [04:04<02:41, 53.70s/seed, avg_rew=0.80]bamcp: 100%|██████████| 5/5 [04:04<00:00, 42.58s/seed, avg_rew=0.80]bamcp: 100%|██████████| 5/5 [04:04<00:00, 48.91s/seed, avg_rew=0.80]

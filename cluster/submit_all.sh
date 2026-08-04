@@ -58,18 +58,6 @@ collect rock_sample_kscaling   cluster/submit_cpu_rock_sample_kscaling.sh
 collect factored_tiger         cluster/submit_cpu_factored_tiger.sh
 
 echo ""
-echo "=== Submitting ablation stages ==="
-for entry in "${ABLATIONS[@]}"; do
-    read -r stage script <<<"$entry"
-    if [ -f "$script" ]; then
-        echo "--- ${stage}"
-        bash "$script"
-    else
-        echo "  SKIP ${stage}: ${script} not present" >&2
-    fi
-done
-
-echo ""
 echo "=== Submitting per-stage plot jobs ==="
 for env in "${ENVS[@]}"; do
     jids="$(paste -sd, "$JID_DIR/${env}.jids" 2>/dev/null || true)"
@@ -90,7 +78,44 @@ for env in "${ENVS[@]}"; do
     fi
 done
 
+# Ablations come last, and each is guarded: under `set -e` an sbatch
+# rejection here would otherwise abort the script, leaving the canonical
+# arrays submitted with no plot jobs chained behind them.
+echo ""
+echo "=== Submitting ablation stages ==="
+for entry in "${ABLATIONS[@]}"; do
+    read -r stage script <<<"$entry"
+    if [ ! -f "$script" ]; then
+        echo "  SKIP ${stage}: ${script} not present" >&2
+        continue
+    fi
+    echo "--- ${stage}"
+    tmp="$(mktemp)"
+    if ! bash "$script" | tee "$tmp"; then
+        echo "  WARNING ${stage}: submit failed, continuing" >&2
+        rm -f "$tmp"
+        continue
+    fi
+    ajids="$(grep -oE "aggregate [0-9]+" "$tmp" | awk '{print $2}' | paste -sd, -)"
+    rm -f "$tmp"
+    # Chain the ablation's own figure, so an enabled sweep does not
+    # produce shards and an aggregate but never a plot.
+    if [ -f "scripts/plot_${stage}.py" ]; then
+        if [ -n "$ajids" ]; then
+            PJID=$(sbatch --parsable --job-name="plot-${stage}" \
+                --dependency=afterok:"$ajids" --kill-on-invalid-dep=yes \
+                --export="ALL,STAGE=${stage}" cluster/job_plot.sh) \
+                || { echo "  WARNING ${stage}: plot submit failed" >&2; continue; }
+            echo "  ${stage}: plot ${PJID} (afterok ${ajids})"
+        else
+            PJID=$(sbatch --parsable --job-name="plot-${stage}" \
+                --export="ALL,STAGE=${stage}" cluster/job_plot.sh) \
+                || { echo "  WARNING ${stage}: plot submit failed" >&2; continue; }
+            echo "  ${stage}: plot ${PJID} (no upstream aggregates)"
+        fi
+    fi
+done
+
 echo ""
 echo "All GPU + CPU stages submitted; plot jobs chained after aggregates."
-echo "Ablation stages submitted standalone (no plot fan-in)."
 echo "Monitor:  squeue -u \$USER"

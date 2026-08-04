@@ -1,3 +1,0 @@
-host=tcn1088.local.snellius.surf.nl date=2026-05-23T05:47:57+02:00 aggregate stage=rock_sample psrl
-Aggregated 2 shards (50 seeds total) -> output/rock_sample/psrl.json
-done aggregate stage=rock_sample psrl at 2026-05-23T05:47:58+02:00
