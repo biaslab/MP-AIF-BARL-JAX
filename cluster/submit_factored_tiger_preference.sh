@@ -2,9 +2,10 @@
 # Submit one SLURM array job per (good_logit, bad_logit) cell for the
 # Factored Tiger goal-prior preference ablation. Cells come from
 # params.yaml's factored_tiger_preference.{good_logits, bad_logits};
-# planner is AIF only (the sample-based slate plans on the env reward
-# table and never reads the goal prior C). Aggregation is a dependent job
-# per cell (see cluster/job_aggregate.sh).
+# planner is AIF only (BAMCP/Factored-BAMCP/BOSS/IDS/Random plan on the
+# env reward table and never read the goal prior C; PSRL and Oracle do
+# read it via VBP but are excluded to bound GPU cost). Aggregation is a
+# dependent job per cell (see cluster/job_aggregate.sh).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -8,9 +8,10 @@
 #SBATCH --output=logs/factored_tiger_preference_%x_%A_%a.out
 #SBATCH --error=logs/factored_tiger_preference_%x_%A_%a.err
 # Required env: GOOD, BAD, N_SHARDS
-# AIF only — the sample-based slate plans on the env reward table and
-# never reads the goal prior C, so there is nothing to sweep for it. AIF
-# is GPU-eligible, hence gpu_a100.
+# AIF only — BAMCP/Factored-BAMCP/BOSS/IDS/Random plan on the env reward
+# table and never read the goal prior C, so there is nothing to sweep for
+# them. PSRL and Oracle do read C (both wrap VBP) but are excluded to
+# bound GPU cost. AIF is GPU-eligible, hence gpu_a100.
 
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR}"

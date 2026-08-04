@@ -8,8 +8,10 @@
 #SBATCH --output=logs/door_code_preference_%x_%A_%a.out
 #SBATCH --error=logs/door_code_preference_%x_%A_%a.err
 # Required env: SUCC, FAIL, N_SHARDS
-# AIF only — the sample-based slate ignores the goal prior C, so there is
-# nothing to sweep for it. AIF is GPU-eligible, hence gpu_a100.
+# AIF only — BAMCP/POMCP/BOSS/IDS/Belief-Q/Random ignore the goal prior
+# C, so there is nothing to sweep for them. PSRL and Oracle do read C
+# (both wrap VBP) but are excluded to bound GPU cost. AIF is
+# GPU-eligible, hence gpu_a100.
 
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR}"

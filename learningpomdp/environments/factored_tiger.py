@@ -56,8 +56,9 @@ reward directly). Override via CLI / params for canonical-numerics runs.
 
 The AIF/VBP goal prior is a softmax preference over states parameterised
 by good_logit (per opened safe door) and bad_logit (per opened tiger door).
-Sample-based planners (BAMCP/BOSS/PSRL) ignore the goal prior and consume
-the env reward directly.
+The tree-search planners (BAMCP/Factored-BAMCP/BOSS/IDS) ignore the goal
+prior and consume the env reward directly; PSRL and Oracle wrap VBP and
+therefore do read it.
 
 Termination: bounded horizon (max_steps; runner-controlled, no env-side
               terminal absorbing state).
@@ -67,7 +68,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from learningpomdp.environments.base import StepResult
+from learningpomdp.environments.base import SAFE_LOG_FLOOR, StepResult
 from learningpomdp.factors import FactorSpec, ThetaSpec
 from learningpomdp.observations import (
     ModalityRegistry,
@@ -270,8 +271,16 @@ def create_goal(
 
     The ``factored_tiger_preference`` DVC stage sweeps
     ``good_logit × bad_logit`` at reduced seed count and includes the
-    reward-ratio-matched cells (1, 10) and (2, 20), so the sensitivity of
-    the reported results to this knob is measured rather than assumed.
+    reward-ratio-matched cell (1, 10), so the sensitivity of the reported
+    results to this knob is measured rather than assumed. (1, 10) rather
+    than (2, 20) because only the *ratio* sets the commit threshold,
+    while the pair's overall scale is bounded from above by float32: with
+    ``bad_logit >= good_logit`` the logits span ``bad_logit·K`` nats, so
+    the smallest normalised entry is ≈ ``exp(-bad_logit·K)`` (6.7e-28 at
+    K=6, bad=10; zero in float32 at bad=20), and ``messages.safe_log``
+    clamps everything below ``1e-30`` onto a single floor value. Past
+    that clamp the objective can no longer tell "4 tigers opened" from
+    "6", which is why this function refuses to return such a goal.
     """
     n_states = n_states_for(K)
     n_static = 2 ** K
@@ -292,7 +301,20 @@ def create_goal(
 
     logits_centered = goal_logits - goal_logits.max(axis=0, keepdims=True)
     g = np.exp(logits_centered)
-    return g / g.sum(axis=0, keepdims=True)
+    goal = g / g.sum(axis=0, keepdims=True)
+    # The planners consume float32 log C via messages.safe_log, which
+    # clamps at log(max(C, 1e-30)); below that the goal is silently
+    # truncated onto one floor value. Checked in float64 — the float32
+    # cast is exact to ~1e-7 relative this far above the subnormal range.
+    if goal.min() < SAFE_LOG_FLOOR:
+        raise ValueError(
+            f"goal prior underflows the safe_log floor at K={K}, "
+            f"(good_logit, bad_logit)=({good_logit}, {bad_logit}): min "
+            f"entry {goal.min():.3e} < {SAFE_LOG_FLOOR:.0e}. The logits "
+            f"span max(good_logit, bad_logit)*K nats; lower them (keeping "
+            f"the ratio) or lower K."
+        )
+    return goal
 
 
 def informative_states_for_door(K: int, r: int) -> frozenset[int]:
@@ -352,9 +374,10 @@ class FactoredTigerEnv:
             for OPEN_k on unopened door with θ_k=0.
         listen_cost: positive magnitude; reward is the negation per LISTEN.
         good_logit / bad_logit: AIF goal-prior asymmetry. ``bad_logit >
-            good_logit`` keeps OPEN-for-info-gain off the table; sample-
-            based planners (BAMCP/BOSS/PSRL) consume env reward directly
-            and ignore these. Defaults are hand-picked design knobs
+            good_logit`` keeps OPEN-for-info-gain off the table; the
+            tree-search planners (BAMCP/Factored-BAMCP/BOSS/IDS) consume
+            env reward directly and ignore these, while PSRL and Oracle
+            read them via VBP. Defaults are hand-picked design knobs
             (1:2 ratio), intentionally decoupled from the reward
             magnitudes — see ``create_goal`` docstring for the rationale.
         obs_seed: stochastic emission RNG seed.

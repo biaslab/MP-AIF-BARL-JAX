@@ -14,7 +14,8 @@ env:
   # AIF/VBP/PSRL/Oracle goal prior (door_code.create_goal). Canonical
   # (4, -4), lifted here from run_door_code.py's argparse defaults so the
   # headline benchmark's preference is DVC-tracked rather than implicit.
-  # Sample-based planners ignore C and plan on env reward. Swept in
+  # BAMCP/POMCP/BOSS/IDS/Belief-Q/Random ignore C and plan on env
+  # reward; PSRL and Oracle do read it (both wrap VBP). Swept in
   # door_code_preference.
   success_logit: 4
   failure_logit: -4
@@ -113,7 +114,8 @@ rock_sample:
     # Asymmetric goal prior so AIF/VBP can't exploit SAMPLE for free
     # info gain under uniform quality belief. With bad_logit > good_logit,
     # E[log C | sample under uniform] < 0, forcing SENSE-first behaviour.
-    # Sample-based planners (PSRL/BAMCP/BOSS/Factored-BAMCP) ignore C.
+    # BAMCP/BOSS/Factored-BAMCP/IDS/Random ignore C; PSRL and Oracle read
+    # it (both wrap VBP).
     # Swept in rock_sample_preference; see rock_sample.create_goal for
     # what the log-C / reward transformation does and does not preserve.
     good_logit: 2.0
@@ -171,12 +173,13 @@ factored_tiger:
                                 # (per-action LISTEN cost can't be folded
                                 # into a state-only goal).
     # Asymmetric goal prior so AIF/VBP can't exploit OPEN for free info
-    # gain. Sample-based planners ignore C and use env reward directly.
+    # gain. BAMCP/Factored-BAMCP/BOSS/IDS/Random use env reward directly
+    # and ignore C; PSRL and Oracle read it (both wrap VBP).
     # Hand-picked 1:2 ratio; intentionally decoupled from the reward
     # function's 1:10 magnitudes — see FactoredTigerEnv.create_goal
     # docstring. Treat as a design knob, not a tuned value. Swept in
-    # factored_tiger_preference, whose bad_logit=10/20 cells put the goal
-    # prior's commit threshold at the reward function's 0.91.
+    # factored_tiger_preference, whose (1, 10) cell puts the goal prior's
+    # commit threshold at the reward function's 0.91.
     good_logit: 2.0
     bad_logit: 4.0
   runner:
@@ -208,56 +211,90 @@ door_code_simscaling:
   sims_sweep: [1000, 10000, 40000]
   n_seeds: 25
 
-# Goal-prior preference ablation on door_code — AIF only (the sample-
-# based baselines ignore the goal prior and plan on env reward). Sweeps
-# the two free parameters of door_code.create_goal: success_logit
-# (preference strength) and failure_logit (cost of failure). The
-# (4, -4) cell reproduces the canonical goal prior at reduced seed
-# count, same convention as door_code_simscaling.
+# Goal-prior preference ablation on door_code — AIF only. BAMCP/POMCP/
+# BOSS/IDS/Belief-Q/Random ignore the goal prior and plan on env reward,
+# so there is nothing to sweep for them; PSRL and Oracle *do* read C
+# (both wrap VBP) but are left out to bound GPU cost, so the swept cells
+# have no baseline counterpart. Sweeps the two free parameters of
+# door_code.create_goal: success_logit (preference strength) and
+# failure_logit (cost of failure). The (4, -4) cell reproduces the
+# canonical goal prior at reduced seed count, same convention as
+# door_code_simscaling.
 door_code_preference:
   success_logits: [1, 2, 4, 8]
   failure_logits: [-1, -2, -4, -8]
   n_seeds: 25
 
 # Goal-prior preference ablation on RockSample — AIF only, same reason as
-# door_code_preference (the sample-based slate ignores C and plans on the
-# env reward table). Sweeps the two free parameters of
-# rock_sample.create_goal. The axis matters here because RockSample is
-# where the separate positive/negative scaling does real work: the
-# canonical asymmetry (bad_logit > good_logit) is what stops AIF from
-# treating SAMPLE as a free info-gain action under a uniform quality
-# belief, so it encodes "commit-before-sensing is a mistake" by hand.
-#   (2, 4) reproduces the canonical goal prior at reduced seed count,
-#          same convention as door_code_simscaling.
-#   good == bad (1,1)/(2,2)/(4,4) matches the *environment's own* reward
-#          ratio, which is symmetric ±sample_reward — i.e. the cell the
-#          reviewer asks for, where C is calibrated to the reward.
-#   bad < good (2,1)/(4,1)/(4,2) is the documented failure regime and
-#          bounds the sweep from below.
-# 3 x 4 = 12 cells (vs door_code_preference's 16) keeps the most
-# expensive per-seed env in the suite cluster-feasible.
+# door_code_preference: BAMCP/Factored-BAMCP/BOSS/IDS/Random ignore C and
+# plan on the env reward table, while PSRL and Oracle do read C (both
+# wrap VBP) but are left out to bound GPU cost. Sweeps the two free
+# parameters of rock_sample.create_goal. The axis matters here because
+# RockSample is where the separate positive/negative scaling does real
+# work: the canonical asymmetry (bad_logit > good_logit) is what stops
+# AIF from treating SAMPLE as a free info-gain action under a uniform
+# quality belief, so it encodes "commit-before-sensing is a mistake" by
+# hand.
+# A 6-cell CROSS through the canonical (2, 4) cell, not the full 3 x 4
+# grid. This stage is AIF on RockSample, the most expensive planner x
+# benchmark pair in the suite (~6 h per shard, ~77 A100-hours), so the
+# full grid priced at 11295 SBU — 58% of the whole six-PR increase. The
+# cross halves that (~5650 SBU saved) and still carries everything the
+# reviewer asked for; what it drops is only the saturated interior.
+#   bad axis: good=2 x bad in [1, 2, 4, 8] — the ratio axis, which is
+#          what reviewer item 3 is about. (2, 2) sits at the
+#          *environment's own* reward ratio, symmetric ±sample_reward,
+#          i.e. the cell where C is calibrated to the reward; (2, 1) is
+#          the documented bad < good failure regime and bounds the sweep
+#          from below.
+#   good axis: bad=4 x good in [1, 2, 4] — the orthogonal axis, so the
+#          sweep is not one-dimensional; (4, 4) is the second
+#          reward-ratio-matched cell.
+#   (2, 4) is shared by both arms and reproduces the canonical goal prior
+#          at reduced seed count, same convention as door_code_simscaling.
+# Cells are enumerated rather than crossed because DVC's `matrix:` is a
+# cross product and would regenerate all 12; the stage uses `foreach:`
+# over this dict. Keys are for readability (they become the DVC stage
+# suffix); output subdirectories are built from the values.
 rock_sample_preference:
-  good_logits: [1, 2, 4]
-  bad_logits: [1, 2, 4, 8]
+  cells:
+    good2_bad1: { good: 2, bad: 1 }
+    good2_bad2: { good: 2, bad: 2 }
+    good2_bad4: { good: 2, bad: 4 }
+    good2_bad8: { good: 2, bad: 8 }
+    good1_bad4: { good: 1, bad: 4 }
+    good4_bad4: { good: 4, bad: 4 }
   n_seeds: 25
 
 # Goal-prior preference ablation on Factored Tiger — AIF only, same
 # reason as above. Sweeps the two free parameters of
 # factored_tiger.create_goal.
 #   (2, 4) reproduces the canonical goal prior at reduced seed count.
-#   (1, 10) and (2, 20) match the *environment's own* reward ratio,
+#   (1, 10) matches the *environment's own* reward ratio,
 #          open_safe_reward : open_tiger_penalty = 10 : 100 = 1 : 10 —
 #          the cell that answers "the goal prior's 1:2 is a different
 #          problem from the reward's 1:10".
 #   (2, 2) / (4, 4) are symmetric (no designer-supplied commit penalty);
 #   (4, 2) inverts the asymmetry. Together they bracket the ratio.
+#   (1, 2) and (2, 4) are the same 1:2 ratio at two temperatures, so
+#          ratio and sharpness stay separable within the grid.
+# bad_logit is capped at 10 deliberately. create_goal's logits span
+# bad_logit·K nats, so the smallest normalised entry is ≈ exp(-bad·K):
+# at K=6 that is 6.7e-28 for bad=10 but underflows float32 for bad=20,
+# and messages.safe_log clamps everything below 1e-30 onto one floor
+# value (2002 / 53248 entries at (2, 20), 91 of them exactly 0.0) — a
+# bad=20 cell could not tell 4 tigers apart from 6. The 1:10 ratio is
+# therefore realised by the softer pair (1, 10) rather than by (2, 20):
+# only the ratio fixes the commit threshold, and the overall scale of
+# log C is not comparable to reward units anyway (see the create_goal
+# docstring). tests/test_preference_sweeps.py pins this for every cell.
 # Note listen_cost = 0 throughout: a per-action LISTEN cost cannot be
 # folded into a state-only goal prior, so that part of the reward
 # structure is outside this sweep's reach (see create_goal docstring).
-# 3 x 4 = 12 cells.
+# 3 x 3 = 9 cells.
 factored_tiger_preference:
   good_logits: [1, 2, 4]
-  bad_logits: [2, 4, 10, 20]
+  bad_logits: [2, 4, 10]
   n_seeds: 25
 
 # Snellius cluster — number of SLURM array tasks (= shards) per stage.
@@ -277,8 +314,8 @@ cluster:
   # Goal-prior preference sweeps. AIF is the only planner in these
   # stages and AIF is GPU-eligible, so they are GPU-only — there is no
   # cluster.cpu counterpart because there is no CPU-only planner to
-  # submit. Each submit script loops the 12-16 (good, bad) cells and
-  # sbatches one array per cell.
+  # submit. Each submit script loops its 6-16 cells and sbatches one
+  # array per cell.
   door_code_preference: { n_shards: 5 }        # 25 seeds / 5 per shard (no workers)
   rock_sample_preference: { n_shards: 2 }      # 25 seeds / 13 per shard (+ workers)
   factored_tiger_preference: { n_shards: 1 }   # 25 seeds, workers handles parallelism

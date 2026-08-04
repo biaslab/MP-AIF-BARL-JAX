@@ -14,9 +14,11 @@ renders one heatmap per metric:
 
 good_logit rewards opening a safe door, bad_logit penalises opening a
 tiger door; the LISTEN-before-OPEN boundary should track their ratio. The
-canonical (2, 4) cell — ratio 1:2 — is outlined. The bad=10 and bad=20
-rows reach the *environment's* own reward ratio,
-open_safe_reward : open_tiger_penalty = 1:10.
+canonical (2, 4) cell — ratio 1:2 — is outlined. The (good=1, bad=10)
+cell reaches the *environment's* own reward ratio,
+open_safe_reward : open_tiger_penalty = 1:10; bad_logit stops there
+because larger values underflow the float32 safe_log floor (see
+params.yaml's factored_tiger_preference note).
 
 Usage:
     uv run python scripts/plot_factored_tiger_preference.py \\

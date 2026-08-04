@@ -56,7 +56,7 @@ from typing import Optional
 
 import numpy as np
 
-from learningpomdp.environments.base import StepResult
+from learningpomdp.environments.base import SAFE_LOG_FLOOR, StepResult
 from learningpomdp.factors import FactorSpec, ThetaSpec
 from learningpomdp.observations import (
     ModalityRegistry,
@@ -411,11 +411,15 @@ def create_goal(
     uniform belief and the epistemic term alone can make SAMPLE
     attractive, purely for the information the reveal yields.
 
-    The ``rock_sample_preference`` DVC stage sweeps
-    ``good_logit × bad_logit`` at reduced seed count and includes the
-    reward-ratio-matched symmetric cells (1, 1), (2, 2) and (4, 4), so
-    the sensitivity of the reported results to this knob is measured
-    rather than assumed.
+    The ``rock_sample_preference`` DVC stage sweeps a 6-cell cross
+    through the canonical (2, 4) cell at reduced seed count — ``bad``
+    along [1, 2, 4, 8] at ``good = 2`` and ``good`` along [1, 2, 4] at
+    ``bad = 4`` — so the sensitivity of the reported results to this knob
+    is measured rather than assumed. It includes the
+    reward-ratio-matched symmetric cells (2, 2) and (4, 4); the cross
+    rather than the full grid because AIF on RockSample is the most
+    expensive planner × benchmark pair in the suite (see the params.yaml
+    note for the cost figures).
     """
     K = layout.K
     n_events = layout.n_events
@@ -439,7 +443,20 @@ def create_goal(
 
     logits_centered = goal_logits - goal_logits.max(axis=0, keepdims=True)
     g = np.exp(logits_centered)
-    return g / g.sum(axis=0, keepdims=True)
+    goal = g / g.sum(axis=0, keepdims=True)
+    # The planners consume float32 log C via messages.safe_log, which
+    # clamps at log(max(C, 1e-30)); below that the goal is silently
+    # truncated onto one floor value. Checked in float64 — the float32
+    # cast is exact to ~1e-7 relative this far above the subnormal range.
+    if goal.min() < SAFE_LOG_FLOOR:
+        raise ValueError(
+            f"goal prior underflows the safe_log floor at K={K}, "
+            f"(good_logit, bad_logit)=({good_logit}, {bad_logit}): min "
+            f"entry {goal.min():.3e} < {SAFE_LOG_FLOOR:.0e}. The logits "
+            f"span max(good_logit, bad_logit)*K nats; lower them (keeping "
+            f"the ratio) or lower K."
+        )
+    return goal
 
 
 def informative_states_for_rock(

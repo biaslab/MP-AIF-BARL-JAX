@@ -501,66 +501,75 @@ stages:
     outs:
       - output/rock_sample_kscaling/figure.pdf
 
-  # Goal-prior preference ablation on RockSample — 3x4 grid over the two
-  # free parameters of rock_sample.create_goal (good_logit x bad_logit),
-  # AIF only: the sample-based slate (PSRL/BAMCP/BOSS/Factored-BAMCP/IDS)
-  # never reads the goal prior C, it plans on the env reward table built
-  # by rock_sample_runner, so there is nothing to sweep for them. The
+  # Goal-prior preference ablation on RockSample — a 6-cell CROSS through
+  # the canonical (good=2, bad=4) cell over the two free parameters of
+  # rock_sample.create_goal, not the full 3x4 grid: AIF on RockSample is
+  # the most expensive planner x benchmark pair in the suite, so the grid
+  # priced at 11295 SBU and the cross saves ~5650 of them (see the
+  # params.yaml note for the cell-by-cell rationale). `foreach:` over
+  # enumerated cells rather than `matrix:`, because a matrix is a cross
+  # product and would regenerate all 12.
+  # AIF only: BAMCP/BOSS/Factored-BAMCP/IDS/Random never read the goal
+  # prior C, they plan on the env reward table built by
+  # rock_sample_runner, so there is nothing to sweep for them. PSRL and
+  # Oracle *do* read C (both wrap VBP) but are excluded to bound GPU
+  # cost, so the swept cells have no baseline counterpart. The
   # (good=2, bad=4) cell reproduces the canonical goal prior at
   # rock_sample_preference.n_seeds; the good == bad cells match the
   # environment's own symmetric ±sample_reward ratio. Params are
-  # enumerated leaf-by-leaf rather than as whole blocks so the stage does
-  # not rerun on unrelated BAMCP/BOSS/IDS edits. Output JSONs live at
+  # enumerated leaf-by-leaf rather than as whole blocks — including
+  # rock_sample_preference.n_seeds rather than the block, so that adding
+  # a cell does not invalidate the existing ones (${item.*} is already
+  # hashed via cmd). Output JSONs live at
   # output/rock_sample_preference/good<G>_bad<B>/aif.json.
   rock_sample_preference:
-    matrix:
-      good: ${rock_sample_preference.good_logits}
-      bad: ${rock_sample_preference.bad_logits}
-    cmd: >-
-      uv run python scripts/run_rock_sample.py
-      --planner aif
-      --K ${rock_sample.env.K}
-      --grid-size ${rock_sample.env.grid_size}
-      --sensor-noise-eta ${rock_sample.env.sensor_noise_eta}
-      --sample-reward ${rock_sample.env.sample_reward}
-      --good-logit ${item.good}
-      --bad-logit ${item.bad}
-      --layout-seed ${rock_sample.env.layout_seed}
-      --n-seeds ${rock_sample_preference.n_seeds}
-      --n-episodes ${rock_sample.runner.n_episodes}
-      --max-steps ${rock_sample.runner.max_steps}
-      --horizon ${rock_sample.runner.horizon}
-      --seed ${rock_sample.runner.seed}
-      --clip-horizon ${rock_sample.runner.clip_horizon}
-      --planner-iterations ${rock_sample.planner.iterations}
-      --planner-damping ${rock_sample.planner.damping}
-      --workers ${rock_sample.runner.workers}
-      --output output/rock_sample_preference/good${item.good}_bad${item.bad}/aif.json
-    deps:
-      - scripts/run_rock_sample.py
-      - learningpomdp/
-    params:
-      - rock_sample.env.K
-      - rock_sample.env.grid_size
-      - rock_sample.env.sensor_noise_eta
-      - rock_sample.env.sample_reward
-      - rock_sample.env.layout_seed
-      - rock_sample.runner.n_episodes
-      - rock_sample.runner.max_steps
-      - rock_sample.runner.horizon
-      - rock_sample.runner.seed
-      - rock_sample.runner.clip_horizon
-      - rock_sample.runner.workers
-      - rock_sample.planner.iterations
-      - rock_sample.planner.damping
-      - rock_sample_preference
-    outs:
-      - output/rock_sample_preference/good${item.good}_bad${item.bad}/aif.json
+    foreach: ${rock_sample_preference.cells}
+    do:
+      cmd: >-
+        uv run python scripts/run_rock_sample.py
+        --planner aif
+        --K ${rock_sample.env.K}
+        --grid-size ${rock_sample.env.grid_size}
+        --sensor-noise-eta ${rock_sample.env.sensor_noise_eta}
+        --sample-reward ${rock_sample.env.sample_reward}
+        --good-logit ${item.good}
+        --bad-logit ${item.bad}
+        --layout-seed ${rock_sample.env.layout_seed}
+        --n-seeds ${rock_sample_preference.n_seeds}
+        --n-episodes ${rock_sample.runner.n_episodes}
+        --max-steps ${rock_sample.runner.max_steps}
+        --horizon ${rock_sample.runner.horizon}
+        --seed ${rock_sample.runner.seed}
+        --clip-horizon ${rock_sample.runner.clip_horizon}
+        --planner-iterations ${rock_sample.planner.iterations}
+        --planner-damping ${rock_sample.planner.damping}
+        --workers ${rock_sample.runner.workers}
+        --output output/rock_sample_preference/good${item.good}_bad${item.bad}/aif.json
+      deps:
+        - scripts/run_rock_sample.py
+        - learningpomdp/
+      params:
+        - rock_sample.env.K
+        - rock_sample.env.grid_size
+        - rock_sample.env.sensor_noise_eta
+        - rock_sample.env.sample_reward
+        - rock_sample.env.layout_seed
+        - rock_sample.runner.n_episodes
+        - rock_sample.runner.max_steps
+        - rock_sample.runner.horizon
+        - rock_sample.runner.seed
+        - rock_sample.runner.clip_horizon
+        - rock_sample.runner.workers
+        - rock_sample.planner.iterations
+        - rock_sample.planner.damping
+        - rock_sample_preference.n_seeds
+      outs:
+        - output/rock_sample_preference/good${item.good}_bad${item.bad}/aif.json
 
   # Note: figure.pdf is a SIBLING of the per-cell subdirectories, never
   # nested inside one — DVC rejects overlapping deps/outs paths. The
-  # good<G>_bad<B> deps mirror rock_sample_preference.{good_logits,
-  # bad_logits}; extend both together.
+  # good<G>_bad<B> deps mirror rock_sample_preference.cells; extend both
+  # together.
   plot_rock_sample_preference:
     cmd: >-
       uv run python scripts/plot_rock_sample_preference.py
@@ -569,20 +578,14 @@ stages:
     deps:
       - scripts/plot_rock_sample_preference.py
       - dissertation_theme.py
-      - output/rock_sample_preference/good1_bad1/aif.json
-      - output/rock_sample_preference/good1_bad2/aif.json
-      - output/rock_sample_preference/good1_bad4/aif.json
-      - output/rock_sample_preference/good1_bad8/aif.json
       - output/rock_sample_preference/good2_bad1/aif.json
       - output/rock_sample_preference/good2_bad2/aif.json
       - output/rock_sample_preference/good2_bad4/aif.json
       - output/rock_sample_preference/good2_bad8/aif.json
-      - output/rock_sample_preference/good4_bad1/aif.json
-      - output/rock_sample_preference/good4_bad2/aif.json
+      - output/rock_sample_preference/good1_bad4/aif.json
       - output/rock_sample_preference/good4_bad4/aif.json
-      - output/rock_sample_preference/good4_bad8/aif.json
     params:
-      - rock_sample_preference
+      - rock_sample_preference.n_seeds
     outs:
       - output/rock_sample_preference/figure.pdf
 
@@ -672,19 +675,25 @@ stages:
       - output/factored_tiger/figure.pdf
       - output/factored_tiger/cards
 
-  # Goal-prior preference ablation on Factored Tiger — 3x4 grid over the
+  # Goal-prior preference ablation on Factored Tiger — 3x3 grid over the
   # two free parameters of factored_tiger.create_goal (good_logit x
   # bad_logit), AIF only for the same reason as the other two preference
-  # stages: BAMCP/BOSS/PSRL/Factored-BAMCP/IDS consume the env reward
+  # stages: BAMCP/BOSS/Factored-BAMCP/IDS/Random consume the env reward
   # table (+open_safe_reward / -open_tiger_penalty) and never read C.
+  # PSRL and Oracle *do* read C (both wrap VBP) but are excluded to bound
+  # GPU cost, so the swept cells have no baseline counterpart.
   # The (good=2, bad=4) cell reproduces the canonical goal prior at
-  # factored_tiger_preference.n_seeds; the bad=10 and bad=20 columns
-  # reach the environment's own 1:10 reward ratio. Env reward knobs are
-  # still passed because the runner's cumulative_reward /
-  # reward_normalised metrics are computed from them. Params are
-  # enumerated leaf-by-leaf so the stage does not rerun on unrelated
-  # tree-search edits. Output JSONs live at
-  # output/factored_tiger_preference/good<G>_bad<B>/aif.json.
+  # factored_tiger_preference.n_seeds; (good=1, bad=10) reaches the
+  # environment's own 1:10 reward ratio — bad_logit stops at 10 because
+  # exp(-bad_logit·K) underflows the float32 safe_log floor beyond it
+  # (see the params.yaml note and tests/test_preference_sweeps.py). Env
+  # reward knobs are still passed because the runner's cumulative_reward
+  # / reward_normalised metrics are computed from them. Params are
+  # enumerated leaf-by-leaf — including
+  # factored_tiger_preference.n_seeds rather than the block, so that
+  # extending good_logits/bad_logits adds cells without invalidating the
+  # existing ones (${item.*} is already hashed via cmd). Output JSONs
+  # live at output/factored_tiger_preference/good<G>_bad<B>/aif.json.
   factored_tiger_preference:
     matrix:
       good: ${factored_tiger_preference.good_logits}
@@ -726,7 +735,7 @@ stages:
       - factored_tiger.runner.workers
       - factored_tiger.planner.iterations
       - factored_tiger.planner.damping
-      - factored_tiger_preference
+      - factored_tiger_preference.n_seeds
     outs:
       - output/factored_tiger_preference/good${item.good}_bad${item.bad}/aif.json
 
@@ -745,17 +754,14 @@ stages:
       - output/factored_tiger_preference/good1_bad2/aif.json
       - output/factored_tiger_preference/good1_bad4/aif.json
       - output/factored_tiger_preference/good1_bad10/aif.json
-      - output/factored_tiger_preference/good1_bad20/aif.json
       - output/factored_tiger_preference/good2_bad2/aif.json
       - output/factored_tiger_preference/good2_bad4/aif.json
       - output/factored_tiger_preference/good2_bad10/aif.json
-      - output/factored_tiger_preference/good2_bad20/aif.json
       - output/factored_tiger_preference/good4_bad2/aif.json
       - output/factored_tiger_preference/good4_bad4/aif.json
       - output/factored_tiger_preference/good4_bad10/aif.json
-      - output/factored_tiger_preference/good4_bad20/aif.json
     params:
-      - factored_tiger_preference
+      - factored_tiger_preference.n_seeds
     outs:
       - output/factored_tiger_preference/figure.pdf
 

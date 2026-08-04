@@ -30,7 +30,11 @@ on the login node before any `sbatch`.
 
 Goal-prior preference sweeps (AIF only, so GPU-only — there is no
 CPU-only planner in these stages and hence no `submit_cpu_*` sibling and
-no `cluster.cpu.<stage>` params entry):
+no `cluster.cpu.<stage>` params entry). AIF-only because
+BAMCP/POMCP/Factored-BAMCP/BOSS/IDS/Belief-Q/Random never read the goal
+prior C and plan on the env reward table instead; PSRL and Oracle *do*
+read C (both wrap VBP), but are left out of the sweeps to bound GPU cost,
+so the swept cells have no baseline counterpart:
 
 | stage | submit script |
 |---|---|
@@ -38,10 +42,12 @@ no `cluster.cpu.<stage>` params entry):
 | rock_sample_preference | `bash cluster/submit_rock_sample_preference.sh` |
 | factored_tiger_preference | `bash cluster/submit_factored_tiger_preference.sh` |
 
-Each loops the 2-D `(good, bad)` / `(succ, fail)` grid from `params.yaml`
-and sbatches one array per cell into
-`output/<stage>/<cell>/shards/aif.shard*.json`. They are not part of
-`submit_all.sh`, which covers only the five canonical stages.
+Each loops its cells from `params.yaml` — the full `(good, bad)` /
+`(succ, fail)` grid for factored_tiger / door_code, the enumerated 6-cell
+cross in `rock_sample_preference.cells` for RockSample — and sbatches one
+array per cell into
+`output/<stage>/<cell>/shards/aif.shard*.json`. `submit_all.sh` does not
+call them yet (wiring pending) — run each by hand until it does.
 
 Each submit script:
 - Reads `cluster.<stage>.n_shards` from `params.yaml`

@@ -7,10 +7,13 @@
 #SBATCH --time=09:00:00
 #SBATCH --output=logs/rock_sample_preference_%x_%A_%a.out
 #SBATCH --error=logs/rock_sample_preference_%x_%A_%a.err
-# Required env: GOOD, BAD, N_SHARDS
-# AIF only — the sample-based slate plans on the env reward table and
-# never reads the goal prior C, so there is nothing to sweep for it. AIF
-# is GPU-eligible, hence gpu_a100.
+# Required env: GOOD, BAD, N_SHARDS — one (GOOD, BAD) pair per cell of
+# params.yaml's rock_sample_preference.cells (the 6-cell cross), exported
+# by cluster/submit_rock_sample_preference.sh.
+# AIF only — BAMCP/Factored-BAMCP/BOSS/IDS/Random plan on the env reward
+# table and never read the goal prior C, so there is nothing to sweep for
+# them. PSRL and Oracle do read C (both wrap VBP) but are excluded to
+# bound GPU cost. AIF is GPU-eligible, hence gpu_a100.
 
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR}"

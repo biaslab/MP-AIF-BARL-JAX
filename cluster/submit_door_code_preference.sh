@@ -2,7 +2,9 @@
 # Submit one SLURM array job per (success_logit, failure_logit) cell for
 # the door_code goal-prior preference ablation. Cells come from
 # params.yaml's door_code_preference.{success_logits, failure_logits};
-# planner is AIF only (the sample-based slate ignores the goal prior C).
+# planner is AIF only (BAMCP/POMCP/BOSS/IDS/Belief-Q/Random ignore the
+# goal prior C; PSRL and Oracle do read it via VBP but are excluded to
+# bound GPU cost).
 # Aggregation is a dependent job per cell (see cluster/job_aggregate.sh).
 set -euo pipefail
 
