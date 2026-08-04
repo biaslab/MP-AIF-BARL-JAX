@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 import matplotlib
@@ -27,9 +28,18 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
+# Repo-root dissertation theme (single source of truth for figure colors).
+for _p in [Path(__file__).resolve(), *Path(__file__).resolve().parents]:
+    if (_p / "dissertation_theme.py").exists():
+        sys.path.insert(0, str(_p))
+        break
+import dissertation_theme as theme  # noqa: E402
+
+from _cards import save_legend_card, save_panel_cards  # noqa: E402
+
 
 PLANNER_LABELS = {
-    "aif": "AIF",
+    "aif": "AIF-MP",
     "vbp": "VBP",
     "psrl": "PSRL",
     "belief_q": "Belief-Q",
@@ -40,33 +50,31 @@ PLANNER_LABELS = {
     "oracle": "Oracle",
     "random": "Random",
 }
-PLANNER_COLORS = {
-    "aif": "#1f77b4",
-    "vbp": "#ff7f0e",
-    "psrl": "#2ca02c",
-    "belief_q": "#d62728",
-    "boss": "#9467bd",
-    "bamcp": "#8c564b",
-    "pomcp": "#e377c2",
-    "ids": "#17becf",
-    "oracle": "#000000",
-    "random": "#7f7f7f",
-}
-# Bounds (Oracle / Random) drawn as dashed lines; methods solid. Order
+PLANNER_COLORS = {name: theme.planner_color(name) for name in PLANNER_LABELS}
+PLANNER_MARKERS = {name: theme.planner_marker(name) for name in PLANNER_LABELS}
+# Bounds (Oracle / Random) drawn as dashed lines; POMCP shares BAMCP's plum
+# (it is a BAMCP ablation) and is told apart by a dotted linestyle. Order
 # places methods first, bounds last so the bounds sit on top.
-PLANNER_LINESTYLES = {name: "--" for name in ("oracle", "random")}
+PLANNER_LINESTYLES = dict(theme.PLANNER_LINESTYLES)
 PLANNER_ORDER = (
     "aif", "vbp", "psrl", "belief_q", "boss", "bamcp", "pomcp", "ids",
     "oracle", "random",
 )
 
+# Ablation-only planners kept out of the thesis baseline slate (their tables
+# live in the source publication's appendix); dropped when --paper-slate is set.
+PAPER_SLATE_EXCLUDE = ("vbp", "belief_q", "pomcp")
 
-def _load(input_dir: Path) -> dict[str, dict]:
+
+def _load(input_dir: Path, paper_slate: bool = True) -> dict[str, dict]:
     """Load whichever planner JSONs are present in `input_dir`. Missing
     files are skipped so the same plot script handles full slates and
-    small ablations (including runs without an oracle baseline)."""
+    small ablations (including runs without an oracle baseline). With
+    paper_slate set, the ablation-only planners are dropped too."""
     out = {}
     for name in PLANNER_ORDER:
+        if paper_slate and name in PAPER_SLATE_EXCLUDE:
+            continue
         path = input_dir / f"{name}.json"
         if not path.exists():
             continue
@@ -81,14 +89,40 @@ def _load(input_dir: Path) -> dict[str, dict]:
 
 def _curve_with_band(
     ax, summary: dict, metric: str, color: str, label: str,
-    linestyle: str = "-", group: str = "curves",
+    linestyle: str = "-", group: str = "curves", marker: str = "",
 ):
-    curve = summary[group][metric]
-    mean = np.array(curve["mean"])
-    p05 = np.array(curve["p05"])
-    p95 = np.array(curve["p95"])
+    # 95% CI of the *mean* over seeds (not of per-seed values): mean ± 1.96·SE,
+    # from the raw per-episode curves. Falls back to the stored percentile band
+    # for any metric without raw per-seed data.
+    pe = summary.get("per_episode", {})
+    raw = None
+    if metric in pe:
+        raw = np.asarray(pe[metric], dtype=float)
+    elif metric == "brier":
+        mass_key = next((k for k in ("posterior_mass_on_true_theta",
+                                     "posterior_mass_on_persistent_theta")
+                         if k in pe), None)
+        if mass_key is not None:
+            raw = (1.0 - np.asarray(pe[mass_key], dtype=float)) ** 2
+    if raw is not None:
+        # Nan-safe across-seed summary: reward_normalised is undefined (NaN)
+        # on instances whose max achievable reward is 0, and a plain mean
+        # would propagate a single NaN seed into the whole per-episode curve.
+        n = np.isfinite(raw).sum(axis=0)
+        with np.errstate(invalid="ignore"):
+            mean = np.nanmean(raw, axis=0)
+            se = np.nanstd(raw, axis=0, ddof=1) / np.sqrt(np.maximum(n, 1))
+        band = np.where(n >= 2, 1.96 * se, 0.0)
+        p05, p95 = mean - band, mean + band
+    else:
+        curve = summary[group][metric]
+        mean = np.array(curve["mean"])
+        p05 = np.array(curve["p05"])
+        p95 = np.array(curve["p95"])
     eps = np.arange(len(mean))
-    ax.plot(eps, mean, color=color, label=label, lw=2, linestyle=linestyle)
+    # Sparse markers double as a non-color encoding (CVD / greyscale print).
+    ax.plot(eps, mean, color=color, label=label, lw=2, linestyle=linestyle,
+            marker=marker, markevery=max(len(mean) // 10, 1), ms=4)
     # Bounds: skip the band — bounds are conceptual references, not
     # uncertainty estimates we want to visually compete with the methods.
     if linestyle == "-":
@@ -158,9 +192,20 @@ def main() -> None:
         "--output", type=Path, required=True,
         help="output figure path (PDF, PNG, or SVG)",
     )
+    parser.add_argument(
+        "--cards-dir", type=Path, default=None,
+        help="if set, also write each panel as its own PDF card here",
+    )
+    parser.add_argument(
+        "--paper-slate", default="true",
+        help="if true, drop VBP/Belief-Q/POMCP so figure and cards carry "
+             "only the thesis baseline slate",
+    )
     args = parser.parse_args()
+    theme.apply_rcparams()
 
-    runs = _load(args.input_dir)
+    paper_slate = str(args.paper_slate).strip().lower() in {"1", "true", "yes", "on"}
+    runs = _load(args.input_dir, paper_slate)
     available = [n for n in PLANNER_ORDER if n in runs]
     cfg = runs[available[0]]["config"]
     n_episodes = cfg["n_episodes"]
@@ -197,36 +242,41 @@ def main() -> None:
         c = PLANNER_COLORS[name]
         lab = PLANNER_LABELS[name]
         ls = PLANNER_LINESTYLES.get(name, "-")
-        _curve_with_band(ax_succ, s, "success", c, lab, linestyle=ls)
+        mk = PLANNER_MARKERS.get(name, "")
+        _curve_with_band(ax_succ, s, "success", c, lab, linestyle=ls, marker=mk)
         if name in ident_names:
-            _curve_with_band(ax_mass, s, "posterior_mass_on_true_theta", c, lab, linestyle=ls)
-        _curve_with_band(ax_probe, s, "probe_visits", c, lab, linestyle=ls)
+            _curve_with_band(ax_mass, s, "posterior_mass_on_true_theta", c, lab,
+                             linestyle=ls, marker=mk)
+        _curve_with_band(ax_probe, s, "probe_visits", c, lab, linestyle=ls, marker=mk)
 
         # Regret: cumsum(oracle.mean - planner_per_seed). Oracle is the
         # zero line by construction; methods accumulate positive regret.
         if oracle_run is not None:
             regret = _cumulative_regret(s, oracle_run)
             regret_mean = regret.mean(axis=0)
-            regret_p05 = np.percentile(regret, 5, axis=0)
-            regret_p95 = np.percentile(regret, 95, axis=0)
-            ax_regret.plot(eps_axis, regret_mean, color=c, label=lab, lw=2, linestyle=ls)
+            regret_band = 1.96 * regret.std(axis=0, ddof=1) / np.sqrt(regret.shape[0])
+            regret_p05 = regret_mean - regret_band
+            regret_p95 = regret_mean + regret_band
+            ax_regret.plot(eps_axis, regret_mean, color=c, label=lab, lw=2, linestyle=ls,
+                           marker=mk, markevery=max(len(eps_axis) // 10, 1), ms=4)
             if ls == "-":
                 ax_regret.fill_between(eps_axis, regret_p05, regret_p95, color=c, alpha=0.15)
 
         # Brier from derived block. Methods only — bounds optional.
         if "derived" in s and name in ident_names:
-            _curve_with_band(ax_brier, s, "brier", c, lab, linestyle=ls, group="derived")
+            _curve_with_band(ax_brier, s, "brier", c, lab, linestyle=ls,
+                             marker=mk, group="derived")
 
     ax_succ.set_xlabel("episode within block")
     ax_succ.set_ylabel("success rate")
-    ax_succ.set_title("Success rate (mean ± 90% CI)")
+    ax_succ.set_title("Success rate (mean ± 95% CI)")
     ax_succ.set_ylim(-0.02, 1.02)
     ax_succ.legend(loc="lower right", fontsize=9)
     ax_succ.grid(True, alpha=0.3)
 
     ax_mass.set_xlabel("episode within block")
     ax_mass.set_ylabel("q(theta_true)")
-    ax_mass.set_title("Posterior mass on true theta")
+    ax_mass.set_title("Posterior mass on true θ")
     ax_mass.set_ylim(-0.02, 1.02)
     ax_mass.grid(True, alpha=0.3)
 
@@ -254,10 +304,10 @@ def main() -> None:
     xs = np.arange(len(available))
     width = 0.4
     ax_outcome.bar(xs - width / 2, deaths_means, width, yerr=deaths_stds,
-                   color="#d62728", alpha=0.9, capsize=3,
+                   color=theme.PALETTE["penalty"], alpha=0.9, capsize=3,
                    label="catastrophes (FAILURE)")
     ax_outcome.bar(xs + width / 2, truncs_means, width, yerr=truncs_stds,
-                   color="#7f7f7f", alpha=0.6, capsize=3,
+                   color=theme.PALETTE["muted"], alpha=0.6, capsize=3,
                    label="truncations (no commit)")
     ax_outcome.set_xticks(xs)
     ax_outcome.set_xticklabels(labs, rotation=30, ha="right")
@@ -268,8 +318,8 @@ def main() -> None:
 
     ax_regret.set_xlabel("episode within block")
     ax_regret.set_ylabel("cumulative regret vs oracle")
-    ax_regret.set_title("Cumulative regret (mean ± 90% CI)")
-    ax_regret.axhline(0, color="black", lw=0.5, alpha=0.4)
+    ax_regret.set_title("Cumulative regret (mean ± 95% CI)")
+    ax_regret.axhline(0, color=theme.PALETTE["ink"], lw=0.5, alpha=0.4)
     ax_regret.grid(True, alpha=0.3)
 
     # Planning time: per-step seconds, bar chart with log scale. Methods
@@ -331,7 +381,7 @@ def main() -> None:
         bar_top = (med if np.isfinite(med) else 0.0) + (hi or 0.0)
         ax_identify.text(
             x, bar_top + _y_offset,
-            label, ha="center", fontsize=8, color="black",
+            label, ha="center", fontsize=8, color=theme.PALETTE["ink"],
         )
     ax_identify.set_xticks(ident_xs)
     ax_identify.set_xticklabels(
@@ -344,8 +394,25 @@ def main() -> None:
     plt.tight_layout(rect=(0, 0, 1, 0.96))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(args.output, dpi=150, bbox_inches="tight")
-    plt.close(fig)
     print(f"figure saved to {args.output}", flush=True)
+
+    if args.cards_dir is not None:
+        named_axes = [
+            ("success", ax_succ), ("mass", ax_mass), ("probe", ax_probe),
+            ("outcome", ax_outcome), ("regret", ax_regret), ("ptime", ax_ptime),
+            ("brier", ax_brier), ("identify", ax_identify),
+        ]
+        # Grab the method legend, then drop it from the panel so the success
+        # card is not dominated by it (figure.pdf, saved above, keeps it; the
+        # standalone legend card carries it for the other cards).
+        handles, labels = ax_succ.get_legend_handles_labels()
+        if ax_succ.get_legend() is not None:
+            ax_succ.get_legend().remove()
+        save_panel_cards(fig, named_axes, args.cards_dir, "door_code")
+        save_legend_card(handles, labels, args.cards_dir / "door_code_legend.pdf")
+        print(f"cards saved to {args.cards_dir}", flush=True)
+
+    plt.close(fig)
 
 
 if __name__ == "__main__":
