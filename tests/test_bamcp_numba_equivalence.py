@@ -19,12 +19,21 @@ to reward and the others do not, so the correct answer is unambiguous
 and both paths can be driven through their own entry points
 (``_plan_legacy`` via ``reward_fn=None``, ``_plan_numba`` via a supplied
 ``reward_fn``/``reward_table``).
+
+Both rollout policies are covered. ``eps_greedy_q`` is the reason this
+file exists — it is implemented twice, once per path, including a
+tie-break and an optimistic initialisation that have to agree — so
+testing only the default would leave the duplicated half unguarded. The
+two paths' optimistic inits coincide here by construction: the legacy
+path uses +1 (its outcome-channel reward scale) and ``reward_table``'s
+max is +1.
 """
 
 from __future__ import annotations
 
 import jax.numpy as jnp
 import numpy as np
+import pytest
 
 from learningpomdp.factors import FactorSpec, ThetaSpec
 from learningpomdp.observations import (
@@ -126,11 +135,15 @@ def _root_beliefs():
     return q_state, q_static
 
 
-def _plan_numpy(seed: int, n_simulations: int, depth: int) -> np.ndarray:
+def _plan_numpy(
+    seed: int, n_simulations: int, depth: int,
+    rollout_policy: str = "uniform",
+) -> np.ndarray:
     T, B_list = _shared_env()
     q_state, q_static = _root_beliefs()
     planner = BAMCPPlanner(
         n_simulations=n_simulations, depth=depth, rollout_seed=seed,
+        rollout_policy=rollout_policy,
     )
     # reward_fn=None selects the legacy NumPy path.
     return np.asarray(planner.plan(
@@ -141,12 +154,16 @@ def _plan_numpy(seed: int, n_simulations: int, depth: int) -> np.ndarray:
     ), dtype=np.float64)
 
 
-def _plan_numba(seed: int, n_simulations: int, depth: int) -> np.ndarray:
+def _plan_numba(
+    seed: int, n_simulations: int, depth: int,
+    rollout_policy: str = "uniform",
+) -> np.ndarray:
     T, B_list = _shared_env()
     q_state, q_static = _root_beliefs()
     registry, theta_spec, t_spec, b_specs, reward_table = _numba_side_inputs()
     planner = BAMCPPlanner(
         n_simulations=n_simulations, depth=depth, rollout_seed=seed,
+        rollout_policy=rollout_policy,
     )
     # A non-None reward_fn selects the Numba path; reward_table short-
     # circuits the slow Python fallback that would otherwise call it.
@@ -165,16 +182,20 @@ def _plan_numba(seed: int, n_simulations: int, depth: int) -> np.ndarray:
     ), dtype=np.float64)
 
 
-def test_both_paths_identify_the_rewarding_action() -> None:
+@pytest.mark.parametrize("rollout_policy", ["uniform", "eps_greedy_q"])
+def test_both_paths_identify_the_rewarding_action(rollout_policy) -> None:
     """The weakest possible agreement, and the one that must never break:
     both implementations must prefer the same root action."""
-    dist_np = _plan_numpy(seed=0, n_simulations=512, depth=3)
-    dist_nb = _plan_numba(seed=0, n_simulations=512, depth=3)
+    dist_np = _plan_numpy(0, 512, 3, rollout_policy)
+    dist_nb = _plan_numba(0, 512, 3, rollout_policy)
     assert int(dist_np.argmax()) == GOOD_ACTION, f"NumPy path: {dist_np}"
     assert int(dist_nb.argmax()) == GOOD_ACTION, f"Numba path: {dist_nb}"
 
 
-def test_root_action_distributions_agree_within_monte_carlo_error() -> None:
+@pytest.mark.parametrize("rollout_policy", ["uniform", "eps_greedy_q"])
+def test_root_action_distributions_agree_within_monte_carlo_error(
+    rollout_policy,
+) -> None:
     """Per-action visit shares must match across paths.
 
     Averaging over several rollout seeds kills the per-seed noise that
@@ -187,12 +208,10 @@ def test_root_action_distributions_agree_within_monte_carlo_error() -> None:
     n_simulations = 512
     depth = 3
     np_dists = np.stack([
-        _plan_numpy(seed=s, n_simulations=n_simulations, depth=depth)
-        for s in seeds
+        _plan_numpy(s, n_simulations, depth, rollout_policy) for s in seeds
     ])
     nb_dists = np.stack([
-        _plan_numba(seed=s, n_simulations=n_simulations, depth=depth)
-        for s in seeds
+        _plan_numba(s, n_simulations, depth, rollout_policy) for s in seeds
     ])
     mean_np = np_dists.mean(axis=0)
     mean_nb = nb_dists.mean(axis=0)

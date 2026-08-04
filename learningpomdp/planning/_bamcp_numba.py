@@ -63,6 +63,39 @@ def _argmax_int(x):
 
 
 @njit(cache=True, fastmath=False)
+def _argmax_random_tiebreak(x):
+    """Argmax over a 1-D float array, uniform random among all maximisers.
+
+    Used only by the eps-greedy rollout's Q-hat lookup. ``_argmax_int``'s
+    lowest-index tie-break pins that rollout to action 0 whenever Q-hat is
+    flat (see ``bamcp_planner``'s module docstring); this mirrors the
+    random tie-break ``_ucb_select_action`` already uses. No RNG draw is
+    taken unless there is an actual tie, so the unique-maximiser case
+    leaves the stream alone.
+    """
+    best_v = x[0]
+    n_best = 1
+    for i in range(1, x.shape[0]):
+        if x[i] > best_v:
+            best_v = x[i]
+            n_best = 1
+        elif x[i] == best_v:
+            n_best += 1
+    if n_best == 1:
+        return _argmax_int(x)
+    pick = np.random.randint(0, n_best)
+    seen = 0
+    best_i = 0
+    for i in range(x.shape[0]):
+        if x[i] == best_v:
+            if seen == pick:
+                best_i = i
+                break
+            seen += 1
+    return best_i
+
+
+@njit(cache=True, fastmath=False)
 def _step_numba(
     state, theta_flat, action,
     T_eff, B_pos, B_lik_all, lik_obs_card,
@@ -160,16 +193,17 @@ def _rollout_numba(
     ``and``-short-circuit means no extra RNG draw is taken and no Q-hat
     element is touched, so the stream stays bit-identical to the
     pre-rollout-policy behaviour. ``use_q_rollout=True`` is epsilon-greedy
-    in ``q_rollout``, updated off-policy from the step's
-    ``(reward, next_state)``. ``q_rollout`` is owned and pre-allocated by
-    the calling planner (a (1, 1) dummy when unused) so it survives
-    across plan() calls within a theta_true block.
+    in ``q_rollout`` (ties broken uniformly at random), updated off-policy
+    from the step's ``(reward, next_state)``. ``q_rollout`` is owned and
+    pre-allocated by the calling planner (a (1, 1) dummy when unused, and
+    optimistically initialised otherwise) so it survives across plan()
+    calls within a theta_true block.
     """
     total = 0.0
     gamma_t = 1.0
     for _ in range(depth):
         if use_q_rollout and np.random.random() >= rollout_epsilon:
-            action = _argmax_int(q_rollout[state])
+            action = _argmax_random_tiebreak(q_rollout[state])
         else:
             action = np.random.randint(0, n_actions)
         next_state, _, reward, terminal = _step_numba(

@@ -55,9 +55,14 @@ planner:
   # matches runner.horizon like bamcp_depth, and the rollout seed is
   # deliberately DIFFERENT from runner.seed so IDS's Monte-Carlo noise is
   # independent of BAMCP's rather than a relabelling of the same tree.
+  # The run scripts offset BOTH bases by shard_index * 1_000_003, so
+  # ids_rollout_seed must not differ from runner.seed by a multiple of
+  # that stride or the two streams coincide on some shard — which is what
+  # the old value (1_000_003, the stride itself) did on shard 1.
+  # tests/test_params_consistency.py asserts it on every benchmark.
   ids_bamcp_n_simulations: 10000
   ids_bamcp_depth: 8
-  ids_rollout_seed: 1000003
+  ids_rollout_seed: 7919
   ids_epsilon_info: 1.0e-6
 
 # M2 — Farama-MiniGrid-backed spatial sibling of door_code. Small-grid
@@ -107,7 +112,7 @@ minigrid:
     # Monte-Carlo noise is independent of BAMCP's.
     ids_bamcp_n_simulations: 10000
     ids_bamcp_depth: 25
-    ids_rollout_seed: 1000003
+    ids_rollout_seed: 7919
     ids_epsilon_info: 1.0e-6
 
 # M4 — RockSample BA-POMDP. Factorized θ split into K rock-quality
@@ -163,7 +168,7 @@ rock_sample:
     # Monte-Carlo noise is independent of BAMCP's.
     ids_bamcp_n_simulations: 10000
     ids_bamcp_depth: 15
-    ids_rollout_seed: 1000003
+    ids_rollout_seed: 7919
     ids_epsilon_info: 1.0e-6
   # K-scaling sweep — reuse rock_sample.{env, runner, planner} hyperparams
   # and vary only K across this list. K=5 needs ~59 GB peak VRAM at
@@ -220,7 +225,7 @@ factored_tiger:
     # (!= runner.seed) so its Monte-Carlo noise is independent of BAMCP's.
     ids_bamcp_n_simulations: 10000
     ids_bamcp_depth: 10
-    ids_rollout_seed: 1000003
+    ids_rollout_seed: 7919
     ids_epsilon_info: 1.0e-6
 
 # BAMCP sims-budget ablation on door_code — shows the 0.00 flatline is
@@ -264,8 +269,25 @@ door_code_depth:
 # depth was most severe (AIF-MP saw 15 steps of lookahead, every
 # tree-search baseline saw 6), so this is the curve that shows how much
 # of the reported gap was lookahead rather than method.
+#
+# IDS is sampled at the two ENDPOINT depths only, not the full sweep, and
+# that is a cost decision with a measurement behind it. Per-seed planning
+# cost on this benchmark (from output/rock_sample/{bamcp,ids}.json) is
+# BAMCP 2.1 min vs IDS 232.8 min — IDS's bottleneck is the closed-form
+# joint-observation enumeration in its information term, not tree depth,
+# so its cost is depth-INVARIANT: 8.07 h at the shallow end vs 8.18 h at
+# the deep end, a 1.4% spread across the whole range. Five IDS cells
+# would therefore account for 485 of the stage's 493 planning-hours
+# (~3281 SBU) and buy five points on a line already known to be flat.
+# Two endpoints at the full n_seeds=25 demonstrate that flatness with
+# better per-point precision than five noisy cells would, and save
+# ~1970 SBU. depth=3 and depth=20 straddle the canonical H=15, so the
+# reduced IDS series still spans the matched depth.
 rock_sample_depth:
   depth_sweep: [3, 6, 10, 15, 20]
+  # Must be a subset of depth_sweep and must include its endpoints —
+  # tests/test_params_consistency.py asserts both.
+  ids_depths: [3, 20]
   n_seeds: 25
 
 # Rollout-policy ablation on door_code — uniform (the shipped default)

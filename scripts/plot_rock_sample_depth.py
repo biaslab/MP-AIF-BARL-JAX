@@ -15,6 +15,14 @@ unmatched depth was most severe — AIF-MP saw 15 steps of lookahead while
 every tree-search baseline saw 6 — so this curve is what separates
 "AIF-MP plans better" from "AIF-MP was given more lookahead".
 
+Ragged sampling: BAMCP runs every depth in the sweep, IDS only the two
+endpoints (params.rock_sample_depth.ids_depths — IDS costs ~110x more per
+seed here and its cost is depth-invariant, see that params block). A
+planner sampled at fewer than all depths is drawn as **markers with error
+bars and no connecting line**, and its legend entry says so: the interior
+is not measured, and a solid curve through it would assert a shape the
+data does not contain.
+
 Usage:
     uv run python scripts/plot_rock_sample_depth.py \\
         --input-dir output/rock_sample_depth \\
@@ -98,19 +106,32 @@ def main() -> None:
             f"run `dvc repro rock_sample_depth` first"
         )
 
+    # Per-planner depth lists: the slate is deliberately ragged (see the
+    # module docstring), so a planner may legitimately be absent at some
+    # depths. Two cells is the floor — one point is not a sensitivity
+    # measurement, and the DVC stage enumerates the exact expected files,
+    # so a genuinely missing cell fails before this script runs.
     runs: dict[tuple[int, str], dict] = {}
-    for depth in depths:
-        for planner in PLANNERS:
+    planner_depths: dict[str, list[int]] = {}
+    for planner in PLANNERS:
+        sampled: list[int] = []
+        for depth in depths:
             path = args.input_dir / f"depth{depth}" / f"{planner}.json"
             if not path.exists():
-                raise FileNotFoundError(
-                    f"missing {path}; run `dvc repro rock_sample_depth` first"
-                )
+                continue
             with path.open() as f:
                 runs[(depth, planner)] = json.load(f)
+            sampled.append(depth)
+        if len(sampled) < 2:
+            raise FileNotFoundError(
+                f"{planner}: found {len(sampled)} depth cells under "
+                f"{args.input_dir}, need at least 2; run "
+                f"`dvc repro rock_sample_depth rock_sample_depth_ids` first"
+            )
+        planner_depths[planner] = sampled
 
     theme.apply_rcparams()
-    cfg = runs[(depths[0], PLANNERS[0])]["config"]
+    cfg = runs[(planner_depths[PLANNERS[0]][0], PLANNERS[0])]["config"]
     # Depth is an ordered sweep, so per-depth markers wear the theme's
     # ordinal teal ramp; planners are told apart by linestyle.
     depth_colors = dict(zip(depths, theme.ordinal_colors(len(depths))))
@@ -137,29 +158,49 @@ def main() -> None:
 
     for ax, metric, terminal, ylabel, title in panels:
         for planner in PLANNERS:
+            p_depths = planner_depths[planner]
             if terminal:
                 means = np.array(
                     [_terminal_curve_value(runs[(d, planner)], metric)
-                     for d in depths]
+                     for d in p_depths]
                 )
                 errs = np.zeros_like(means)
             else:
-                stats = [_block_mean(runs[(d, planner)], metric) for d in depths]
+                stats = [
+                    _block_mean(runs[(d, planner)], metric) for d in p_depths
+                ]
                 means = np.array([m for m, _ in stats])
                 errs = np.array([e for _, e in stats])
-            ax.plot(
-                depths, means, color=theme.planner_color(planner),
-                linestyle=linestyles[planner], lw=2, zorder=2,
-                label=PLANNER_LABELS[planner],
-            )
-            if not terminal:
-                ax.fill_between(
-                    depths, means - errs, means + errs,
-                    color=theme.planner_color(planner), alpha=0.12,
-                )
-            for d, m in zip(depths, means):
+            if len(p_depths) < len(depths):
+                # Endpoint-only sampling: error bars plus the markers drawn
+                # below, and NO connecting line — the interior depths were
+                # never run. (The legend lives on a non-terminal panel, so
+                # the label only needs to be attached there.)
+                if not terminal:
+                    ax.errorbar(
+                        p_depths, means, yerr=errs, fmt="none",
+                        ecolor=theme.planner_color(planner),
+                        elinewidth=1.5, capsize=4, zorder=2,
+                        label=f"{PLANNER_LABELS[planner]} "
+                              f"(endpoints only, no line)",
+                    )
+            else:
                 ax.plot(
-                    [d], [m], marker="o", ms=6, zorder=3,
+                    depths, means, color=theme.planner_color(planner),
+                    linestyle=linestyles[planner], lw=2, zorder=2,
+                    label=PLANNER_LABELS[planner],
+                )
+                if not terminal:
+                    ax.fill_between(
+                        depths, means - errs, means + errs,
+                        color=theme.planner_color(planner), alpha=0.12,
+                    )
+            # Square markers for a partially sampled planner, so its
+            # points cannot be misread as points on a sampled curve.
+            marker = "o" if len(p_depths) == len(depths) else "s"
+            for d, m in zip(p_depths, means):
+                ax.plot(
+                    [d], [m], marker=marker, ms=6, zorder=3,
                     color=depth_colors[d],
                     markeredgecolor=theme.planner_color(planner),
                 )
@@ -184,6 +225,22 @@ def main() -> None:
         1.0, color=theme.PALETTE["ink"], lw=0.5, ls=":", alpha=0.5,
     )
     ax_reward.legend(loc="best", fontsize=9)
+    partial = [
+        f"{PLANNER_LABELS[p]} at depths {planner_depths[p]}"
+        for p in PLANNERS if len(planner_depths[p]) < len(depths)
+    ]
+    if partial:
+        # State the ragged sampling on the figure itself, not only in the
+        # legend entry — a reader skimming panels must not read two markers
+        # as a sampled curve.
+        fig.text(
+            0.5, 0.005,
+            f"Reduced sampling: {'; '.join(partial)} only "
+            f"(markers, no interpolating line) — per-seed cost ~110x "
+            f"BAMCP's and depth-invariant; see params.yaml "
+            f"rock_sample_depth.",
+            ha="center", fontsize=8, color=theme.PALETTE["ink"],
+        )
 
     plt.tight_layout(rect=(0, 0, 1, 0.93))
     args.output.parent.mkdir(parents=True, exist_ok=True)

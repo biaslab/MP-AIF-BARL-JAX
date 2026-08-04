@@ -56,32 +56,67 @@ def _make_psrl(iterations, damping):
     return PSRLPlanner(VBPPlanner(n_iterations=iterations, damping=damping))
 
 
-def _make_bamcp(n_sims, depth, ucb_c, gamma, seed, factored):
+def _make_bamcp(
+    n_sims, depth, ucb_c, gamma, seed, factored,
+    rollout_policy, rollout_epsilon, rollout_q_lr,
+):
     return BAMCPPlanner(
         n_simulations=n_sims, depth=depth, ucb_c=ucb_c, gamma=gamma,
         rollout_seed=seed, factored_root_sample=factored,
+        rollout_policy=rollout_policy, rollout_epsilon=rollout_epsilon,
+        rollout_q_lr=rollout_q_lr,
     )
 
 
-def _make_boss(n_samples, n_sims, depth, ucb_c, gamma, seed):
+def _make_boss(
+    n_samples, n_sims, depth, ucb_c, gamma, seed,
+    rollout_policy, rollout_epsilon, rollout_q_lr,
+):
     return BOSSPlanner(
         n_samples=n_samples, n_simulations=n_sims, depth=depth,
         ucb_c=ucb_c, gamma=gamma, rollout_seed=seed,
+        rollout_policy=rollout_policy, rollout_epsilon=rollout_epsilon,
+        rollout_q_lr=rollout_q_lr,
     )
 
 
-def _make_ids(ids_n_sims, depth, ucb_c, gamma, seed, epsilon_info):
+def _make_ids(
+    ids_n_sims, depth, ucb_c, gamma, seed, epsilon_info,
+    rollout_policy, rollout_epsilon, rollout_q_lr,
+):
     return IDSPlanner(
         bamcp=BAMCPPlanner(
             n_simulations=ids_n_sims, depth=depth, ucb_c=ucb_c, gamma=gamma,
             rollout_seed=seed, resample_theta_per_sim=True,
+            rollout_policy=rollout_policy, rollout_epsilon=rollout_epsilon,
+            rollout_q_lr=rollout_q_lr,
         ),
         epsilon_info=epsilon_info,
         policy_seed=seed,
     )
 
 
+# Per-shard RNG stride. Shard i's seeds start at `--seed + i * STRIDE`,
+# and every planner-side RNG base is offset by the same amount so that no
+# two shards share a Monte-Carlo stream.
+SHARD_SEED_STRIDE = 1_000_003
+
+
+def _planner_seeds(args) -> tuple[int, int]:
+    """Per-shard (planner rollout seed, IDS seed).
+
+    Planner RNG bases must vary per shard, or every seed a sharded run
+    averages over draws the same MCTS noise and the cross-seed CI
+    understates variance. Both bases take the same shard offset so they
+    stay a constant apart at every shard. See run_door_code.py.
+    """
+    offset = args.shard_index * SHARD_SEED_STRIDE
+    return args.seed + offset, args.ids_rollout_seed + offset
+
+
 def _build_planner_factory(args):
+    rollout_seed, ids_seed = _planner_seeds(args)
+    rollout = (args.rollout_policy, args.rollout_epsilon, args.rollout_q_lr)
     if args.planner == "aif":
         return partial(_make_aif, args.planner_iterations, args.planner_damping)
     if args.planner == "vbp":
@@ -96,19 +131,19 @@ def _build_planner_factory(args):
         return partial(
             _make_bamcp,
             args.bamcp_n_simulations, args.bamcp_depth, args.bamcp_ucb_c,
-            args.bamcp_gamma, args.seed, False,
+            args.bamcp_gamma, rollout_seed, False, *rollout,
         )
     if args.planner == "factored_bamcp":
         return partial(
             _make_bamcp,
             args.bamcp_n_simulations, args.bamcp_depth, args.bamcp_ucb_c,
-            args.bamcp_gamma, args.seed, True,
+            args.bamcp_gamma, rollout_seed, True, *rollout,
         )
     if args.planner == "boss":
         return partial(
             _make_boss,
             args.boss_n_samples, args.bamcp_n_simulations, args.bamcp_depth,
-            args.bamcp_ucb_c, args.bamcp_gamma, args.seed,
+            args.bamcp_ucb_c, args.bamcp_gamma, rollout_seed, *rollout,
         )
     if args.planner == "ids":
         # IDS's own depth and rollout seed (not the BAMCP arm's) so its
@@ -118,8 +153,8 @@ def _build_planner_factory(args):
             args.ids_bamcp_n_simulations,
             args.bamcp_depth if args.ids_bamcp_depth is None
             else args.ids_bamcp_depth,
-            args.bamcp_ucb_c, args.bamcp_gamma, args.ids_rollout_seed,
-            args.ids_epsilon_info,
+            args.bamcp_ucb_c, args.bamcp_gamma, ids_seed,
+            args.ids_epsilon_info, *rollout,
         )
     raise ValueError(f"unknown planner: {args.planner}")
 
@@ -177,6 +212,25 @@ def main() -> None:
     parser.add_argument("--bamcp-ucb-c", type=float, default=1.0)
     parser.add_argument("--bamcp-gamma", type=float, default=0.99)
     parser.add_argument("--boss-n-samples", type=int, default=4)
+    # Leaf-rollout policy, shared by BAMCP / Factored-BAMCP / BOSS / IDS.
+    parser.add_argument(
+        "--rollout-policy", choices=["uniform", "eps_greedy_q"],
+        default="uniform",
+        help="MCTS leaf-rollout policy. 'uniform' (default) is the "
+             "uniform-random rollout; 'eps_greedy_q' is Guez et al. 2012's "
+             "epsilon-greedy rollout in a Q-hat learned off-policy from the "
+             "rollouts themselves.",
+    )
+    parser.add_argument(
+        "--rollout-epsilon", type=float, default=0.1,
+        help="exploration rate of the eps_greedy_q rollout (ignored under "
+             "--rollout-policy uniform)",
+    )
+    parser.add_argument(
+        "--rollout-q-lr", type=float, default=0.1,
+        help="learning rate of the eps_greedy_q rollout's off-policy Q-hat "
+             "update (ignored under --rollout-policy uniform)",
+    )
     parser.add_argument("--ids-bamcp-n-simulations", type=int, default=1024)
     parser.add_argument(
         "--ids-bamcp-depth", type=int, default=None,
@@ -184,9 +238,11 @@ def main() -> None:
              "--bamcp-depth",
     )
     parser.add_argument(
-        "--ids-rollout-seed", type=int, default=1000003,
-        help="RNG seed for IDS's own BAMCP instance; deliberately != --seed "
-             "so IDS's Monte-Carlo noise is independent of the BAMCP arm's",
+        "--ids-rollout-seed", type=int, default=7919,
+        help="RNG base for IDS's own BAMCP instance; deliberately != --seed "
+             "so IDS's Monte-Carlo noise is independent of the BAMCP arm's. "
+             "Must not differ from --seed by a multiple of the shard stride "
+             "(1_000_003); 7919 is coprime to it.",
     )
     parser.add_argument("--ids-epsilon-info", type=float, default=1.0e-6)
 
@@ -217,7 +273,7 @@ def main() -> None:
             f"shard {args.shard_index}/{args.n_shards} is empty "
             f"(total_seeds={total_seeds}, seeds_per_shard={seeds_per_shard})"
         )
-    shard_seed = args.seed + args.shard_index * 1_000_003
+    shard_seed = args.seed + args.shard_index * SHARD_SEED_STRIDE
 
     if is_valid_shard_json(
         args.output,

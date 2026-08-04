@@ -10,11 +10,24 @@
 #
 # MCTS depth-sensitivity arm of job_cpu_rock_sample.sh. Each shard runs
 # ceil(n_seeds/N_SHARDS) seeds of PLANNER at DEPTH total simulated
-# lookahead (tree descent + leaf rollout). --time sized for the depth=20
-# arm: MCTS cost grows ~linearly in depth, so depth=20 is ~1.3x the
-# canonical depth=15 per-seed wall-clock + margin. DEPTH is fed to BOTH
+# lookahead (tree descent + leaf rollout). DEPTH is fed to BOTH
 # --bamcp-depth and --ids-bamcp-depth so the cell name means the same
 # thing for both planners in the slate.
+#
+# The (depth, planner) cell list is ragged and lives in
+# submit_cpu_rock_sample_depth.sh: bamcp at every rock_sample_depth.
+# depth_sweep entry, ids only at rock_sample_depth.ids_depths (its
+# endpoints — ids costs ~110x more per seed and is depth-invariant; see
+# the params.yaml block). This job script itself is cell-agnostic.
+#
+# --time is sized for the worst cell, which is IDS rather than depth=20:
+# BAMCP is ~2.1 min/seed at any depth while IDS is ~232.8 min/seed (its
+# bottleneck is joint-observation enumeration, not tree depth). At the
+# cluster block's 5 seeds/shard and WORKERS=4 that is ~8.1 h of
+# wall-clock per IDS shard (measured 8.07 h at depth 3, 8.18 h at
+# depth 20), inside the 12 h budget. MCTS cost does grow ~linearly in
+# depth, so the deep BAMCP cells are ~1.3x the canonical depth=15
+# per-seed wall-clock and are nowhere near the limit.
 
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR}"

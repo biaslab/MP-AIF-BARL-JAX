@@ -654,17 +654,68 @@ stages:
     outs:
       - output/rock_sample_kscaling/figure.pdf
 
-  # MCTS depth-sensitivity ablation on RockSample — same axis and planner
-  # subset as door_code_depth, spanning below and above the canonical
-  # H=15. RockSample is where the old unmatched depth was most severe
-  # (AIF-MP saw 15 steps of lookahead, every tree-search baseline 6), so
-  # this curve shows how much of the reported gap was lookahead rather
-  # than method. Output JSONs live at
+  # MCTS depth-sensitivity ablation on RockSample — same axis as
+  # door_code_depth, spanning below and above the canonical H=15.
+  # RockSample is where the old unmatched depth was most severe (AIF-MP
+  # saw 15 steps of lookahead, every tree-search baseline 6), so this
+  # curve shows how much of the reported gap was lookahead rather than
+  # method. Output JSONs live at
   # output/rock_sample_depth/depth<D>/<planner>.json.
+  #
+  # BAMCP takes the full sweep here; IDS is a SEPARATE stage below at the
+  # two endpoint depths only (a `matrix` is a cross product, so a ragged
+  # planner x depth design needs two stages — kept as two matrices rather
+  # than one enumerated `foreach` so each stage still reads like the other
+  # ablations in this file and both cell lists stay params-driven). The
+  # cost argument for the cut is in params.yaml's rock_sample_depth block.
   rock_sample_depth:
     matrix:
       depth: ${rock_sample_depth.depth_sweep}
-      planner: [bamcp, ids]
+      planner: [bamcp]
+    cmd: >-
+      uv run python scripts/run_rock_sample.py
+      --planner ${item.planner}
+      --K ${rock_sample.env.K}
+      --grid-size ${rock_sample.env.grid_size}
+      --sensor-noise-eta ${rock_sample.env.sensor_noise_eta}
+      --sample-reward ${rock_sample.env.sample_reward}
+      --good-logit ${rock_sample.env.good_logit}
+      --bad-logit ${rock_sample.env.bad_logit}
+      --layout-seed ${rock_sample.env.layout_seed}
+      --n-seeds ${rock_sample_depth.n_seeds}
+      --n-episodes ${rock_sample.runner.n_episodes}
+      --max-steps ${rock_sample.runner.max_steps}
+      --horizon ${rock_sample.runner.horizon}
+      --seed ${rock_sample.runner.seed}
+      --clip-horizon ${rock_sample.runner.clip_horizon}
+      --planner-iterations ${rock_sample.planner.iterations}
+      --planner-damping ${rock_sample.planner.damping}
+      --bamcp-n-simulations ${rock_sample.planner.bamcp_n_simulations}
+      --bamcp-depth ${item.depth}
+      --bamcp-ucb-c ${rock_sample.planner.bamcp_ucb_c}
+      --bamcp-gamma ${rock_sample.planner.bamcp_gamma}
+      --ids-bamcp-n-simulations ${rock_sample.planner.ids_bamcp_n_simulations}
+      --ids-bamcp-depth ${item.depth}
+      --ids-rollout-seed ${rock_sample.planner.ids_rollout_seed}
+      --ids-epsilon-info ${rock_sample.planner.ids_epsilon_info}
+      --workers ${rock_sample.runner.workers}
+      --output output/rock_sample_depth/depth${item.depth}/${item.planner}.json
+    deps:
+      - scripts/run_rock_sample.py
+      - learningpomdp/
+    params:
+      - rock_sample
+      - rock_sample_depth
+    outs:
+      - output/rock_sample_depth/depth${item.depth}/${item.planner}.json
+
+  # IDS at the endpoint depths only — same command, same n_seeds, same
+  # output layout, so the plot stage and job_aggregate.sh treat these
+  # cells exactly like the BAMCP ones. Cell list: rock_sample_depth.ids_depths.
+  rock_sample_depth_ids:
+    matrix:
+      depth: ${rock_sample_depth.ids_depths}
+      planner: [ids]
     cmd: >-
       uv run python scripts/run_rock_sample.py
       --planner ${item.planner}
@@ -704,8 +755,9 @@ stages:
 
   # Note: figure.pdf is a SIBLING of the per-depth subdirectories, not
   # nested inside any of them — DVC rejects overlapping deps/outs paths.
-  # The depth<D> deps mirror rock_sample_depth.depth_sweep; extend both
-  # together.
+  # The bamcp deps mirror rock_sample_depth.depth_sweep and the ids deps
+  # mirror rock_sample_depth.ids_depths; extend the matching list together
+  # with the params.
   plot_rock_sample_depth:
     cmd: >-
       uv run python scripts/plot_rock_sample_depth.py
@@ -718,15 +770,13 @@ stages:
       - output/rock_sample_depth/depth3/bamcp.json
       - output/rock_sample_depth/depth3/ids.json
       - output/rock_sample_depth/depth6/bamcp.json
-      - output/rock_sample_depth/depth6/ids.json
       - output/rock_sample_depth/depth10/bamcp.json
-      - output/rock_sample_depth/depth10/ids.json
       - output/rock_sample_depth/depth15/bamcp.json
-      - output/rock_sample_depth/depth15/ids.json
       - output/rock_sample_depth/depth20/bamcp.json
       - output/rock_sample_depth/depth20/ids.json
     params:
       - rock_sample_depth.depth_sweep
+      - rock_sample_depth.ids_depths
       - rock_sample.runner.horizon
     outs:
       - output/rock_sample_depth/figure.pdf

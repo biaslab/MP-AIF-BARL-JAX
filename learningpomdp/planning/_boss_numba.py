@@ -38,6 +38,36 @@ def _argmax_int(x):
 
 
 @njit(cache=True, fastmath=False)
+def _argmax_random_tiebreak(x):
+    """Argmax over a 1-D float array, uniform random among all maximisers.
+
+    Rollout-only, mirroring ``_bamcp_numba._argmax_random_tiebreak``:
+    lowest-index tie-breaking pins the eps-greedy rollout to action 0 under
+    a flat Q-hat. No RNG draw unless there is an actual tie.
+    """
+    best_v = x[0]
+    n_best = 1
+    for i in range(1, x.shape[0]):
+        if x[i] > best_v:
+            best_v = x[i]
+            n_best = 1
+        elif x[i] == best_v:
+            n_best += 1
+    if n_best == 1:
+        return _argmax_int(x)
+    pick = np.random.randint(0, n_best)
+    seen = 0
+    best_i = 0
+    for i in range(x.shape[0]):
+        if x[i] == best_v:
+            if seen == pick:
+                best_i = i
+                break
+            seen += 1
+    return best_i
+
+
+@njit(cache=True, fastmath=False)
 def _step_numba_boss(
     state, theta_flat, action,
     T_eff, B_pos, B_lik_all, lik_obs_card,
@@ -125,15 +155,15 @@ def _rollout_numba_boss(
 
     ``use_q_rollout=False`` keeps the original uniform (action, k) draw
     bit-for-bit. ``use_q_rollout=True`` makes the *real action*
-    epsilon-greedy in ``q_rollout`` (updated off-policy from the step);
-    ``k_idx`` stays uniform because that draw is BOSS's merged-action-
-    space mechanism, not the rollout policy.
+    epsilon-greedy in ``q_rollout`` (updated off-policy from the step,
+    ties broken uniformly at random); ``k_idx`` stays uniform because that
+    draw is BOSS's merged-action-space mechanism, not the rollout policy.
     """
     total = 0.0
     gamma_t = 1.0
     for _ in range(depth):
         if use_q_rollout and np.random.random() >= rollout_epsilon:
-            action = _argmax_int(q_rollout[state])
+            action = _argmax_random_tiebreak(q_rollout[state])
         else:
             action = np.random.randint(0, n_actions)
         k_idx = np.random.randint(0, K_samples)

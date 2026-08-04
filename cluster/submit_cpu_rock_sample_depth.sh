@@ -1,18 +1,25 @@
 #!/usr/bin/env bash
 # Submit one SLURM array job per (depth, planner) cell for the
-# rock_sample MCTS depth-sensitivity ablation on CPU. Depths come from
-# params.yaml's rock_sample_depth.depth_sweep list; the planner slate is
-# BAMCP + IDS only (BOSS and Factored-BAMCP take their action values from
-# the same MCTS machinery, so they would trace the same curve).
+# rock_sample MCTS depth-sensitivity ablation on CPU. The slate is BAMCP +
+# IDS only (BOSS and Factored-BAMCP take their action values from the same
+# MCTS machinery, so they would trace the same curve) — and it is RAGGED:
+# BAMCP runs every depth in params.yaml's rock_sample_depth.depth_sweep,
+# IDS only rock_sample_depth.ids_depths (its endpoints). IDS costs ~110x
+# more per seed here and its cost is depth-invariant, so the interior
+# cells would be ~98% of the stage's compute for five points on a flat
+# line; see the params.yaml block. Mirrors dvc.yaml, where the two
+# planners are two stages (rock_sample_depth, rock_sample_depth_ids) for
+# the same reason.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR/.."
 mkdir -p logs
 
-CPU_PLANNERS=(bamcp ids)
 DEPTH_LIST=$(uv run python -c \
     "import yaml; print(' '.join(str(d) for d in yaml.safe_load(open('params.yaml'))['rock_sample_depth']['depth_sweep']))")
+IDS_DEPTH_LIST=$(uv run python -c \
+    "import yaml; print(' '.join(str(d) for d in yaml.safe_load(open('params.yaml'))['rock_sample_depth']['ids_depths']))")
 N_SHARDS=$(uv run python -c \
     "import yaml; print(yaml.safe_load(open('params.yaml'))['cluster']['cpu']['rock_sample_depth']['n_shards'])")
 WORKERS=$(uv run python -c \
@@ -28,42 +35,51 @@ if [ "$N_SHARDS" -gt "$TOTAL_SEEDS" ]; then
     N_SHARDS="$TOTAL_SEEDS"
 fi
 
-echo "=== rock_sample_depth (CPU): depth in {${DEPTH_LIST}} x ${#CPU_PLANNERS[@]} planners x ${N_SHARDS} shards x ${WORKERS} workers ==="
+# Ragged cell list: bamcp at every depth, ids at its endpoints only.
+CELLS=()
 for DEPTH in $DEPTH_LIST; do
-    for planner in "${CPU_PLANNERS[@]}"; do
-        OUTPUT="output/rock_sample_depth/depth${DEPTH}/${planner}.json"
-        if [ -f "$OUTPUT" ]; then
-            echo "  depth=${DEPTH} ${planner}: skipped (${OUTPUT} exists)"
-            continue
-        fi
-        MISSING=$(uv run python cluster/_missing_shards.py \
-            --shard-dir "output/rock_sample_depth/depth${DEPTH}/shards" \
-            --planner "${planner}" \
-            --runner rock_sample \
-            --n-shards "${N_SHARDS}" \
-            --total-seeds "${TOTAL_SEEDS}" \
-            --n-episodes "${N_EPISODES}")
-        if [ -z "$MISSING" ]; then
-            AJID=$(sbatch --parsable \
-                --job-name="agg-cpu-rsd-d${DEPTH}-${planner}" \
-                --export="ALL,STAGE=rock_sample_depth,PLANNER=${planner},DEPTH=${DEPTH}" \
-                cluster/job_aggregate.sh)
-            echo "  depth=${DEPTH} ${planner}: all shards present, aggregate ${AJID}"
-            continue
-        fi
-        JID=$(sbatch --parsable \
-            --job-name="rsd-cpu-d${DEPTH}-${planner}" \
-            --export="ALL,PLANNER=${planner},DEPTH=${DEPTH},N_SHARDS=${N_SHARDS},WORKERS=${WORKERS}" \
-            --array="${MISSING}%${MAX_CONCURRENT}" \
-            cluster/job_cpu_rock_sample_depth.sh)
+    CELLS+=("${DEPTH}:bamcp")
+done
+for DEPTH in $IDS_DEPTH_LIST; do
+    CELLS+=("${DEPTH}:ids")
+done
+
+echo "=== rock_sample_depth (CPU): ${#CELLS[@]} cells (bamcp at {${DEPTH_LIST}}, ids at {${IDS_DEPTH_LIST}}) x ${N_SHARDS} shards x ${WORKERS} workers ==="
+for cell in "${CELLS[@]}"; do
+    DEPTH="${cell%%:*}"
+    planner="${cell##*:}"
+    OUTPUT="output/rock_sample_depth/depth${DEPTH}/${planner}.json"
+    if [ -f "$OUTPUT" ]; then
+        echo "  depth=${DEPTH} ${planner}: skipped (${OUTPUT} exists)"
+        continue
+    fi
+    MISSING=$(uv run python cluster/_missing_shards.py \
+        --shard-dir "output/rock_sample_depth/depth${DEPTH}/shards" \
+        --planner "${planner}" \
+        --runner rock_sample \
+        --n-shards "${N_SHARDS}" \
+        --total-seeds "${TOTAL_SEEDS}" \
+        --n-episodes "${N_EPISODES}")
+    if [ -z "$MISSING" ]; then
         AJID=$(sbatch --parsable \
             --job-name="agg-cpu-rsd-d${DEPTH}-${planner}" \
-            --dependency=afterok:"$JID" \
-            --kill-on-invalid-dep=yes \
             --export="ALL,STAGE=rock_sample_depth,PLANNER=${planner},DEPTH=${DEPTH}" \
             cluster/job_aggregate.sh)
-        echo "  depth=${DEPTH} ${planner}: array ${JID} (missing=${MISSING}), aggregate ${AJID}"
-    done
+        echo "  depth=${DEPTH} ${planner}: all shards present, aggregate ${AJID}"
+        continue
+    fi
+    JID=$(sbatch --parsable \
+        --job-name="rsd-cpu-d${DEPTH}-${planner}" \
+        --export="ALL,PLANNER=${planner},DEPTH=${DEPTH},N_SHARDS=${N_SHARDS},WORKERS=${WORKERS}" \
+        --array="${MISSING}%${MAX_CONCURRENT}" \
+        cluster/job_cpu_rock_sample_depth.sh)
+    AJID=$(sbatch --parsable \
+        --job-name="agg-cpu-rsd-d${DEPTH}-${planner}" \
+        --dependency=afterok:"$JID" \
+        --kill-on-invalid-dep=yes \
+        --export="ALL,STAGE=rock_sample_depth,PLANNER=${planner},DEPTH=${DEPTH}" \
+        cluster/job_aggregate.sh)
+    echo "  depth=${DEPTH} ${planner}: array ${JID} (missing=${MISSING}), aggregate ${AJID}"
 done
 
 echo ""

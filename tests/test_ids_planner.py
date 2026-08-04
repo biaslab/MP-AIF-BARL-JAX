@@ -365,7 +365,7 @@ def test_independent_rollout_seed_decorrelates_ids_from_bamcp() -> None:
         n_simulations=256, depth=4, rollout_seed=0, resample_theta_per_sim=True,
     )
     independent = BAMCPPlanner(
-        n_simulations=256, depth=4, rollout_seed=1000003,
+        n_simulations=256, depth=4, rollout_seed=7919,  # --ids-rollout-seed
         resample_theta_per_sim=True,
     )
     q_shared, _ = shared.plan(

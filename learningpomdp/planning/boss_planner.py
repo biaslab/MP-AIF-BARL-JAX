@@ -46,7 +46,10 @@ import jax.numpy as jnp
 import numpy as np
 
 from learningpomdp.inference.state_inference import sample_persistent_theta
-from learningpomdp.planning.bamcp_planner import BAMCPPlanner
+from learningpomdp.planning.bamcp_planner import (
+    BAMCPPlanner,
+    _argmax_random_tiebreak,
+)
 
 if TYPE_CHECKING:
     from learningpomdp.factors import FactorSpec, ThetaSpec
@@ -96,7 +99,12 @@ class BOSSPlanner:
         n_samples: number of theta samples per episode (the K of BOSS).
             n=1 reduces to a fixed-theta MCTS for the episode.
         n_simulations: MCTS rollouts per call to plan().
-        depth: max tree+rollout depth (caps both expansion and rollout).
+        depth: bound on the TOTAL simulated lookahead of one simulation —
+            tree descent PLUS leaf rollout, not tree depth with free
+            rollouts beneath it. A simulation that descends d tree levels
+            gets exactly ``depth - d`` rollout steps. Must be matched
+            against AIF-MP's ``runner.horizon`` for the two planner
+            families to have equal lookahead; see BAMCPPlanner.
         ucb_c: UCB1 exploration constant (over (a, k) pairs).
         gamma: discount factor for returns.
         rollout_seed: RNG seed for theta-sampling and forward sims.
@@ -205,15 +213,23 @@ class BOSSPlanner:
         """
         self._q_rollout = None
 
-    def _ensure_q_rollout(self, n_states: int, n_actions: int) -> None:
-        """Lazily allocate Q-hat once the cardinalities are known."""
+    def _ensure_q_rollout(
+        self, n_states: int, n_actions: int, q_init: float,
+    ) -> None:
+        """Lazily allocate Q-hat once the cardinalities are known.
+
+        ``q_init`` is the optimistic initial value — same argument as
+        BAMCPPlanner._ensure_q_rollout.
+        """
         if self.rollout_policy == "uniform":
             return
         if (
             self._q_rollout is None
             or self._q_rollout.shape != (n_states, n_actions)
         ):
-            self._q_rollout = np.zeros((n_states, n_actions), dtype=np.float64)
+            self._q_rollout = np.full(
+                (n_states, n_actions), q_init, dtype=np.float64,
+            )
 
     # ----- main planning -----
 
@@ -279,7 +295,8 @@ class BOSSPlanner:
         }
 
         max_depth = min(self.depth, max(horizon, 1))
-        self._ensure_q_rollout(n_states, n_actions)
+        # Legacy reward is {+1, -1, 0} from the outcome channel.
+        self._ensure_q_rollout(n_states, n_actions, 1.0)
 
         root = _Node()
         for _ in range(self.n_simulations):
@@ -386,7 +403,8 @@ class BOSSPlanner:
         The real action follows the rollout policy; ``k_idx`` stays
         uniform (that draw is the merged-action-space mechanism, not the
         rollout policy). Under ``"uniform"`` ``q_hat is None``, so no
-        extra RNG draw is consumed and the stream is unchanged.
+        extra RNG draw is consumed and the stream is unchanged. Ties in
+        Q-hat are broken uniformly at random, not by lowest index.
         """
         q_hat = self._q_rollout
         total = 0.0
@@ -395,7 +413,7 @@ class BOSSPlanner:
             if q_hat is None or self._rng.random() < self.rollout_epsilon:
                 action = int(self._rng.integers(0, n_actions))
             else:
-                action = int(np.argmax(q_hat[state]))
+                action = _argmax_random_tiebreak(q_hat[state], self._rng)
             k_idx = int(self._rng.integers(0, K))
             theta = thetas[k_idx]
             next_state, obs_idx, reward = BAMCPPlanner._step(
@@ -510,7 +528,8 @@ def _plan_numba_impl(
                     ))
 
     max_depth = min(self.depth, max(horizon, 1))
-    self._ensure_q_rollout(n_states, n_actions)
+    # reward_table carries the env's true reward scale (see BAMCP).
+    self._ensure_q_rollout(n_states, n_actions, float(reward_table.max()))
 
     # BOSS thetas were sampled in prepare_episode and frozen for the
     # episode (deduplicated). Convert to int32 array for Numba.
