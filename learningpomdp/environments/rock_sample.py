@@ -360,6 +360,62 @@ def create_goal(
     via SENSE first. Symmetric (``bad_logit == good_logit``) ties the
     expected preference at zero and lets info gain dominate, which is
     the failure mode this default avoids.
+
+    What the transformation preserves
+    --------------------------------
+    For one rock r with belief ``q = P(θ_r = good)``, the two objectives
+    the paper compares are both affine and strictly increasing in ``q``::
+
+        E[Δ log C | SAMPLE_r]  = q·good_logit     - (1-q)·bad_logit
+        E[Δ reward | SAMPLE_r] = q·sample_reward  - (1-q)·sample_reward
+
+    The softmax normaliser is per-θ and state-independent, so it cancels
+    exactly in every state-to-state difference and hence in the
+    expectation above. Both objectives count each rock once (the mask bit
+    flips on the first successful SAMPLE) and are sums of these per-rock
+    terms, so additivity across rocks is preserved as well.
+
+    Preserved for *any* positive (good_logit, bad_logit):
+
+    - **Monotonicity in the belief.** Both objectives induce a threshold
+      rule on the same sufficient statistic ``q``: if SAMPLE is preferred
+      at ``q`` it is preferred at every ``q' > q``.
+    - **The ranking of rocks.** At a fixed belief both objectives prefer
+      sampling the rock with the largest ``q``, so the commitment *target*
+      never differs between them.
+
+    Not preserved:
+
+    - **The threshold location.** ``E[Δ log C]`` crosses zero at
+      ``q = bad_logit / (good_logit + bad_logit)``; ``E[Δ reward]`` at
+      ``q = 0.5``, since the env reward is symmetric ``±sample_reward``.
+      These coincide iff ``good_logit == bad_logit``. The canonical
+      (2, 4) puts the goal prior's threshold at 0.67 against the reward's
+      0.50 — i.e. AIF/VBP require *more* confidence before sampling than
+      reward-optimality does. That extra caution is a designer-supplied
+      constraint, not something the planner derives, which is why the
+      symmetric cells of the sweep matter.
+    - **Magnitude.** ``log C`` is in nats, reward in env units; only the
+      sign/threshold structure above can be aligned, never the scale.
+    - **Movement and sensing costs.** RockSample charges none here, so
+      unlike Factored Tiger's ``listen_cost`` there is no per-action term
+      left unrepresented; the state-only goal prior is expressive enough
+      for this environment's whole reward function up to the threshold
+      shift above.
+
+    Finally, the argument above covers only the pragmatic (expected
+    log-preference) term of the Expected Free Energy. The epistemic term
+    has no reward counterpart — it is an addition to the objective, not a
+    re-encoding of it. That is precisely why the ratio matters: at
+    ``good_logit == bad_logit`` the pragmatic term vanishes under a
+    uniform belief and the epistemic term alone can make SAMPLE
+    attractive, purely for the information the reveal yields.
+
+    The ``rock_sample_preference`` DVC stage sweeps
+    ``good_logit × bad_logit`` at reduced seed count and includes the
+    reward-ratio-matched symmetric cells (1, 1), (2, 2) and (4, 4), so
+    the sensitivity of the reported results to this knob is measured
+    rather than assumed.
     """
     K = layout.K
     n_events = layout.n_events
