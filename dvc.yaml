@@ -322,8 +322,12 @@ stages:
   # slate (PSRL/BAMCP/BOSS/Factored BA-POMCP) wired alongside AIF/VBP/
   # Oracle/Random. BeliefQ deferred (door-code-specific belief feature).
   # persistent_oracle{,_vbp} are rock_sample-only: they know θ_sensor but
-  # still infer θ_quality, splitting the Oracle-vs-AIF gap into residual
-  # episodic uncertainty vs planner suboptimality. The other three
+  # still infer θ_quality, giving an ordered reference point inside the
+  # Oracle-vs-AIF gap. That gap does not decompose into two interpretable
+  # terms: only `persistent_oracle - aif` is one (the value of knowing
+  # θ_persistent); `oracle - persistent_oracle` is not the value of
+  # knowing θ_episodic, because the inner solver changes with the
+  # information (VBP vs AIF). The other three
   # benchmarks have no episodic θ, so there they would equal `oracle`.
   # `persistent_oracle` is the reported reference arm (AIF inner solve —
   # it differs from `aif` in exactly one respect, θ_persistent is given);

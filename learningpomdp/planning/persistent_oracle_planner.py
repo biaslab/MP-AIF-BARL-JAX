@@ -84,9 +84,10 @@ class PersistentOraclePlanner:
 
     Args:
         base_planner: model-based planner used for the inner solve. AIF
-            is the reference arm reported for the headroom split; VBP
-            mirrors `OraclePlanner`'s base. See the module docstring —
-            the choice changes the number substantially.
+            is the reported reference arm; VBP mirrors `OraclePlanner`'s
+            base. See the module docstring — the choice changes the
+            number substantially, which is exactly why the AIF and VBP
+            arms are not comparable endpoints.
     """
 
     def __init__(self, base_planner: Planner) -> None:

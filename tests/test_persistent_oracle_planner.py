@@ -234,9 +234,13 @@ def test_cumulative_reward_ordering_of_both_arms() -> None:
     """Where the arms land on mean cumulative reward. `persistent_oracle`
     (AIF inner) differs from `aif` in exactly one respect — θ_persistent
     is handed to it — and still lacks θ_episodic, so it should sit between
-    `aif` and the full Oracle; that interval is the headroom split. The
-    `_vbp` arm only has to fall short of the full Oracle: it never scores
-    above plain `vbp`, so it bounds nothing (planner docstring).
+    `aif` and the full Oracle. This asserts that ordering only, not a
+    decomposition of the interval: the `aif`→`persistent_oracle` margin is
+    the value of knowing θ_persistent, while `persistent_oracle`→`oracle`
+    also switches the inner solver (AIF→VBP) and so measures nothing
+    clean. The `_vbp` arm only has to fall short of the full Oracle: it
+    never scores above plain `vbp`, so it bounds nothing (planner
+    docstring).
 
     Measured at K=2, grid_size=3, horizon=5, 8 seeds x 2 episodes
     (deterministic, seed=0): oracle 1.31, persistent_oracle 1.13, aif
