@@ -23,6 +23,7 @@ from learningpomdp.planning.bamcp_planner import BAMCPPlanner
 from learningpomdp.planning.ids_planner import (
     IDSPlanner,
     _min_information_ratio_policy,
+    _realize_policy,
 )
 
 
@@ -307,6 +308,48 @@ def test_plan_returns_normalised_distribution_on_door_code() -> None:
     assert dist.shape == (env.n_actions,)
     assert np.all(dist >= -1e-6)
     assert dist.sum() == pytest.approx(1.0, abs=1e-5)
+
+
+def test_plan_returns_a_one_hot_so_argmax_selection_cannot_collapse_it() -> None:
+    """The runners select with argmax under ``deterministic=True`` (their
+    default, ``door_code_runner._select_action``), so returning π itself
+    would silently execute π's heavier atom — a different, non-optimal
+    policy, since the mixture is what minimises the information ratio.
+    ``plan`` therefore samples a ~ π and returns a one-hot at the draw,
+    which survives either selection rule."""
+    env = DoorCodeEnv(K=3, probe_noise=0.2)
+    T, B_list, goal = _door_code_args(env)
+    q_state = jnp.zeros(env.n_states, dtype=jnp.float32).at[env._START].set(1.0)
+    q_static = jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static
+    dist = np.asarray(_make_ids(n_simulations=64, depth=4).plan(
+        q_state, q_static, T, B_list, goal, horizon=4,
+        theta_mask=env.get_modality_registry().theta_dependent_mask,
+        theta_spec=env.theta_spec,
+        t_factor_spec=env.t_factor_spec,
+        b_factor_specs=env.b_factor_specs,
+    ), dtype=np.float64)
+    assert np.count_nonzero(dist) == 1, f"not a one-hot: {dist}"
+    assert dist.sum() == pytest.approx(1.0, abs=1e-5)
+
+
+def test_realize_policy_draws_in_proportion_to_the_mixture() -> None:
+    """The draw must follow π, not its argmax — otherwise the mixture
+    that minimises the information ratio is never actually played. Uses
+    the two-atom π that ``_min_information_ratio_policy`` produces."""
+    pi = np.array([0.0, 0.25, 0.75, 0.0])
+    rng = np.random.default_rng(0)
+    counts = np.zeros(4)
+    n_draws = 4000
+    for _ in range(n_draws):
+        counts += _realize_policy(pi, rng)
+
+    assert counts[0] == 0 and counts[3] == 0, (
+        f"drew outside π's support: {counts}"
+    )
+    freqs = counts / n_draws
+    # ~0.7% standard error at n=4000; 0.03 is a generous 4-sigma band.
+    assert freqs[1] == pytest.approx(0.25, abs=0.03), f"freqs={freqs}"
+    assert freqs[2] == pytest.approx(0.75, abs=0.03), f"freqs={freqs}"
 
 
 def test_independent_rollout_seed_decorrelates_ids_from_bamcp() -> None:

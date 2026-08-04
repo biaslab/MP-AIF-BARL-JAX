@@ -19,11 +19,15 @@ the information ratio is minimised over the full simplex, and because
 the objective is a ratio of a convex quadratic to an affine function
 the optimum is always attained by a distribution with support size at
 most two, so scanning action pairs is exact rather than a heuristic
-restriction. `plan()` therefore returns that (generally non-degenerate)
-distribution, not a one-hot. This matters for evidential independence:
-the earlier deterministic ``argmin`` over single actions made IDS's
-selection rule a thin wrapper over BAMCP's argmax-Q whenever the info
-term was flat, so its results carried no information beyond BAMCP's.
+restriction. `plan()` draws a ~ π from that (generally non-degenerate)
+distribution and returns a one-hot at the draw, because the runners
+select with argmax by default and would otherwise collapse π to its
+heavier atom — which is a different, non-optimal policy, the mixture
+being what minimises the ratio. This matters for evidential
+independence: the earlier deterministic ``argmin`` over single actions
+made IDS's selection rule a thin wrapper over BAMCP's argmax-Q whenever
+the info term was flat, so its results carried no information beyond
+BAMCP's.
 
 Q(a) still comes from a composed BAMCPPlanner (BAMCP already
 marginalises T over q(θ) at the root, which is the right pragmatic
@@ -146,6 +150,20 @@ def _min_information_ratio_policy(
     return best_pi
 
 
+def _realize_policy(pi: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Draw a ~ π and return a one-hot at the draw.
+
+    Kept separate from ``plan`` so the draw is testable without a tree
+    search, and because returning π itself would be silently collapsed
+    to its heavier atom by the runners' argmax selection.
+    """
+    n_actions = pi.shape[0]
+    action = int(rng.choice(n_actions, p=pi / pi.sum()))
+    onehot = np.zeros(n_actions, dtype=np.float64)
+    onehot[action] = 1.0
+    return onehot
+
+
 class IDSPlanner:
     """IDS planner: stochastic policy minimising Δ(π)²/(I(π)+ε).
 
@@ -161,15 +179,21 @@ class IDSPlanner:
             is finite when ``I(a) = 0``; the minimiser then reduces to
             the Q-greedy one-hot in the all-zero-info limit. Default
             1e-6.
+        policy_seed: RNG seed for realizing the stochastic policy. IDS
+            samples a ~ π itself and returns a one-hot at the draw (see
+            ``plan``), so pass IDS's own ``ids_rollout_seed`` to keep
+            the draw independent of the BAMCP arm.
     """
 
     def __init__(
         self,
         bamcp: BAMCPPlanner,
         epsilon_info: float = 1e-6,
+        policy_seed: int = 0,
     ) -> None:
         self._bamcp = bamcp
         self.epsilon_info = float(epsilon_info)
+        self._policy_rng = np.random.default_rng(policy_seed)
 
     # ----- runner hooks (IDS is stateless; forward to its BAMCP) -----
 
@@ -233,14 +257,21 @@ class IDSPlanner:
         )
 
         # (c) Minimise the information ratio over 2-sparse distributions.
-        # NOTE: the runners select actions with argmax when
-        # deterministic=True (their default), which collapses a
-        # two-atom π to its heavier atom. Pass --stochastic to sample
-        # from π and get the actual stochastic-IDS behaviour.
         delta = q_values.max() - q_values
         denom = info_gain + self.epsilon_info
-        dist = _min_information_ratio_policy(delta, denom)
-        return jnp.asarray(dist, dtype=jnp.float32)
+        pi = _min_information_ratio_policy(delta, denom)
+
+        # (d) Realize the policy here rather than returning π. The
+        # runners select with argmax under deterministic=True (their
+        # default), which would collapse a two-atom π to its heavier
+        # atom — a different, non-optimal policy, since the information
+        # ratio is minimised *by* the mixture. Sampling a ~ π and
+        # returning a one-hot makes the draw survive either selection
+        # rule (argmax of a one-hot, or sampling from it, both give a).
+        # Same device RandomPlanner uses for its uniform policy.
+        return jnp.asarray(
+            _realize_policy(pi, self._policy_rng), dtype=jnp.float32,
+        )
 
     # ----- info-gain computation -----
 

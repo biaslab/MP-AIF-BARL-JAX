@@ -128,6 +128,7 @@ def _build_planner(args, K: int, M: int, L: int, n_states: int):
                 resample_theta_per_sim=True,
             ),
             epsilon_info=args.ids_epsilon_info,
+            policy_seed=args.ids_rollout_seed,
         )
     if args.planner == "oracle":
         return OraclePlanner(VBPPlanner(

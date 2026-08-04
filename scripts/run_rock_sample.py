@@ -82,6 +82,7 @@ def _make_ids(ids_n_sims, depth, ucb_c, gamma, seed, epsilon_info):
             rollout_seed=seed, resample_theta_per_sim=True,
         ),
         epsilon_info=epsilon_info,
+        policy_seed=seed,
     )
 
 
