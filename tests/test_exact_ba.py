@@ -14,6 +14,7 @@ from learningpomdp.factors import FactorSpec, ThetaSpec
 from learningpomdp.planning.exact_ba import (
     ExactBAPlanner,
     NodeCapExceeded,
+    optimal_action_set,
     solve_exact,
 )
 
@@ -119,7 +120,7 @@ def test_one_step_door_code_value_matches_hand_computation():
 
 def _brute_force_value(
     joint: np.ndarray,
-    T_sa: np.ndarray,
+    T_sta: np.ndarray,
     B_mats: list[np.ndarray],
     reward: np.ndarray,
     remaining: int,
@@ -133,7 +134,8 @@ def _brute_force_value(
 
     Args:
         joint: (n_states, n_theta) prior over (x, θ).
-        T_sa: (n_states_new, n_states_old, n_actions), θ-independent.
+        T_sta: (n_states_new, n_states_old, n_theta, n_actions). A
+            θ-independent T enters as `_flat_theta_T`.
         B_mats: per channel, (n_obs_c, n_states, n_theta).
         reward: (n_states, n_actions, n_theta) immediate reward of (x, a, θ).
         remaining: decisions left.
@@ -141,10 +143,10 @@ def _brute_force_value(
     if remaining <= 0:
         return 0.0
     best = -np.inf
-    for action in range(T_sa.shape[-1]):
+    for action in range(T_sta.shape[-1]):
         value = float((joint * reward[:, action, :]).sum())
         if remaining > 1:
-            predicted = np.einsum("ns,st->nt", T_sa[..., action], joint)
+            predicted = np.einsum("nst,st->nt", T_sta[..., action], joint)
             for obs in itertools.product(*(range(B.shape[0]) for B in B_mats)):
                 posterior = predicted.copy()
                 for c, o in enumerate(obs):
@@ -153,10 +155,18 @@ def _brute_force_value(
                 if prob <= 1e-12:
                     continue
                 value += prob * _brute_force_value(
-                    posterior / prob, T_sa, B_mats, reward, remaining - 1
+                    posterior / prob, T_sta, B_mats, reward, remaining - 1
                 )
         best = max(best, value)
     return float(best)
+
+
+def _flat_theta_T(T_sa: np.ndarray, n_theta: int) -> np.ndarray:
+    """(n_new, n_old, n_actions) → (n_new, n_old, n_theta, n_actions)."""
+    n_new, n_old, n_actions = T_sa.shape
+    return np.broadcast_to(
+        T_sa[:, :, None, :], (n_new, n_old, n_theta, n_actions)
+    )
 
 
 def _theta_channel_kwargs(
@@ -207,12 +217,15 @@ def test_theta_posterior_backup_matches_independent_brute_force():
             reward_table=reward,
             **kwargs,
         )
-        expected = _brute_force_value(joint, T_sa, [B_probe], reward, remaining)
+        expected = _brute_force_value(
+            joint, _flat_theta_T(T_sa, 2), [B_probe], reward, remaining
+        )
         assert solution.value == pytest.approx(expected, abs=1e-4), (
             f"remaining={remaining}"
         )
         frozen = _brute_force_value(
-            joint, T_sa, [np.full_like(B_probe, 0.5)], reward, remaining
+            joint, _flat_theta_T(T_sa, 2), [np.full_like(B_probe, 0.5)],
+            reward, remaining,
         )
         assert solution.value > frozen + 0.1, (
             f"remaining={remaining}: value {solution.value} is no better than "
@@ -262,7 +275,8 @@ def test_action_controlled_information_matches_independent_brute_force():
             **kwargs,
         )
         expected = _brute_force_value(
-            joint, T_sa, [B_position[:, :, None] * np.ones(2), B_probe],
+            joint, _flat_theta_T(T_sa, 2),
+            [B_position[:, :, None] * np.ones(2), B_probe],
             reward, remaining,
         )
         assert solution.value == pytest.approx(expected, abs=1e-4), (
@@ -273,6 +287,128 @@ def test_action_controlled_information_matches_independent_brute_force():
     # worth strictly more than any policy that never learns θ (value 0).
     assert solution.value > 0.1
     assert int(np.argmax(solution.action_values)) == 0
+
+
+def test_theta_dependent_transition_matches_independent_brute_force():
+    """The θ-dependent-T path, which is door_code's actual layout
+    (`t_factor_spec=FactorSpec(theta_components=(0,))`) and the one place the
+    solver re-derives the predictive contraction — `_Model.predict` aligning
+    a per-θ predictive onto the full component axes. Every other builder here
+    is θ-independent, and `remaining >= 2` is what makes the recursion pass
+    through `predict` at all.
+
+    θ decides where MOVE lands; an identity position channel then reads the
+    arrival off, so the information is bought *through T* rather than from a
+    θ-dependent observation channel. That channel also pins x, which keeps
+    the runners' factored filter exact (module docstring), so the joint-belief
+    brute force is the right comparison.
+    """
+    A, B = 0, 1
+    # actions: MOVE (0), BET_0 (1), BET_1 (2). Axes (new, old, θ, action).
+    T = np.zeros((2, 2, 2, 3))
+    T[B, A, 0, 0] = 1.0        # MOVE: θ=0 leaves A ...
+    T[A, A, 1, 0] = 1.0        # ... θ=1 does not.
+    T[B, B, :, 0] = 1.0
+    for action in (1, 2):      # bets never move.
+        T[A, A, :, action] = 1.0
+        T[B, B, :, action] = 1.0
+
+    reward = np.zeros((2, 3, 2))
+    reward[:, 1, :] = [1.0, -1.0]     # BET_0 pays iff θ=0
+    reward[:, 2, :] = [-1.0, 1.0]     # BET_1 pays iff θ=1
+
+    kwargs = dict(
+        T=jnp.asarray(T, dtype=jnp.float32),
+        B_list=[jnp.asarray(np.eye(2), dtype=jnp.float32)],
+        theta_spec=ThetaSpec(component_sizes=(2,)),
+        t_factor_spec=FactorSpec(theta_components=(0,)),
+        b_factor_specs=(FactorSpec(theta_components=()),),
+    )
+    joint = np.zeros((2, 2))
+    joint[A, :] = 0.5
+    B_position = np.eye(2)[:, :, None] * np.ones(2)
+
+    for remaining in (2, 3):
+        solution = solve_exact(
+            jnp.zeros(2, dtype=jnp.float32).at[A].set(1.0),
+            jnp.ones(2, dtype=jnp.float32) / 2.0,
+            remaining=remaining,
+            reward_table=reward,
+            **kwargs,
+        )
+        expected = _brute_force_value(joint, T, [B_position], reward, remaining)
+        assert solution.value == pytest.approx(expected, abs=1e-4), (
+            f"remaining={remaining}"
+        )
+        # Teeth: MOVE reveals θ, so the optimum is one MOVE plus an informed
+        # bet per remaining decision — strictly above the 0 a solver that
+        # ignored the θ-dependence of T would report.
+        assert solution.value == pytest.approx(remaining - 1.0, abs=1e-4)
+        assert int(np.argmax(solution.action_values)) == 0
+
+
+def test_multi_component_theta_matches_independent_brute_force():
+    """Factored Tiger's θ layout: `component_sizes=(2, 2)` with one channel
+    per component. That takes a different `align_to_full_components` branch
+    from door_code's single-component (K!,) — each channel's θ axis is placed
+    at its own global component axis and broadcast over the other — and every
+    builder above is single-component.
+
+    One noisy bit per component and one bet per component, so all the value
+    is in the two posteriors. The brute force carries the flat 4-valued θ
+    (row-major, θ_0 major) instead of a per-component layout.
+    """
+    # (n_obs, n_states, 2) per channel: a noisy bit about its own component.
+    B_0 = np.array([[[0.85, 0.25]], [[0.15, 0.75]]])
+    B_1 = np.array([[[0.7, 0.4]], [[0.3, 0.6]]])
+    T_sa = np.ones((1, 1, 3))         # one state, θ-independent
+    # actions: WAIT (0), BET_0 (1), BET_1 (2). Flat θ = 2·θ_0 + θ_1.
+    reward = np.zeros((1, 3, 4))
+    reward[0, 1, :] = [1.0, 1.0, -1.0, -1.0]     # BET_0 pays iff θ_0 = 0
+    reward[0, 2, :] = [2.0, -2.0, 2.0, -2.0]     # BET_1 pays iff θ_1 = 0
+
+    kwargs = dict(
+        T=jnp.asarray(T_sa, dtype=jnp.float32),
+        B_list=[
+            jnp.asarray(B_0, dtype=jnp.float32),
+            jnp.asarray(B_1, dtype=jnp.float32),
+        ],
+        theta_spec=ThetaSpec(component_sizes=(2, 2)),
+        t_factor_spec=FactorSpec(theta_components=()),
+        b_factor_specs=(
+            FactorSpec(theta_components=(0,)),
+            FactorSpec(theta_components=(1,)),
+        ),
+    )
+    # Same two channels flattened onto the 4-valued θ for the brute force:
+    # channel 0 varies with θ_0 = flat // 2, channel 1 with θ_1 = flat % 2.
+    B_mats = [np.repeat(B_0, 2, axis=2), np.tile(B_1, (1, 1, 2))]
+    joint = np.full((1, 4), 0.25)
+
+    for remaining in (2, 3):
+        solution = solve_exact(
+            jnp.ones(1, dtype=jnp.float32),
+            jnp.full((2, 2), 0.25, dtype=jnp.float32),
+            remaining=remaining,
+            reward_table=reward,
+            **kwargs,
+        )
+        expected = _brute_force_value(
+            joint, _flat_theta_T(T_sa, 4), B_mats, reward, remaining
+        )
+        assert solution.value == pytest.approx(expected, abs=1e-4), (
+            f"remaining={remaining}"
+        )
+        # Teeth: both bets are worth 0 under the uniform prior, so any value
+        # at all comes from carrying the two component posteriors.
+        frozen = _brute_force_value(
+            joint, _flat_theta_T(T_sa, 4),
+            [np.full_like(m, 0.5) for m in B_mats], reward, remaining,
+        )
+        assert solution.value > frozen + 0.1, (
+            f"remaining={remaining}: value {solution.value} is no better than "
+            f"the no-learning value {frozen}, so the test has no teeth"
+        )
 
 
 # --- Fully observed instance against plain value iteration ------------------
@@ -347,19 +483,26 @@ def test_node_cap_raises_with_the_count():
 # --- Planner protocol / runner integration ---------------------------------
 
 
+def _plan_kwargs(env, kwargs) -> dict:
+    return dict(
+        goal=env.get_goal(),
+        theta_spec=kwargs["theta_spec"],
+        t_factor_spec=kwargs["t_factor_spec"],
+        b_factor_specs=kwargs["b_factor_specs"],
+    )
+
+
 def test_planner_returns_onehot_at_an_optimal_action():
     env, kwargs, q_state, q_static = _door_code_setup(K=3, lock_length=2)
     planner = ExactBAPlanner(
+        max_steps=3,
         reward_table=kwargs["reward_table"],
         terminal_states=kwargs["terminal_states"],
     )
 
     dist = planner.plan(
-        q_state, q_static, kwargs["T"], kwargs["B_list"], env.get_goal(),
-        horizon=3,
-        theta_spec=kwargs["theta_spec"],
-        t_factor_spec=kwargs["t_factor_spec"],
-        b_factor_specs=kwargs["b_factor_specs"],
+        q_state, q_static, kwargs["T"], kwargs["B_list"],
+        horizon=3, **_plan_kwargs(env, kwargs),
     )
 
     dist = np.asarray(dist)
@@ -370,17 +513,78 @@ def test_planner_returns_onehot_at_an_optimal_action():
     assert planner.max_nodes_expanded > 0
 
 
+def test_tie_break_picks_different_members_of_one_optimal_set():
+    """Ties are structural on door_code — every probe station is exactly
+    optimal from the start belief — so the two tie-break rules must act
+    differently while agreeing on every action *value*. That difference is
+    what the two exact arms in scripts/run_exact_reference.py bracket: both
+    are exactly optimal per episode, but they learn different bits of θ
+    first and so post different block returns.
+    """
+    env, kwargs, q_state, q_static = _door_code_setup(K=3, lock_length=2)
+    planners = {
+        rule: ExactBAPlanner(
+            max_steps=3,
+            reward_table=kwargs["reward_table"],
+            terminal_states=kwargs["terminal_states"],
+            tie_break=rule,
+        )
+        for rule in ("lowest", "highest")
+    }
+    actions = {}
+    for rule, planner in planners.items():
+        dist = planner.plan(
+            q_state, q_static, kwargs["T"], kwargs["B_list"],
+            horizon=3, **_plan_kwargs(env, kwargs),
+        )
+        actions[rule] = int(np.asarray(dist).argmax())
+
+    values = planners["lowest"].last_action_values
+    np.testing.assert_array_equal(values, planners["highest"].last_action_values)
+    optimal = optimal_action_set(values)
+    assert len(optimal) > 1, "no ties at this belief — the test has no teeth"
+    assert actions["lowest"] == int(optimal[0])
+    assert actions["highest"] == int(optimal[-1])
+    assert actions["lowest"] != actions["highest"]
+
+
+def test_unknown_tie_break_rejected():
+    with pytest.raises(ValueError, match="tie_break"):
+        ExactBAPlanner(max_steps=3, tie_break="random")
+
+
+def test_horizon_must_be_the_remaining_budget():
+    """The contract that would otherwise fail silently: driven with a
+    canonical horizon shorter than max_steps, the runner hands over a
+    constant lookahead and this becomes a receding-horizon arm still
+    labelled exact. Enforced per decision, so both failure modes raise."""
+    env, kwargs, q_state, q_static = _door_code_setup(K=3, lock_length=1)
+    planner = ExactBAPlanner(
+        max_steps=4,
+        reward_table=kwargs["reward_table"],
+        terminal_states=kwargs["terminal_states"],
+    )
+    args = (q_state, q_static, kwargs["T"], kwargs["B_list"])
+
+    # A clipped canonical horizon below max_steps, on the first decision.
+    with pytest.raises(ValueError, match="receding-horizon"):
+        planner.plan(*args, horizon=3, **_plan_kwargs(env, kwargs))
+
+    # And clip_horizon=False, which repeats the full horizon instead of
+    # decrementing it: correct on decision 0, wrong on decision 1.
+    planner.plan(*args, horizon=4, **_plan_kwargs(env, kwargs))
+    with pytest.raises(ValueError, match="remaining budget 3"):
+        planner.plan(*args, horizon=4, **_plan_kwargs(env, kwargs))
+
+
 def test_reward_table_is_required():
     env, kwargs, q_state, q_static = _door_code_setup(K=3, lock_length=1)
-    planner = ExactBAPlanner()
+    planner = ExactBAPlanner(max_steps=2)
 
     with pytest.raises(ValueError, match="env reward table"):
         planner.plan(
-            q_state, q_static, kwargs["T"], kwargs["B_list"], env.get_goal(),
-            horizon=2,
-            theta_spec=kwargs["theta_spec"],
-            t_factor_spec=kwargs["t_factor_spec"],
-            b_factor_specs=kwargs["b_factor_specs"],
+            q_state, q_static, kwargs["T"], kwargs["B_list"],
+            horizon=2, **_plan_kwargs(env, kwargs),
         )
 
 
@@ -392,7 +596,7 @@ def test_drives_the_factored_tiger_runner():
         run_outer_loop as run_tiger,
     )
 
-    planner = ExactBAPlanner()
+    planner = ExactBAPlanner(max_steps=4)
     result = run_tiger(
         env_kwargs=dict(K=2, listen_accuracy=0.85, max_steps=4),
         planner=planner,
@@ -418,7 +622,18 @@ def test_within_episode_decisions_are_memo_hits():
     """After the first decision of an episode the whole reachable tree is
     already expanded, so every later decision must add zero nodes. This only
     holds if the runner's belief is bit-for-bit a node of that tree — it is
-    the shared-filter protocol, asserted."""
+    the shared-filter protocol, asserted.
+
+    Caveat this test cannot cover: with `learn_on_failure=False` the runner
+    *skips* the Bayesian update on the FAILURE transition while the solver's
+    tree applied it, so on that branch the runner's belief genuinely leaves
+    the tree. It is invisible here (and harmless) only because FAILURE
+    terminates the episode on the same step, so no later `plan()` call in
+    that episode can miss the memo, and `prepare_episode` drops the memo
+    before the next one. A future env where the skipped update is followed by
+    further decisions would break the invariant for real, and this assertion
+    would not catch it.
+    """
     max_steps = 4
     env_kwargs = dict(K=3, lock_length=2, probe_noise=0.2)
     env = DoorCodeEnv(**env_kwargs)
@@ -435,6 +650,7 @@ def test_within_episode_decisions_are_memo_hits():
             return out
 
     planner = _Tracked(
+        max_steps=max_steps,
         reward_table=_door_code_reward_table(env),
         terminal_states=(env.success_state_index, env.failure_state_index),
     )
@@ -468,6 +684,7 @@ def test_drives_the_door_code_runner():
     env_kwargs = dict(K=3, lock_length=2, probe_noise=0.2)
     env = DoorCodeEnv(**env_kwargs)
     planner = ExactBAPlanner(
+        max_steps=max_steps,
         reward_table=_door_code_reward_table(env),
         terminal_states=(env.success_state_index, env.failure_state_index),
     )

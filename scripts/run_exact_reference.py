@@ -1,43 +1,63 @@
 """Exact Bayes-adaptive reference point on a reduced door_code / Factored Tiger.
 
-Runs three arms on the *same* reduced instance, with the same seeds (hence
+Runs four arms on the *same* reduced instance, with the same seeds (hence
 the same theta_trues) and the same total lookahead, and emits one JSON:
 
-  exact  ExactBAPlanner — memoized expectimax over reachable
-         action-observation histories (learningpomdp/planning/exact_ba.py).
-         No lookahead knob: it plans to the end of the episode.
-  aif    AIFPlanner, wrapped so the exact solver scores every belief AIF-MP
-         plans from without changing AIF-MP's trajectory.
-  bamcp  BAMCPPlanner, the sampled-model baseline.
+  exact_lowest_index   ExactBAPlanner — memoized expectimax over reachable
+  exact_highest_index  action-observation histories
+                       (learningpomdp/planning/exact_ba.py). No lookahead
+                       knob: it plans to the end of the episode. The two
+                       arms differ *only* in which member of the optimal
+                       action set they act on — see "Ties" below.
+  aif                  AIFPlanner, wrapped so the exact solver scores every
+                       belief AIF-MP plans from without changing AIF-MP's
+                       trajectory.
+  bamcp                BAMCPPlanner, the sampled-model baseline.
 
-Two headline numbers:
+The reported numbers, in the order they are printed and stored, weakest
+claim last:
 
-  1. normalised-return gap, AIF-MP vs exact — whether AIF-MP captures most
-     of the achievable Bayes-adaptive value or a modest fraction of it;
-  2. per-decision action-agreement rate between AIF-MP's argmax action and
-     the exact optimal action, measured at identical beliefs.
+  1. ``action_agreement`` — per-decision, at a *fixed* belief: is AIF-MP's
+     argmax action a member of the exact optimal set, and if not, how much
+     exact action value does it forgo? This is the well-posed measurement.
+     Both quantities are scored against ``action_values`` at the belief
+     AIF-MP itself holds, so nothing here depends on which trajectory an
+     exact arm would have taken or on how ties are broken.
+  2. ``episode0`` — mean return over episode 0 only. This is the one place a
+     *value* claim is well defined: every arm enters episode 0 at the same
+     shared prior, so the exact arm's mean is an unbiased estimate of the
+     exact per-episode Bayes-adaptive optimum of the very problem AIF-MP
+     faces, and every tie-break rule estimates that same quantity (the two
+     exact arms differ only by sampling noise here, not by construction).
+  3. ``block`` — mean return over all n episodes. This compares two belief
+     *trajectories*, not a policy against a bound, and it is **not** an
+     optimality ratio. Read it as descriptive.
 
-Ties matter for (2): several actions are often exactly optimal (on
-door_code every probe station is, since the posterior depends only on the
-multiset of probe results). So the reported rate asks whether AIF-MP's
-action *is optimal*, not whether it matches a particular tie-break;
-``argmax_rate`` is the stricter index-equality number alongside it.
+Ties, and why (3) is a band rather than a number
+------------------------------------------------
+Optimal actions tie structurally on both instances: on door_code every
+probe station is exactly optimal (the posterior depends only on the multiset
+of probe results), and on Factored Tiger LISTEN_0 / LISTEN_1 tie under a
+symmetric prior. Every tied action is equally optimal *for the episode*, but
+not for the *block* — which probe you visit decides which bit of θ you
+learn, and that carries into the next episode's prior. Reporting one
+``argmax`` tie-break as "the Bayes-adaptive optimum" would therefore divide
+by an arbitrary member of the tied set. So the exact arm is run twice,
+lowest- and highest-index, and (3) is published as the interval they
+bracket. The block optimum is *above* both: an episode-scoped optimum never
+buys information that only repays in a later episode (see the Scope section
+of ``learningpomdp/planning/exact_ba.py``), so neither end of the band is a
+bound and the AIF-MP gap in (3) is an underestimate of the true one.
 
-The exact arm is the exact optimum of the *per-episode* problem (see the
-Scope section of ``learningpomdp/planning/exact_ba.py``). It is an exact
-upper bound on value within an episode from a given belief, which is what
-(2) needs, but not a proven bound on block return — an episode-greedy
-optimum will not pay a large one-episode cost for information that only
-repays across later episodes. Read (1) with that in mind, and read
-``mean_cumulative_reward`` alongside it: that is the quantity the solver
-maximizes, whereas Factored Tiger's ``reward_normalised`` is a ratio whose
-denominator varies by seed.
+Read ``mean_cumulative_reward`` alongside the normalised return: that is the
+quantity the solver maximizes, whereas Factored Tiger's
+``reward_normalised`` is a ratio whose denominator varies by seed.
 
-All three arms are driven with ``clip_horizon=True`` and
-``horizon = max_steps``, so the runner's ``min(horizon, max_steps - step)``
-hands every planner exactly the number of decisions remaining. That is
-what makes the exact arm a lookahead-parity control rather than a
-differently-configured planner.
+Every arm is driven with ``clip_horizon=True`` and ``horizon = max_steps``,
+so the runner's ``min(horizon, max_steps - step)`` hands every planner
+exactly the number of decisions remaining. That is what makes the exact arm
+a lookahead-parity control rather than a differently-configured planner, and
+``ExactBAPlanner`` now enforces it per decision rather than trusting it.
 
 Two confounds this stage does *not* remove, stated so they are not read as
 parity:
@@ -75,7 +95,7 @@ from learningpomdp.environments.door_code import DoorCodeEnv
 from learningpomdp.experiment import door_code_runner, factored_tiger_runner
 from learningpomdp.planning.aif_planner import AIFPlanner
 from learningpomdp.planning.bamcp_planner import BAMCPPlanner
-from learningpomdp.planning.exact_ba import ExactBAPlanner
+from learningpomdp.planning.exact_ba import ExactBAPlanner, optimal_action_set
 
 
 def _door_code_reward_table(env: DoorCodeEnv) -> np.ndarray:
@@ -106,16 +126,20 @@ class _AgreementProbe:
     to record, per decision, whether AIF-MP's argmax action is exactly
     optimal and how much exact value it forgoes when it is not.
 
+    This is the measurement that ties leave well defined: it asks whether
+    AIF-MP's action is *in* the exact optimal set at a belief both planners
+    share, not whether it matches one arbitrary member of that set. The
+    optimal set is ``exact_ba.optimal_action_set``, the same definition the
+    exact arm's own tie-break uses, so the arm and the measurement cannot
+    disagree about what ties. ``lowest_index_match_rate`` is the
+    index-equality number alongside it — reported because it is what a naive
+    ``argmax``-vs-``argmax`` comparison would produce, and the distance
+    between the two rates is the size of the tie-break artifact.
+
     Because both planners run inside one ``plan()`` call, the runner's
     ``planning_time_s`` for this arm would be AIF-MP *plus* the exact solve.
     The two are timed separately here and ``_arm_summary`` drops the
     contaminated field — see ``aif_plan_time_s`` / ``exact_probe_time_s``.
-
-    ``rel_tol`` is the tie tolerance, **relative** to the largest action
-    value at the node: ties here are analytically exact but computed through
-    the runners' float32 filter, so an absolute threshold is meaningless
-    across benchmarks whose values differ by two orders of magnitude
-    (door_code ±1, Factored Tiger ±100) and can only under-count ties.
     """
 
     def __init__(
@@ -172,12 +196,11 @@ class _AgreementProbe:
         values = self._exact.last_action_values
         if values is not None:
             action = int(np.argmax(np.asarray(dist)))
-            best = float(values.max())
-            tol = self._rel_tol * max(1.0, float(np.abs(values).max()))
+            optimal = optimal_action_set(values, rel_tol=self._rel_tol)
             self.n_decisions += 1
-            self.n_optimal += int(float(values[action]) >= best - tol)
-            self.n_argmax_match += int(action == int(np.argmax(values)))
-            self.value_regret.append(best - float(values[action]))
+            self.n_optimal += int(action in optimal)
+            self.n_argmax_match += int(action == int(optimal[0]))
+            self.value_regret.append(float(values.max()) - float(values[action]))
         return dist
 
     def summary(self) -> dict:
@@ -185,8 +208,11 @@ class _AgreementProbe:
         regret = np.asarray(self.value_regret, dtype=np.float64)
         return {
             "n_decisions": self.n_decisions,
-            "rate": self.n_optimal / n,
-            "argmax_rate": self.n_argmax_match / n,
+            # AIF-MP's action is in the exact optimal set.
+            "optimal_set_rate": self.n_optimal / n,
+            # ... and equals its lowest-index member. A tie-break artifact,
+            # not a measure of suboptimality: see the class docstring.
+            "lowest_index_match_rate": self.n_argmax_match / n,
             "rel_tol": self._rel_tol,
             "mean_value_regret": float(regret.mean()) if regret.size else 0.0,
             "max_value_regret": float(regret.max()) if regret.size else 0.0,
@@ -252,19 +278,84 @@ def _run_arm(args, planner, desc):
     )
 
 
-def _normalised_return(env_name: str, result) -> float:
-    """Each benchmark's own normalised per-episode return, averaged.
+def _per_seed_returns(
+    env_name: str, result, episode: int | None = None
+) -> np.ndarray:
+    """Each benchmark's own normalised return, one value per seed.
 
     door_code's ``cumulative_reward`` is already +1 / 0 / -1 per episode, so
     its mean is the normalised return and 1.0 is the ceiling. Factored Tiger
     reuses its runner's ``reward_normalised = cumulative /
     (n_safe · open_safe_reward)``, which is 1.0 when every safe door is
     opened and no tiger door is, but is unbounded below (a tiger open costs
-    10x a safe one) and NaN for a θ with no safe door — hence ``nanmean``.
+    10x a safe one) and NaN for a θ with no safe door — hence the NaN-aware
+    block average (spelled out rather than ``nanmean`` so an all-NaN seed
+    stays NaN without a warning).
+
+    ``episode=None`` averages each seed's whole block; ``episode=0`` takes
+    that seed's first episode, where every arm still sits at the shared prior
+    — the only slice on which the exact arm's mean bounds the others (module
+    docstring, number 2). Per seed rather than pooled so the caller can put a
+    standard error next to the mean; the pooled mean is unchanged, since every
+    seed contributes the same number of episodes.
     """
-    if env_name == "door_code":
-        return float(np.mean(result.cumulative_reward))
-    return float(np.nanmean(result.reward_normalised))
+    values = np.asarray(
+        result.cumulative_reward if env_name == "door_code"
+        else result.reward_normalised,
+        dtype=np.float64,
+    )
+    if episode is not None:
+        return values[:, episode]
+    counts = np.isfinite(values).sum(axis=1)
+    return np.where(
+        counts > 0, np.nansum(values, axis=1) / np.maximum(counts, 1), np.nan
+    )
+
+
+def _mean_over_seeds(per_seed: np.ndarray) -> float:
+    finite = per_seed[np.isfinite(per_seed)]
+    return float(finite.mean()) if finite.size else float("nan")
+
+
+def _sem_over_seeds(per_seed: np.ndarray) -> float:
+    """Standard error of the seed mean.
+
+    Reported next to every return because the episode-0 slice is one ±1
+    outcome per seed on door_code: at ``n_seeds`` in the tens its standard
+    error is comparable to the gaps being compared, which is precisely why
+    the per-decision agreement — measured once per decision, not once per
+    block — is the number that leads.
+    """
+    finite = per_seed[np.isfinite(per_seed)]
+    if finite.size < 2:
+        return 0.0
+    return float(finite.std(ddof=1) / np.sqrt(finite.size))
+
+
+def _band(exact_returns: tuple[float, float], other: float) -> dict:
+    """Gap and ratio of ``other`` against the two tie-break exact arms.
+
+    An interval, not a point, because the two arms are equally exact per
+    episode and there is no principled reason to divide by either one (see
+    the module docstring's Ties section). ``ratio_*`` is reported only when
+    both arms earned positive return, so the ratio is meaningful at all.
+    """
+    lo, hi = min(exact_returns), max(exact_returns)
+    out = {"gap_min": lo - other, "gap_max": hi - other}
+    if lo > 0.0:
+        out["ratio_min"] = other / hi
+        out["ratio_max"] = other / lo
+    return out
+
+
+def _format_band(band: dict) -> str:
+    text = f"{band['gap_min']:+.4f} .. {band['gap_max']:+.4f}"
+    if "ratio_min" in band:
+        text += (
+            f"   (fraction of the exact arm "
+            f"{band['ratio_min']:.3f} .. {band['ratio_max']:.3f})"
+        )
+    return text
 
 
 def _mean_cumulative_reward(result) -> float:
@@ -278,18 +369,25 @@ def _mean_cumulative_reward(result) -> float:
     return float(np.mean(result.cumulative_reward))
 
 
-def _exact_planner(args) -> ExactBAPlanner:
+def _exact_planner(args, tie_break: str = "lowest") -> ExactBAPlanner:
     if args.env == "door_code":
         env = DoorCodeEnv(**_door_code_env_kwargs(args))
         return ExactBAPlanner(
+            max_steps=args.max_steps,
             reward_table=_door_code_reward_table(env),
             terminal_states=(env.success_state_index, env.failure_state_index),
             gamma=args.gamma,
             max_nodes=args.max_nodes,
+            tie_break=tie_break,
         )
     # Factored Tiger is bounded-horizon with no absorbing state, and its
     # runner already passes a reward table into plan().
-    return ExactBAPlanner(gamma=args.gamma, max_nodes=args.max_nodes)
+    return ExactBAPlanner(
+        max_steps=args.max_steps,
+        gamma=args.gamma,
+        max_nodes=args.max_nodes,
+        tie_break=tie_break,
+    )
 
 
 def _arm_summary(result, drop_planning_time: bool = False) -> dict:
@@ -342,7 +440,7 @@ def main() -> None:
     # ---- Runner ----
     parser.add_argument("--max-steps", type=int, default=6,
                         help="decisions per episode; also the shared "
-                             "lookahead of all three arms")
+                             "lookahead of every arm")
     parser.add_argument("--n-episodes", type=int, default=5)
     parser.add_argument("--n-seeds", type=int, default=12)
     parser.add_argument("--seed", type=int, default=0)
@@ -380,8 +478,18 @@ def main() -> None:
         flush=True,
     )
 
-    exact_planner = _exact_planner(args)
-    exact_result = _run_arm(args, exact_planner, "exact")
+    # Two exact arms, differing only in which member of the optimal action
+    # set they act on. Both are exactly optimal at every decision; they
+    # bracket the block return that choice moves. Their action_values — and
+    # so the whole action_agreement block — are identical by construction.
+    exact_planners = {
+        "exact_lowest_index": _exact_planner(args, tie_break="lowest"),
+        "exact_highest_index": _exact_planner(args, tie_break="highest"),
+    }
+    exact_results = {
+        name: _run_arm(args, planner, name)
+        for name, planner in exact_planners.items()
+    }
 
     probe = _AgreementProbe(
         aif=AIFPlanner(
@@ -404,21 +512,22 @@ def main() -> None:
         "bamcp",
     )
 
-    arms = {"exact": exact_result, "aif": aif_result, "bamcp": bamcp_result}
-    returns = {
-        name: _normalised_return(args.env, result) for name, result in arms.items()
+    arms = {**exact_results, "aif": aif_result, "bamcp": bamcp_result}
+    exact_names = tuple(exact_planners)
+    block_seeds = {
+        name: _per_seed_returns(args.env, result) for name, result in arms.items()
     }
+    episode0_seeds = {
+        name: _per_seed_returns(args.env, result, episode=0)
+        for name, result in arms.items()
+    }
+    block = {name: _mean_over_seeds(v) for name, v in block_seeds.items()}
+    episode0 = {name: _mean_over_seeds(v) for name, v in episode0_seeds.items()}
     cumulative = {
         name: _mean_cumulative_reward(result) for name, result in arms.items()
     }
-    exact_return = returns["exact"]
-    gap = {
-        "aif_vs_exact": exact_return - returns["aif"],
-        "bamcp_vs_exact": exact_return - returns["bamcp"],
-    }
-    if exact_return != 0.0:
-        gap["aif_fraction_of_exact"] = returns["aif"] / exact_return
-        gap["bamcp_fraction_of_exact"] = returns["bamcp"] / exact_return
+    exact_block = tuple(block[name] for name in exact_names)
+    exact_episode0 = tuple(episode0[name] for name in exact_names)
 
     payload = {
         "config": {
@@ -433,23 +542,54 @@ def main() -> None:
             "seed": args.seed,
             "gamma": args.gamma,
             "max_nodes": args.max_nodes,
+            "exact_tie_breaks": list(exact_names),
             "planner_iterations": args.planner_iterations,
             "planner_damping": args.planner_damping,
             "bamcp_n_simulations": args.bamcp_n_simulations,
             "bamcp_depth": args.max_steps,
         },
-        "normalised_return": returns,
-        "mean_cumulative_reward": cumulative,
-        "return_gap": gap,
+        # (1) The well-posed number: per-decision, at a fixed belief,
+        # tie-break-invariant. See _AgreementProbe.
         "action_agreement": probe.summary(),
+        # (2) The only slice on which a value claim is a bound: every arm
+        # enters episode 0 at the shared prior, so the two exact arms are two
+        # estimates of the *same* quantity and their spread here is sampling
+        # noise rather than a tie-break effect.
+        "episode0": {
+            "normalised_return": episode0,
+            "normalised_return_sem": {
+                name: _sem_over_seeds(v) for name, v in episode0_seeds.items()
+            },
+            "aif_vs_exact": _band(exact_episode0, episode0["aif"]),
+            "bamcp_vs_exact": _band(exact_episode0, episode0["bamcp"]),
+        },
+        # (3) Descriptive: two belief *trajectories* over the whole block, not
+        # a policy against a bound. The exact arms buy no cross-episode
+        # information, so the block optimum is above both ends of the band.
+        "block": {
+            "normalised_return": block,
+            "normalised_return_sem": {
+                name: _sem_over_seeds(v) for name, v in block_seeds.items()
+            },
+            "mean_cumulative_reward": cumulative,
+            "exact_tie_break_spread": abs(exact_block[0] - exact_block[1]),
+            "aif_vs_exact_arm": _band(exact_block, block["aif"]),
+            "bamcp_vs_exact_arm": _band(exact_block, block["bamcp"]),
+        },
         "exact_solver": {
-            "max_nodes_expanded": exact_planner.max_nodes_expanded,
+            # Per tie-break arm: they follow different histories, so their
+            # trees differ in size even though their action values do not.
+            "max_nodes_expanded": {
+                name: p.max_nodes_expanded for name, p in exact_planners.items()
+            },
             "max_nodes_cap": args.max_nodes,
-            "n_plan_calls": exact_planner.n_plan_calls,
+            "n_plan_calls": {
+                name: p.n_plan_calls for name, p in exact_planners.items()
+            },
             "gamma": args.gamma,
         },
         "arms": {
-            "exact": _arm_summary(exact_result),
+            **{name: _arm_summary(result) for name, result in exact_results.items()},
             "aif": _arm_summary(aif_result, drop_planning_time=True),
             "bamcp": _arm_summary(bamcp_result),
         },
@@ -460,27 +600,53 @@ def main() -> None:
         json.dump(payload, f, indent=2)
 
     agreement = payload["action_agreement"]
+    ep0 = payload["episode0"]
+    blk = payload["block"]
+    lo_name, hi_name = exact_names
     print(f"\nSummary written to {args.output}", flush=True)
-    print(f"  normalised return  exact={returns['exact']:+.4f}  "
-          f"aif={returns['aif']:+.4f}  bamcp={returns['bamcp']:+.4f}", flush=True)
-    print(f"  return gap         aif-vs-exact={gap['aif_vs_exact']:+.4f}  "
-          f"bamcp-vs-exact={gap['bamcp_vs_exact']:+.4f}", flush=True)
-    print(f"  mean cumulative    exact={cumulative['exact']:+.4f}  "
-          f"aif={cumulative['aif']:+.4f}  bamcp={cumulative['bamcp']:+.4f}",
+    print("\n  [1] per-decision agreement — scored at a fixed belief, "
+          "invariant to ties", flush=True)
+    print(f"      aif action in the exact optimal set  "
+          f"{agreement['optimal_set_rate']:.3f} over "
+          f"{agreement['n_decisions']} decisions", flush=True)
+    print(f"      ... and is its lowest-index member    "
+          f"{agreement['lowest_index_match_rate']:.3f} "
+          f"(tie-break artifact, not suboptimality)", flush=True)
+    print(f"      mean action-value regret vs exact    "
+          f"{agreement['mean_value_regret']:.4f} "
+          f"(max {agreement['max_value_regret']:.4f})", flush=True)
+    print("\n  [2] episode-0 return — the tie-break-invariant bound "
+          "(all arms at the shared prior)", flush=True)
+    for name in (*exact_names, "aif", "bamcp"):
+        print(f"      {name:<20} {ep0['normalised_return'][name]:+.4f} "
+              f"± {ep0['normalised_return_sem'][name]:.4f} (sem over "
+              f"{args.n_seeds} seeds)", flush=True)
+    print(f"      aif gap {_format_band(ep0['aif_vs_exact'])}", flush=True)
+    print("      Read the gap against those standard errors: one episode per "
+          "seed is a thin sample, and this is the *only* slice where a value "
+          "gap is a bound at all.", flush=True)
+    print("\n  [3] block return — two belief TRAJECTORIES, not a bound; "
+          "the block optimum is above both", flush=True)
+    for name in (*exact_names, "aif", "bamcp"):
+        print(f"      {name:<20} {blk['normalised_return'][name]:+.4f} "
+              f"± {blk['normalised_return_sem'][name]:.4f}", flush=True)
+    print(f"      exact tie-break spread {blk['exact_tie_break_spread']:.4f} "
+          f"— both arms are exactly optimal per episode", flush=True)
+    print(f"      aif gap vs the band "
+          f"{_format_band(blk['aif_vs_exact_arm'])}", flush=True)
+    print(f"      mean cumulative reward  exact "
+          f"{cumulative[lo_name]:+.4f} / {cumulative[hi_name]:+.4f}   "
+          f"aif={cumulative['aif']:+.4f}   bamcp={cumulative['bamcp']:+.4f}",
           flush=True)
-    print(f"  action agreement   {agreement['rate']:.3f} over "
-          f"{agreement['n_decisions']} decisions "
-          f"(strict argmax {agreement['argmax_rate']:.3f})", flush=True)
-    print(f"  aif arm plan time  aif={agreement['aif_plan_time_s']:.1f}s + "
+    print(f"\n  aif arm plan time  aif={agreement['aif_plan_time_s']:.1f}s + "
           f"exact probe={agreement['exact_probe_time_s']:.1f}s "
           f"(the arm's planning_time_s is dropped: it is their sum)",
           flush=True)
-    print(f"  mean action-value regret vs exact: "
-          f"{agreement['mean_value_regret']:.4f} "
-          f"(max {agreement['max_value_regret']:.4f})", flush=True)
-    print(f"  exact solver       {exact_planner.max_nodes_expanded} nodes "
-          f"(cap {args.max_nodes}) over {exact_planner.n_plan_calls} decisions",
-          flush=True)
+    nodes = payload["exact_solver"]["max_nodes_expanded"]
+    print(f"  exact solver       {nodes[lo_name]} / {nodes[hi_name]} nodes "
+          f"(cap {args.max_nodes}) over "
+          f"{sum(payload['exact_solver']['n_plan_calls'].values())} decisions "
+          f"across the two tie-break arms", flush=True)
 
 
 if __name__ == "__main__":

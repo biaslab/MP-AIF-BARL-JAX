@@ -1,10 +1,11 @@
 """Exact finite-horizon Bayes-adaptive optimum by memoized expectimax.
 
-Reference point for the BA-RL slate: the *achievable* Bayes-adaptive value
-on a reduced instance, computed without approximation, so the gap between
-AIF-MP (or any sampled-model baseline) and the optimum is measurable
-rather than assumed. A solver has no lookahead knob, which is why this is
-also the cleanest lookahead-parity control available.
+Reference point for the BA-RL slate: the exact Bayes-adaptive value of the
+*episode* problem on a reduced instance, computed without search
+approximation, so the gap between AIF-MP (or any sampled-model baseline)
+and the per-decision optimum is measurable rather than assumed. A solver
+has no lookahead knob, which is why this is also the cleanest
+lookahead-parity control available.
 
 Why this terminates
 -------------------
@@ -39,9 +40,35 @@ float32 beliefs the experiment actually holds, which is the point of sharing
 the filter: switching the reference to float64 would make it exact for a
 problem no runner solves. So values carry ~float32 relative accuracy
 (~1e-7), and anything downstream that compares them must use a *relative*
-tolerance scaled to the value magnitude — see ``_AgreementProbe`` in
-``scripts/run_exact_reference.py``, where Factored Tiger's ±100 values put
-the float32 noise floor around 1e-5 in absolute terms.
+tolerance scaled to the value magnitude — see ``optimal_action_set`` below,
+where Factored Tiger's ±100 values put the float32 noise floor around 1e-5
+in absolute terms.
+
+Three approximations sit inside that "exact", all of them pruning or
+rounding rather than search truncation:
+
+1. **Observation pruning.** ``_node`` expands only the observation branches
+   whose predictive probability exceeds ``_Model.support_tol``, and weights
+   the survivors by ``p_i / sum(p over *all* candidates)`` — the dropped
+   mass is simply not counted, not redistributed over the survivors. So a
+   node's value is low by at most (pruned mass) x max|V|.
+2. **Candidate-set pruning.** ``_reachable_observations`` applies the same
+   tolerance to the per-channel likelihoods, so an (o, x, θ) cell below it
+   never becomes a candidate at all.
+3. **Belief-hash rounding.** ``_belief_key`` rounds beliefs to
+   ``key_decimals`` places before memoizing, perturbing values by
+   O(10**-key_decimals · max|reward|).
+
+(1) and (2) are derived from the reward scale rather than fixed in
+probability space, because a *fixed* probability tolerance is a 100x
+tighter value bound on door_code (±1) than on Factored Tiger (±100); see
+``_PRUNE_VALUE_BUDGET``. That holds the induced value error at or below the
+float32 noise the values already carry — ~1e-7 on door_code, ~1e-5 on
+Factored Tiger. (3) is deliberately *not* reward-scaled: its whole job is
+to absorb that same float32 noise so order-permuted histories collapse onto
+one node, and tightening it in step with the reward scale would break the
+collapse it exists for. Its value cost on Factored Tiger is therefore
+~1e-4, the largest of the three.
 
 Note that this filter is *factored*: it re-forms ``q(x, θ) = q(x) q(θ)`` at every
 predict step. On both reduced instances that costs nothing, because the
@@ -78,6 +105,22 @@ sharper q(θ) than this reference ever reaches. The block optimum would
 make that trade. Treat the returned value as the exact per-episode
 optimum, not as the Bayes-adaptive lifetime optimum.
 
+Ties — the tie-break is a block-level choice, not a formality
+-------------------------------------------------------------
+Optimal actions tie *structurally* on both instances, not by numerical
+accident: on door_code every probe station has the same value, because the
+posterior depends only on the multiset of probe results, and on Factored
+Tiger LISTEN_0 and LISTEN_1 tie under a symmetric prior. Every member of
+``optimal_action_set`` is exactly optimal **for the episode**, so
+``action_values`` and the returned ``value`` are tie-break-invariant.
+
+The *block* return is not. Which probe you visit decides which bit of θ you
+learn, and that carries into the next episode's prior — so two arms that
+are both exactly optimal at every decision can post different block
+returns. Hence ``tie_break``: running the arm under both rules brackets the
+tie-break spread instead of hiding it inside one arbitrary ``argmax``.
+Neither bound is the block optimum, which is above both (see Scope).
+
 Cost guard
 ----------
 The tree grows as ``(|A| · |O|)^depth``. ``max_nodes`` caps the number of
@@ -96,13 +139,28 @@ import numpy as np
 from learningpomdp.factors import FactorSpec, ThetaSpec, align_to_full_components
 from learningpomdp.inference.state_inference import bayesian_state_update
 
-# Below this, an observation / (x, θ) cell is treated as unreachable.
-_SUPPORT_TOL = 1e-9
-# A belief with more than 1 - _TERMINAL_TOL mass on absorbing states is
-# treated as absorbed (value 0). Mass strictly between the two bounds means
-# the observation channels failed to resolve termination, which would make
-# the backup silently wrong — so it raises instead.
-_TERMINAL_TOL = 1e-6
+# The two probability-space tolerances are quoted as the *value* error they
+# buy, then divided by the reward scale, because that is the quantity that
+# has to be comparable across benchmarks whose rewards differ 100x. Both
+# budgets are set so the induced error stays at or below the float32 noise
+# the shared filter already puts on the values (~1e-7 relative).
+#
+# Below `_PRUNE_VALUE_BUDGET / max|reward|`, an observation / (x, θ) cell is
+# treated as unreachable and its mass is dropped from the backup.
+_PRUNE_VALUE_BUDGET = 1e-7
+# A belief with more than 1 - `_TERMINAL_VALUE_BUDGET / max|reward|` mass on
+# absorbing states is treated as absorbed (value 0). Mass strictly between
+# the two bounds means the observation channels failed to resolve
+# termination, which would make the backup silently wrong — so it raises.
+_TERMINAL_VALUE_BUDGET = 1e-6
+# Floor on both: the shared filter returns analytically-zero cells as ~1e-12
+# round-off (its own `+ EPSILON` log floor), so a tolerance below this floor
+# would expand branches the filter itself cannot tell from impossible,
+# growing the tree without adding information.
+_PROBABILITY_FLOOR = 1e-9
+# Tie tolerance for `optimal_action_set`, relative to the node's largest
+# |value|.
+_TIE_REL_TOL = 1e-6
 # Default node cap. Deliberately small enough that a mis-sized instance
 # fails in seconds.
 DEFAULT_MAX_NODES = 200_000
@@ -110,6 +168,38 @@ DEFAULT_MAX_NODES = 200_000
 
 class NodeCapExceeded(RuntimeError):
     """The reachable-history tree exceeded the configured node cap."""
+
+
+def _probability_tol(value_budget: float, reward_scale: float) -> float:
+    """Probability tolerance buying ``value_budget`` in reward units."""
+    return max(_PROBABILITY_FLOOR, value_budget / reward_scale)
+
+
+def optimal_action_set(
+    action_values: np.ndarray, rel_tol: float = _TIE_REL_TOL
+) -> np.ndarray:
+    """Indices of the exactly-optimal actions at one node, ascending.
+
+    The single definition of "optimal action" shared by the planner's
+    tie-break and by the agreement probe in
+    ``scripts/run_exact_reference.py``, so the arm and the measurement
+    cannot disagree about what ties.
+
+    ``rel_tol`` is relative to the largest |value| at the node: the ties are
+    analytically exact (see the module docstring) but computed through the
+    runners' float32 filter, so an absolute threshold is meaningless across
+    benchmarks whose values differ by two orders of magnitude (door_code ±1,
+    Factored Tiger ±100) and can only under-count ties. The flip side is that
+    an action *selected* from this set is optimal to within
+    ``rel_tol · max|value|`` — 1e-6 on door_code, 1e-4 on Factored Tiger —
+    rather than in exact arithmetic. That is the same order as the float32
+    noise on the values themselves, and it is the price of a tie-break that
+    does not depend on which of two equal values round-off happened to
+    favour.
+    """
+    values = np.asarray(action_values, dtype=np.float64)
+    tol = rel_tol * max(1.0, float(np.abs(values).max()))
+    return np.nonzero(values >= values.max() - tol)[0]
 
 
 @dataclass(frozen=True)
@@ -175,6 +265,16 @@ class _Model:
             )
         self.reward_table = reward_table
 
+        # Reward scale of *this* instance, so the two pruning tolerances are
+        # a value budget rather than a bare probability — see the module
+        # docstring. Floored at 1.0 so a near-zero reward table cannot blow
+        # the tolerances up.
+        self.reward_scale = max(1.0, float(np.abs(reward_table).max()))
+        self.support_tol = _probability_tol(_PRUNE_VALUE_BUDGET, self.reward_scale)
+        self.terminal_tol = _probability_tol(
+            _TERMINAL_VALUE_BUDGET, self.reward_scale
+        )
+
         self.terminal_mask = np.zeros(self.n_states, dtype=bool)
         for s in terminal_states:
             self.terminal_mask[int(s)] = True
@@ -216,7 +316,7 @@ class _Model:
         self, lik: list[np.ndarray]
     ) -> list[tuple[int, ...]]:
         """Observation tuples with nonzero likelihood at some (x, θ) cell."""
-        supports = [m > _SUPPORT_TOL for m in lik]
+        supports = [m > self.support_tol for m in lik]
         found: set[tuple[int, ...]] = set()
         for cell in range(self.n_states * self.n_static):
             per_channel = [np.nonzero(s[:, cell])[0].tolist() for s in supports]
@@ -277,9 +377,9 @@ class _Solver:
 
         if model.has_terminal:
             terminal_mass = float(q_state_np[model.terminal_mask].sum())
-            if terminal_mass > 1.0 - _TERMINAL_TOL:
+            if terminal_mass > 1.0 - model.terminal_tol:
                 return 0.0, None
-            if terminal_mass > _TERMINAL_TOL:
+            if terminal_mass > model.terminal_tol:
                 raise ValueError(
                     f"belief carries {terminal_mass:.6g} mass on absorbing states "
                     "without resolving termination; the observation channels must "
@@ -317,8 +417,11 @@ class _Solver:
             if remaining > 1:
                 predicted = model.predict(q_state_np, q_static_np, action)
                 probs = model.lik_prod @ predicted
+                # Normalising by the full sum, not by the surviving branches:
+                # pruned mass is dropped rather than redistributed. See the
+                # module docstring's approximation (1).
                 total = probs.sum()
-                for i in np.nonzero(probs > _SUPPORT_TOL)[0]:
+                for i in np.nonzero(probs > model.support_tol)[0]:
                     q_state_child, q_static_child = bayesian_state_update(
                         q_state,
                         q_static,
@@ -383,12 +486,20 @@ class ExactBAPlanner:
     since a new episode starts from a different q(θ) and so has a disjoint
     reachable set.
 
-    ``horizon`` is taken as the number of decisions remaining, so callers
-    must drive this planner with the runner's ``clip_horizon=True`` and a
-    ``horizon`` at least ``max_steps``; then the runner's
-    ``min(horizon, max_steps - step)`` is exactly the remaining budget.
+    ``horizon`` is taken as the number of decisions *remaining*, which is a
+    contract the caller can get wrong silently: driven with a canonical
+    ``horizon`` shorter than ``max_steps``, the runner's
+    ``min(horizon, max_steps - step)`` hands over a constant lookahead and
+    this becomes a receding-horizon arm still labelled "exact". So
+    ``max_steps`` is required at construction and every ``plan()`` call
+    asserts ``horizon == max_steps - decisions taken this episode``, which
+    holds exactly under ``clip_horizon=True`` with ``horizon >= max_steps``.
+    A caller who genuinely wants a shorter exact lookahead says so by
+    constructing with the smaller ``max_steps``.
 
     Args:
+        max_steps: the runner's per-episode step budget. Enforced, not
+            assumed — see above.
         reward_table: ``(n_states, n_actions, n_static)`` expected immediate
             env reward. Optional — the RockSample / Factored Tiger runners
             already pass one into ``plan()``; the door_code runner does not,
@@ -402,23 +513,38 @@ class ExactBAPlanner:
             top of the approximation gap — flagged, not silently equalized.
         max_nodes: cap on expanded nodes per episode.
         key_decimals: belief-hash precision — see ``_belief_key``.
+        tie_break: which member of ``optimal_action_set`` to act on,
+            ``"lowest"`` or ``"highest"`` index. Every member is equally
+            optimal for the episode, so this cannot change ``action_values``
+            — but it can change the *block* return, because it decides which
+            part of θ gets learned first. See the module docstring's Ties
+            section; run both to bracket that spread.
     """
 
     def __init__(
         self,
+        max_steps: int,
         reward_table: np.ndarray | None = None,
         terminal_states: tuple[int, ...] = (),
         gamma: float = 1.0,
         max_nodes: int = DEFAULT_MAX_NODES,
         key_decimals: int = 6,
+        tie_break: str = "lowest",
     ) -> None:
+        if tie_break not in ("lowest", "highest"):
+            raise ValueError(
+                f"tie_break must be 'lowest' or 'highest', got {tie_break!r}"
+            )
+        self._max_steps = int(max_steps)
         self._reward_table = reward_table
         self._terminal_states = tuple(int(s) for s in terminal_states)
         self._gamma = float(gamma)
         self._max_nodes = int(max_nodes)
         self._key_decimals = int(key_decimals)
+        self._tie_break = tie_break
 
         self._solver: _Solver | None = None
+        self._decisions_this_episode = 0
 
         # Diagnostics consumed by scripts/run_exact_reference.py.
         self.last_action_values: np.ndarray | None = None
@@ -427,6 +553,7 @@ class ExactBAPlanner:
 
     def prepare_episode(self, q_static: jnp.ndarray, rng) -> None:
         self._solver = None
+        self._decisions_this_episode = 0
 
     def plan(
         self,
@@ -442,8 +569,22 @@ class ExactBAPlanner:
         b_factor_specs: tuple[FactorSpec, ...] | None = None,
         reward_table: np.ndarray | None = None,
     ) -> jnp.ndarray:
-        """One-hot at the exact optimal action. ``goal`` is ignored: the
-        reference optimizes env reward, not the AIF goal prior."""
+        """One-hot at an exact optimal action (``tie_break`` picks which).
+        ``goal`` is ignored: the reference optimizes env reward, not the AIF
+        goal prior."""
+        expected_horizon = self._max_steps - self._decisions_this_episode
+        if int(horizon) != expected_horizon:
+            raise ValueError(
+                f"ExactBAPlanner got horizon={int(horizon)} on decision "
+                f"{self._decisions_this_episode} of the episode, but the exact "
+                f"backup needs the remaining budget {expected_horizon} = "
+                f"max_steps({self._max_steps}) - decisions taken. Drive it with "
+                "clip_horizon=True and horizon >= max_steps, or construct it "
+                "with max_steps equal to the lookahead you want; otherwise "
+                "this is a receding-horizon arm, not an exact one."
+            )
+        self._decisions_this_episode += 1
+
         table = self._reward_table if self._reward_table is not None else reward_table
         if table is None:
             raise ValueError(
@@ -473,5 +614,6 @@ class ExactBAPlanner:
         n_actions = int(T.shape[-1])
         if solution.action_values is None:
             return jnp.ones(n_actions, dtype=jnp.float32) / n_actions
-        best = int(np.argmax(solution.action_values))
+        optimal = optimal_action_set(solution.action_values)
+        best = int(optimal[0] if self._tie_break == "lowest" else optimal[-1])
         return jnp.zeros(n_actions, dtype=jnp.float32).at[best].set(1.0)

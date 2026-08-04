@@ -588,12 +588,12 @@ stages:
   # Exact Bayes-adaptive reference on reduced door_code / Factored Tiger.
   # One stage per benchmark rather than a `matrix` cell: the two reduced
   # instances take different env flags. Each stage writes a single JSON
-  # holding all three arms (exact / aif / bamcp) plus the two headline
-  # numbers — the normalised-return gap and the per-decision
-  # action-agreement rate — so there is no per-planner fan-out and no plot
-  # stage. Outputs are per-benchmark cell dirs; if a figure is added later
-  # it must be their SIBLING (same DVC overlapping deps/outs constraint as
-  # plot_door_code_simscaling).
+  # holding all four arms (the two tie-break exact arms plus aif / bamcp)
+  # and, in reporting order, the per-decision action-agreement rate, the
+  # episode-0 value gap, and the descriptive block-return band — so there is
+  # no per-planner fan-out and no plot stage. Outputs are per-benchmark cell
+  # dirs; if a figure is added later it must be their SIBLING (same DVC
+  # overlapping deps/outs constraint as plot_door_code_simscaling).
   exact_reference_door_code:
     cmd: >-
       uv run python scripts/run_exact_reference.py
@@ -603,7 +603,7 @@ stages:
       --probe-noise ${env.probe_noise}
       --max-steps ${exact_reference.door_code.max_steps}
       --n-seeds ${exact_reference.n_seeds}
-      --n-episodes ${runner.n_episodes}
+      --n-episodes ${exact_reference.door_code.n_episodes}
       --seed ${runner.seed}
       --learn-on-failure ${runner.learn_on_failure}
       --gamma ${exact_reference.gamma}
@@ -638,7 +638,7 @@ stages:
       --bad-logit ${factored_tiger.env.bad_logit}
       --max-steps ${exact_reference.factored_tiger.max_steps}
       --n-seeds ${exact_reference.n_seeds}
-      --n-episodes ${factored_tiger.runner.n_episodes}
+      --n-episodes ${exact_reference.factored_tiger.n_episodes}
       --seed ${factored_tiger.runner.seed}
       --gamma ${exact_reference.gamma}
       --max-nodes ${exact_reference.max_nodes}
