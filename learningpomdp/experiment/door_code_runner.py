@@ -435,6 +435,20 @@ def _stack_metric(blocks: list[BlockResult], attr: str, dtype) -> np.ndarray:
 _IDENTIFY_THRESHOLD = 0.9
 
 
+def _survival_quantile(
+    fraction_by_episode: list[float], q: float,
+) -> float | None:
+    """First episode index at which the crossing fraction reaches `q`.
+
+    None when the fraction never reaches `q` within the budget, i.e. the
+    quantile is right-censored at the episode budget.
+    """
+    for k, frac in enumerate(fraction_by_episode):
+        if frac >= q:
+            return float(k)
+    return None
+
+
 def episodes_to_identify(
     posterior_mass_true: np.ndarray,
     threshold: float = _IDENTIFY_THRESHOLD,
@@ -443,9 +457,30 @@ def episodes_to_identify(
     on the true theta is >= threshold. Seeds that never cross the
     threshold contribute NaN.
 
-    Returned medians / IQR are computed over the seeds that crossed; the
-    `fraction_identified` field reports what share of seeds did cross
-    within the budget.
+    Two families of summary come out of the same first-crossing times:
+
+    `median` / `p25` / `p75` are **conditional on crossing** — computed
+    over the seeds that crossed, with `fraction_identified` reporting
+    what share those were. Comparing them across methods compares
+    different subpopulations of blocks whenever the crossing fractions
+    differ, so they are kept for backward compatibility (the figures read
+    them) but are not the primary statistic.
+
+    `fraction_identified_by_episode` / `censored_median` /
+    `censored_p25` / `censored_p75` treat non-crossing seeds as
+    right-censored at the episode budget instead of dropping them.
+    `fraction_identified_by_episode[k]` is the share of all seeds that
+    have crossed by episode index k (a survival curve, complement of
+    S(k)); the censored quantiles are the first index where that curve
+    reaches 0.25 / 0.5 / 0.75, and are None when it never does — which is
+    the honest answer for a method that identifies fewer than half its
+    blocks within the budget.
+
+    Censoring here is purely administrative and common to every seed (the
+    episode budget), and it happens after every observed event, so the
+    Kaplan-Meier product-limit estimator of S coincides exactly with
+    1 - ECDF of the first-crossing times; no product-limit loop is
+    needed and none is used.
     """
     crossed = posterior_mass_true >= threshold
     n_episodes = posterior_mass_true.shape[1]
@@ -460,6 +495,10 @@ def episodes_to_identify(
         median = None
         p25 = None
         p75 = None
+    ever = first_idx >= 0
+    fraction_by_episode = [
+        float((ever & (first_idx <= k)).mean()) for k in range(n_episodes)
+    ]
     return {
         "threshold": threshold,
         "n_episodes_budget": int(n_episodes),
@@ -467,7 +506,11 @@ def episodes_to_identify(
         "median": median,
         "p25": p25,
         "p75": p75,
-        "fraction_identified": float((first_idx >= 0).mean()),
+        "fraction_identified": float(ever.mean()),
+        "fraction_identified_by_episode": fraction_by_episode,
+        "censored_median": _survival_quantile(fraction_by_episode, 0.5),
+        "censored_p25": _survival_quantile(fraction_by_episode, 0.25),
+        "censored_p75": _survival_quantile(fraction_by_episode, 0.75),
     }
 
 
