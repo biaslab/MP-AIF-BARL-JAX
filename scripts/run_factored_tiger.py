@@ -110,10 +110,15 @@ def _build_planner_factory(args):
             args.bamcp_ucb_c, args.bamcp_gamma, args.seed,
         )
     if args.planner == "ids":
+        # IDS's own depth and rollout seed (not the BAMCP arm's) so its
+        # Monte-Carlo noise is independent.
         return partial(
             _make_ids,
-            args.ids_bamcp_n_simulations, args.bamcp_depth,
-            args.bamcp_ucb_c, args.bamcp_gamma, args.seed, args.ids_epsilon_info,
+            args.ids_bamcp_n_simulations,
+            args.bamcp_depth if args.ids_bamcp_depth is None
+            else args.ids_bamcp_depth,
+            args.bamcp_ucb_c, args.bamcp_gamma, args.ids_rollout_seed,
+            args.ids_epsilon_info,
         )
     raise ValueError(f"unknown planner: {args.planner}")
 
@@ -172,6 +177,16 @@ def main() -> None:
     parser.add_argument("--bamcp-gamma", type=float, default=0.99)
     parser.add_argument("--boss-n-samples", type=int, default=4)
     parser.add_argument("--ids-bamcp-n-simulations", type=int, default=1024)
+    parser.add_argument(
+        "--ids-bamcp-depth", type=int, default=None,
+        help="tree+rollout depth of IDS's own BAMCP instance; defaults to "
+             "--bamcp-depth",
+    )
+    parser.add_argument(
+        "--ids-rollout-seed", type=int, default=1000003,
+        help="RNG seed for IDS's own BAMCP instance; deliberately != --seed "
+             "so IDS's Monte-Carlo noise is independent of the BAMCP arm's",
+    )
     parser.add_argument("--ids-epsilon-info", type=float, default=1.0e-6)
 
     parser.add_argument(

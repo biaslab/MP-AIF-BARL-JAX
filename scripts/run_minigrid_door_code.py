@@ -113,13 +113,18 @@ def _build_planner(args, K: int, M: int, L: int, n_states: int):
             resample_theta_per_sim=False,
         )
     if args.planner == "ids":
+        # IDS's BAMCP gets IDS's OWN depth and rollout seed so its
+        # Monte-Carlo noise is independent of the BAMCP arm's.
         return IDSPlanner(
             bamcp=BAMCPPlanner(
                 n_simulations=args.ids_bamcp_n_simulations,
-                depth=args.bamcp_depth,
+                depth=(
+                    args.bamcp_depth if args.ids_bamcp_depth is None
+                    else args.ids_bamcp_depth
+                ),
                 ucb_c=args.bamcp_ucb_c,
                 gamma=args.bamcp_gamma,
-                rollout_seed=args.seed,
+                rollout_seed=args.ids_rollout_seed,
                 resample_theta_per_sim=True,
             ),
             epsilon_info=args.ids_epsilon_info,
@@ -167,8 +172,18 @@ def main() -> None:
         help="BAMCP simulations used by IDS as its Q oracle",
     )
     parser.add_argument(
+        "--ids-bamcp-depth", type=int, default=None,
+        help="tree+rollout depth of IDS's own BAMCP instance; defaults to "
+             "--bamcp-depth",
+    )
+    parser.add_argument(
+        "--ids-rollout-seed", type=int, default=1000003,
+        help="RNG seed for IDS's own BAMCP instance; deliberately != --seed "
+             "so IDS's Monte-Carlo noise is independent of the BAMCP arm's",
+    )
+    parser.add_argument(
         "--ids-epsilon-info", type=float, default=1.0e-6,
-        help="ε regulariser in the IDS information ratio Δ²/(I+ε)",
+        help="ε regulariser in the IDS information ratio Δ(π)²/(I(π)+ε)",
     )
 
     # ---- Environment ----

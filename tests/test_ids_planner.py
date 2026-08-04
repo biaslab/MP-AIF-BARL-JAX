@@ -20,7 +20,10 @@ from learningpomdp.environments.door_code import DoorCodeEnv
 from learningpomdp.experiment.door_code_runner import run_outer_loop
 from learningpomdp.factors import FactorSpec, ThetaSpec
 from learningpomdp.planning.bamcp_planner import BAMCPPlanner
-from learningpomdp.planning.ids_planner import IDSPlanner
+from learningpomdp.planning.ids_planner import (
+    IDSPlanner,
+    _min_information_ratio_policy,
+)
 
 
 def _make_ids(n_simulations: int = 64, depth: int = 4, seed: int = 0) -> IDSPlanner:
@@ -209,3 +212,137 @@ def test_run_outer_loop_with_ids() -> None:
         show_progress=False,
     )
     assert result.success.shape == (2, 3)
+
+
+# --- Stochastic-policy IDS ---------------------------------------------------
+#
+# The selection rule is now the stochastic-policy IDS of Russo & Van Roy
+# 2018: minimise Δ(π)²/I(π) over the simplex, whose optimum always has
+# support size <= 2. The previous deterministic argmin over single actions
+# made IDS a thin relabelling of BAMCP's argmax-Q whenever the info term
+# was flat, which is why its published row matched BAMCP's to two decimals.
+
+
+def test_returned_policy_is_a_valid_distribution_with_support_at_most_two() -> None:
+    """Support <= 2 is not a heuristic restriction here — it is where the
+    exact optimum of the ratio lives — so it is safe to assert."""
+    delta = np.array([0.0, 0.4, 0.9, 1.5])
+    denom = np.array([1e-6, 0.5, 2.0, 0.05])
+    pi = _min_information_ratio_policy(delta, denom)
+    assert pi.shape == delta.shape
+    assert np.all(pi >= -1e-12)
+    assert pi.sum() == pytest.approx(1.0)
+    assert np.count_nonzero(pi > 1e-9) <= 2, f"support too large: {pi}"
+
+
+def test_zero_info_collapses_to_the_greedy_one_hot() -> None:
+    """With I(a) == 0 everywhere the ratio is Δ²/ε, minimised at Δ == 0.
+    That must be a pure action — mixing in a positive-Δ action can only
+    raise the numerator without raising the denominator."""
+    delta = np.array([1.2, 0.0, 0.7])
+    denom = np.full(3, 1e-6)
+    pi = _min_information_ratio_policy(delta, denom)
+    expected = np.array([0.0, 1.0, 0.0])
+    np.testing.assert_allclose(pi, expected, atol=1e-9)
+
+
+def test_mixes_when_mixing_beats_both_pure_actions() -> None:
+    """The load-bearing behavioural difference from the old argmin.
+
+    Every action carries strictly positive regret here, which is the
+    regime where the ratio genuinely trades off: action 0 is nearly greedy
+    but uninformative, action 1 is costly but very informative, and a
+    mixture buys most of action 1's information for a fraction of its
+    regret. The old deterministic argmin could only ever return one of the
+    two corners.
+    """
+    delta = np.array([0.10, 1.00])
+    denom = np.array([1e-6, 10.0])
+    pi = _min_information_ratio_policy(delta, denom)
+    ratio_mix = (pi @ delta) ** 2 / (pi @ denom)
+    ratio_pure_0 = delta[0] ** 2 / denom[0]
+    ratio_pure_1 = delta[1] ** 2 / denom[1]
+    assert ratio_mix <= min(ratio_pure_0, ratio_pure_1) + 1e-12, (
+        f"mixture {pi} (ratio {ratio_mix}) is worse than the best pure "
+        f"action (ratios {ratio_pure_0}, {ratio_pure_1})"
+    )
+    assert np.count_nonzero(pi > 1e-9) == 2, (
+        f"expected a genuine two-atom policy in the trade-off regime, "
+        f"got {pi}"
+    )
+
+
+def test_policy_is_never_worse_than_any_pure_action() -> None:
+    """Randomised check of the optimality claim: the returned π must beat
+    (or tie) every one-hot, on many random (Δ, I) draws."""
+    rng = np.random.default_rng(0)
+    for _ in range(200):
+        n = int(rng.integers(2, 8))
+        delta = np.abs(rng.normal(size=n))
+        delta[int(rng.integers(0, n))] = 0.0 if rng.random() < 0.3 else delta[0]
+        denom = np.abs(rng.normal(size=n)) + 1e-6
+        pi = _min_information_ratio_policy(delta, denom)
+        best_ratio = (pi @ delta) ** 2 / (pi @ denom)
+        pure_ratios = (delta ** 2) / denom
+        assert best_ratio <= pure_ratios.min() + 1e-9, (
+            f"π={pi} ratio={best_ratio} worse than best pure "
+            f"{pure_ratios.min()} (delta={delta}, denom={denom})"
+        )
+
+
+def test_plan_returns_normalised_distribution_on_door_code() -> None:
+    """End-to-end shape/normalisation contract through the real planner."""
+    env = DoorCodeEnv(K=3, probe_noise=0.2)
+    T, B_list, goal = _door_code_args(env)
+    q_state = jnp.zeros(env.n_states, dtype=jnp.float32).at[env._START].set(1.0)
+    q_static = jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static
+    ids = _make_ids(n_simulations=64, depth=4)
+    dist = np.asarray(ids.plan(
+        q_state, q_static, T, B_list, goal, horizon=4,
+        theta_mask=env.get_modality_registry().theta_dependent_mask,
+        theta_spec=env.theta_spec,
+        t_factor_spec=env.t_factor_spec,
+        b_factor_specs=env.b_factor_specs,
+    ), dtype=np.float64)
+    assert dist.shape == (env.n_actions,)
+    assert np.all(dist >= -1e-6)
+    assert dist.sum() == pytest.approx(1.0, abs=1e-5)
+
+
+def test_independent_rollout_seed_decorrelates_ids_from_bamcp() -> None:
+    """IDS constructed with its own rollout_seed must not reproduce the
+    BAMCP arm's tree. This is the mechanical half of reviewer item 9 — a
+    shared seed made the two arms one data point."""
+    env = DoorCodeEnv(K=3, probe_noise=0.2)
+    T, B_list, goal = _door_code_args(env)
+    q_state = jnp.zeros(env.n_states, dtype=jnp.float32).at[env._START].set(1.0)
+    q_static = jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static
+
+    shared = BAMCPPlanner(
+        n_simulations=256, depth=4, rollout_seed=0, resample_theta_per_sim=True,
+    )
+    independent = BAMCPPlanner(
+        n_simulations=256, depth=4, rollout_seed=1000003,
+        resample_theta_per_sim=True,
+    )
+    q_shared, _ = shared.plan(
+        q_state, q_static, T, B_list, goal, horizon=4, return_q_values=True,
+    )
+    q_independent, _ = independent.plan(
+        q_state, q_static, T, B_list, goal, horizon=4, return_q_values=True,
+    )
+    assert not np.allclose(
+        np.asarray(q_shared), np.asarray(q_independent), atol=1e-6,
+    ), "distinct rollout_seed produced an identical Q estimate"
+
+
+def test_prepare_block_forwards_to_the_composed_bamcp() -> None:
+    """IDS must forward block boundaries, or its BAMCP's rollout Q-hat
+    would outlive the theta_true it was learned under."""
+    ids = _make_ids(n_simulations=16, depth=4)
+    ids._bamcp.rollout_policy = "eps_greedy_q"
+    ids._bamcp._q_rollout = np.zeros((3, 3), dtype=np.float64)
+    ids.prepare_block(
+        jnp.ones(6, dtype=jnp.float32) / 6, np.random.default_rng(0),
+    )
+    assert ids._bamcp._q_rollout is None

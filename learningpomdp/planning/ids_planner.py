@@ -1,25 +1,55 @@
 """Information-Directed Sampling (IDS) for the parametric BA-POMDP.
 
 Russo & Van Roy 2018 (bandit IDS); Lu & Van Roy 2019 (RL-IDS).
-Information-theoretic exploration: pick the action minimising the
-information ratio ``Δ(a)² / I(a)``, where ``Δ(a) = max_a' Q(a') - Q(a)``
-is the regret proxy and ``I(a) = E_{o ~ p(o|a)}[KL(q(θ|o,a) || q(θ))]``
-is the expected information gain about θ from observing the action's
-outcome.
+Information-theoretic exploration: minimise the information ratio
+``Δ(π)² / I(π)`` over action *distributions* π, where
+``Δ(a) = max_a' Q(a') - Q(a)`` is the regret proxy and
+``I(a) = E_{o ~ p(o|a)}[KL(q(θ|o,a) || q(θ))]`` is the expected
+information gain about θ from observing the action's outcome, both
+extended affinely to distributions (``Δ(π) = Σ_a π_a Δ(a)``,
+``I(π) = Σ_a π_a I(a)``).
 
 IDS is the canonical non-AIF baseline that explicitly optimises
 information gain — making it the methodological foil for AIF's
 epistemic-value term. Posterior-sampling baselines (PSRL, BAMCP, BOSS)
 explore via random θ samples; IDS exploits info gain directly.
 
-This planner reuses BAMCPPlanner for the Q(a) estimate (BAMCP already
-marginalises T over q(θ) at the root, which is the right pragmatic
-target). I(a) is computed in closed form by enumerating joint
-observations over θ-dependent channels.
+Action selection is the *stochastic-policy* IDS of Russo & Van Roy 2018:
+the information ratio is minimised over the full simplex, and because
+the objective is a ratio of a convex quadratic to an affine function
+the optimum is always attained by a distribution with support size at
+most two, so scanning action pairs is exact rather than a heuristic
+restriction. `plan()` therefore returns that (generally non-degenerate)
+distribution, not a one-hot. This matters for evidential independence:
+the earlier deterministic ``argmin`` over single actions made IDS's
+selection rule a thin wrapper over BAMCP's argmax-Q whenever the info
+term was flat, so its results carried no information beyond BAMCP's.
 
-Action selection is deterministic argmin over the ratio (Lu & Van Roy
-2019 RL convention). The variant ``Δ² − λI`` and Russo–Van Roy 2018's
-randomised 2-action support are deliberate omissions; add only if
+Q(a) still comes from a composed BAMCPPlanner (BAMCP already
+marginalises T over q(θ) at the root, which is the right pragmatic
+target), but that instance is IDS's *own*, with its own depth and its
+own ``rollout_seed``, so IDS's Monte-Carlo noise is independent of the
+BAMCP arm's rather than literally the same tree. I(a) is computed in
+closed form by enumerating joint observations over θ-dependent channels.
+
+Remaining deviation from the literature, and why it stays: I(a) here
+measures information about **θ** rather than about the optimal action
+``a*`` (Russo & Van Roy's ``I(a*; o)``). This is not a shortcut we could
+cheaply remove — ``I(a*; o)`` requires a posterior over the identity of
+the optimal action, which in a Bayes-adaptive POMDP means solving the
+planning problem under every θ in the support to know which action each
+θ makes optimal, i.e. exactly the intractable computation the whole
+sample-based slate exists to avoid. Substituting information about θ is
+also the *right* substitution for this benchmark family: θ is the only
+persistent latent, ``a*`` is a deterministic function of θ given the
+env, and the door-code / RockSample / Tiger reward structures make
+identifying θ both necessary and sufficient for acting optimally, so
+``I(θ; o)`` and ``I(a*; o)`` are driven by the same observations and
+ordered the same way across actions. The substitution is therefore
+conservative for the comparison we draw: it can only make IDS explore
+more thoroughly than ``a*``-targeted IDS would, never less.
+
+The variant ``Δ² − λI`` remains a deliberate omission; add only if
 reviewers ask.
 """
 
@@ -68,17 +98,69 @@ def _align_full_components_np(
     return arr.transpose(full_perm).reshape(full_shape)
 
 
+def _min_information_ratio_policy(
+    delta: np.ndarray, denom: np.ndarray,
+) -> np.ndarray:
+    """Minimise ``Δ(π)²/I(π)`` over the simplex; return the minimiser.
+
+    ``delta`` is the per-action regret proxy (≥ 0) and ``denom`` the
+    per-action information gain already regularised by ε (> 0). Both
+    ``Δ(π)`` and ``I(π)`` are affine in π, so the objective is a ratio of
+    a convex quadratic to a positive affine function; its minimum over
+    the simplex is attained at a point with support size ≤ 2 (Russo & Van
+    Roy 2018). Scanning the ``O(n²)`` pairs is therefore exact.
+
+    Within a pair ``(a, b)`` the objective along
+    ``π = α·e_a + (1-α)·e_b`` is ``f(α) = d(α)²/i(α)`` with ``d``, ``i``
+    affine. ``f'`` vanishes where ``d(α) = 0`` (unreachable in (0,1)
+    since ``d ≥ 0``) or where ``2·d'·i(α) = d(α)·i'``, which is affine in
+    α and so has at most one root. Evaluating that root together with the
+    two endpoints is exact, and taking the running minimum handles the
+    case where the stationary point is a maximum.
+    """
+    n_actions = delta.shape[0]
+    best_ratio = np.inf
+    best_pi = np.zeros(n_actions, dtype=np.float64)
+    best_pi[int(np.argmin(delta))] = 1.0
+
+    for a in range(n_actions):
+        for b in range(a, n_actions):
+            d_slope = delta[a] - delta[b]
+            i_slope = denom[a] - denom[b]
+            alphas = [0.0, 1.0]
+            if d_slope != 0.0 and i_slope != 0.0:
+                root = (
+                    delta[b] * i_slope - 2.0 * d_slope * denom[b]
+                ) / (d_slope * i_slope)
+                if 0.0 < root < 1.0:
+                    alphas.append(root)
+            for alpha in alphas:
+                d = alpha * delta[a] + (1.0 - alpha) * delta[b]
+                i = alpha * denom[a] + (1.0 - alpha) * denom[b]
+                ratio = (d * d) / i
+                if ratio < best_ratio - 1e-15:
+                    best_ratio = ratio
+                    best_pi = np.zeros(n_actions, dtype=np.float64)
+                    best_pi[a] += alpha
+                    best_pi[b] += 1.0 - alpha
+    return best_pi
+
+
 class IDSPlanner:
-    """IDS planner: deterministic argmin over Δ²/(I+ε).
+    """IDS planner: stochastic policy minimising Δ(π)²/(I(π)+ε).
 
     Args:
         bamcp: BAMCPPlanner instance used as the Q-value oracle. It
             must accept ``return_q_values=True`` (added by this
             milestone). All BAMCP knobs (n_simulations, depth, ucb_c,
-            gamma) are inherited from this instance.
+            gamma, rollout_seed) are inherited from this instance —
+            construct it with IDS's own ``ids_bamcp_depth`` and
+            ``ids_rollout_seed`` rather than sharing the BAMCP arm's, or
+            IDS reports the same tree twice.
         epsilon_info: ε in the information ratio. With ε > 0 the ratio
-            is finite when ``I(a) = 0``; argmin then reduces to
-            Q-greedy in the all-zero-info limit. Default 1e-6.
+            is finite when ``I(a) = 0``; the minimiser then reduces to
+            the Q-greedy one-hot in the all-zero-info limit. Default
+            1e-6.
     """
 
     def __init__(
@@ -89,7 +171,7 @@ class IDSPlanner:
         self._bamcp = bamcp
         self.epsilon_info = float(epsilon_info)
 
-    # ----- runner hook (IDS is stateless across episodes) -----
+    # ----- runner hooks (IDS is stateless; forward to its BAMCP) -----
 
     def prepare_episode(
         self,
@@ -99,6 +181,13 @@ class IDSPlanner:
     ) -> None:
         # No persistent state. Forward to BAMCP in case it grows one.
         self._bamcp.prepare_episode(q_static, rng)
+
+    def prepare_block(
+        self, q_static: jnp.ndarray, rng: np.random.Generator,
+    ) -> None:
+        # Forward the block boundary so the composed BAMCP resets its
+        # rollout Q-hat (a no-op under the default uniform rollout).
+        self._bamcp.prepare_block(q_static, rng)
 
     # ----- main planning -----
 
@@ -143,13 +232,14 @@ class IDSPlanner:
             b_factor_specs=b_factor_specs,
         )
 
-        # (c) Information ratio + argmin.
+        # (c) Minimise the information ratio over 2-sparse distributions.
+        # NOTE: the runners select actions with argmax when
+        # deterministic=True (their default), which collapses a
+        # two-atom π to its heavier atom. Pass --stochastic to sample
+        # from π and get the actual stochastic-IDS behaviour.
         delta = q_values.max() - q_values
-        ratio = (delta ** 2) / (info_gain + self.epsilon_info)
-        a_star = int(np.argmin(ratio))
-
-        dist = np.zeros(n_actions, dtype=np.float64)
-        dist[a_star] = 1.0
+        denom = info_gain + self.epsilon_info
+        dist = _min_information_ratio_policy(delta, denom)
         return jnp.asarray(dist, dtype=jnp.float32)
 
     # ----- info-gain computation -----
