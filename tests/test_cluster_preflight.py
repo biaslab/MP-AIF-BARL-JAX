@@ -91,3 +91,33 @@ def test_every_canonical_stage_declares_both_partitions() -> None:
     ]:
         slate = pf.planner_slate(stages[stage])
         assert pf.required_partitions(slate) == {"gpu", "cpu"}, stage
+
+
+def test_deferred_stage_is_skipped_but_never_silent(monkeypatch, capsys) -> None:
+    """A stage deferred on cost grounds must not fail the gate, and must
+    still be printed. Silence is the failure mode that matters: an
+    overnight submit that quietly omits a stage reads as a complete run.
+    """
+    monkeypatch.setitem(pf.DEFERRED, "door_code", "test reason 12345")
+    assert pf.main() == 0
+    out = capsys.readouterr().out
+    assert "DEFERRED door_code" in out
+    assert "test reason 12345" in out
+    assert "deferred by choice" in out
+    # It must NOT be reported as submittable.
+    assert "ok       door_code  (" not in out
+
+
+def test_deferred_is_not_pending(monkeypatch, capsys) -> None:
+    """DEFERRED and PENDING must stay distinct. PENDING means 'someone is
+    landing this, delete the entry when they do'; DEFERRED means 'we chose
+    not to spend the SBU'. Collapsing them invites a future reader to
+    'fix' a deferral by wiring a stage that costs 46% of the budget.
+    """
+    assert not set(pf.DEFERRED) & set(pf.PENDING), (
+        "a stage cannot be both awaiting wiring and deliberately unwired"
+    )
+    # Every deferral states its cost, so the decision can be revisited
+    # with numbers rather than re-derived from scratch.
+    for stage, reason in pf.DEFERRED.items():
+        assert "SBU" in reason, f"{stage}: deferral reason states no cost"
