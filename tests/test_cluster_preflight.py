@@ -32,6 +32,27 @@ def _load_preflight():
 pf = _load_preflight()
 
 
+def _synthetic_tree(tmp_path, monkeypatch, *, stages, scripts, submit_all) -> None:
+    """Point preflight at a throwaway repo tree.
+
+    The canonical-stage floor and the three exemption maps are cleared:
+    none of them is what the synthetic-tree tests exercise, and leaving
+    them on would make every such tree fail for the wrong reason.
+    """
+    cluster = tmp_path / "cluster"
+    cluster.mkdir(exist_ok=True)
+    (cluster / "submit_all.sh").write_text(submit_all)
+    for name in scripts:
+        (cluster / name).write_text("#!/usr/bin/env bash\n")
+    monkeypatch.setattr(pf, "REPO", tmp_path)
+    monkeypatch.setattr(pf, "CLUSTER", cluster)
+    monkeypatch.setattr(pf, "load_stages", lambda: stages)
+    monkeypatch.setattr(pf, "CANONICAL_STAGES", frozenset())
+    monkeypatch.setattr(pf, "LOCAL_ONLY", set())
+    monkeypatch.setattr(pf, "PENDING", {})
+    monkeypatch.setattr(pf, "DEFERRED", {})
+
+
 def test_repo_passes_its_own_gate(capsys) -> None:
     """The committed tree must be submittable, or submit_all aborts."""
     assert pf.main() == 0
@@ -85,10 +106,7 @@ def test_every_canonical_stage_declares_both_partitions() -> None:
     """Guards the structural GPU/CPU split: each canonical benchmark runs
     JAX and NumPy planners, so each needs two submit scripts."""
     stages = pf.load_stages()
-    for stage in [
-        "door_code", "minigrid_door_code", "rock_sample",
-        "rock_sample_kscaling", "factored_tiger",
-    ]:
+    for stage in sorted(pf.CANONICAL_STAGES):
         slate = pf.planner_slate(stages[stage])
         assert pf.required_partitions(slate) == {"gpu", "cpu"}, stage
 
@@ -121,3 +139,128 @@ def test_deferred_is_not_pending(monkeypatch, capsys) -> None:
     # with numbers rather than re-derived from scratch.
     for stage, reason in pf.DEFERRED.items():
         assert "SBU" in reason, f"{stage}: deferral reason states no cost"
+
+
+# --- negative path -------------------------------------------------------
+# Every test above asserts the gate PASSES. A gate that cannot be shown to
+# fail is not a gate, and two fail-open holes (an unclassified planner name
+# and an empty stage list, both reported "preflight OK", rc 0) survived
+# precisely because nothing here asserted main() == 1.
+
+
+def test_missing_submit_script_fails_the_gate(monkeypatch, capsys) -> None:
+    """A stage with no submit script at all must block a submit run."""
+    stages = pf.load_stages()
+    stages["ghost_benchmark"] = {"foreach": {"aif": {}, "bamcp": {}}}
+    monkeypatch.setattr(pf, "load_stages", lambda: stages)
+
+    assert pf.main() == 1
+    captured = capsys.readouterr()
+    assert "MISSING  ghost_benchmark" in captured.out
+    assert "preflight FAILED" in captured.err
+
+
+def test_unwired_script_fails_the_gate(tmp_path, monkeypatch, capsys) -> None:
+    """A submit script that exists but is never called is the original
+    door_code_simscaling failure: shards no one ever submits."""
+    _synthetic_tree(
+        tmp_path, monkeypatch,
+        stages={"ghost": {"foreach": {"aif": {}}}},
+        scripts=["submit_ghost.sh"],
+        submit_all="collect other cluster/submit_other.sh\n",
+    )
+
+    assert pf.main() == 1
+    captured = capsys.readouterr()
+    assert "UNWIRED  ghost" in captured.out
+    assert "ok       ghost" not in captured.out
+    assert "preflight FAILED" in captured.err
+
+
+def test_unclassified_planner_fails_closed(tmp_path, monkeypatch, capsys) -> None:
+    """An unrecognized planner name must be a hard problem.
+
+    It used to yield an empty requirement set, which made the per-partition
+    loop a no-op and landed the stage in `ok` — so a stage whose script
+    submit_all.sh never calls reported "preflight OK" with rc 0. New
+    planner names arrive with every new baseline, so this path is live.
+    """
+    with pytest.raises(ValueError, match="brand_new_planner"):
+        pf.required_partitions({"aif", "brand_new_planner"})
+
+    _synthetic_tree(
+        tmp_path, monkeypatch,
+        stages={"ghost": {"foreach": {"brand_new_planner": {}}}},
+        scripts=["submit_ghost.sh"],
+        submit_all="collect other cluster/submit_other.sh\n",
+    )
+
+    assert pf.main() == 1
+    captured = capsys.readouterr()
+    assert "UNKNOWN  ghost" in captured.out
+    assert "ok       ghost" not in captured.out
+
+
+def test_no_run_stages_cannot_report_ok(monkeypatch, capsys) -> None:
+    """The floor: an empty stage list printed "all 0 run-stages are
+    submittable" and passed, so a truncated or misparsed dvc.yaml read as
+    a clean bill of health."""
+    monkeypatch.setattr(pf, "load_stages", lambda: {})
+    monkeypatch.setattr(pf, "LOCAL_ONLY", set())
+    monkeypatch.setattr(pf, "PENDING", {})
+    monkeypatch.setattr(pf, "DEFERRED", {})
+
+    assert pf.main() == 1
+    captured = capsys.readouterr()
+    assert "NOSTAGE  door_code" in captured.out
+    assert "run-stages are submittable" not in captured.out
+
+
+def test_typo_in_an_exemption_map_fails_the_gate(monkeypatch, capsys) -> None:
+    """A misspelled key is worse than no key: the name it meant to write
+    stays unexempted *and* unchecked, and the branch is dead."""
+    monkeypatch.setattr(pf, "LOCAL_ONLY", pf.LOCAL_ONLY | {"rock_sample_vis"})
+
+    assert pf.main() == 1
+    assert "BADKEY   rock_sample_vis" in capsys.readouterr().out
+
+
+def test_forward_refs_are_narrow_and_loud(capsys) -> None:
+    """The one escape hatch from the key check: a stage whose dvc.yaml
+    entry lands in another in-flight PR. Each entry must be in use, must
+    still be unresolved, and must be printed."""
+    used = set(pf.LOCAL_ONLY) | set(pf.PENDING) | set(pf.DEFERRED)
+    assert set(pf.FORWARD_REFS) <= used, "forward ref exempts nothing"
+
+    landed = set(pf.FORWARD_REFS) & set(pf.load_stages())
+    assert not landed, (
+        f"forward reference(s) have landed, drop them from FORWARD_REFS so "
+        f"the key check covers them again: {sorted(landed)}"
+    )
+
+    assert pf.main() == 0
+    out = capsys.readouterr().out
+    for key in pf.FORWARD_REFS:
+        assert f"FORWARD  {key}" in out
+
+
+def test_pending_softens_a_partially_landed_script_pair(
+    tmp_path, monkeypatch, capsys,
+) -> None:
+    """PENDING gaps are warnings, not blockers — including after an owner
+    lands one script of a required pair. Only the zero-scripts case was
+    softened, so a half-landed pair flipped the gate to hard-fail and
+    blocked the whole overnight submit."""
+    _synthetic_tree(
+        tmp_path, monkeypatch,
+        stages={"ghost": {"foreach": {"aif": {}, "bamcp": {}}}},
+        scripts=["submit_ghost.sh"],
+        submit_all="collect ghost cluster/submit_ghost.sh\n",
+    )
+    monkeypatch.setitem(pf.PENDING, "ghost", "cpu script lands in PR 99")
+
+    assert pf.main() == 0
+    captured = capsys.readouterr()
+    assert "PENDING  MISSING  ghost" in captured.out
+    assert "cpu script lands in PR 99" in captured.out
+    assert "ghost" in captured.err  # named in the skip warning

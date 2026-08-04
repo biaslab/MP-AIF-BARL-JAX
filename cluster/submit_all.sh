@@ -96,7 +96,13 @@ for entry in "${ABLATIONS[@]}"; do
         rm -f "$tmp"
         continue
     fi
-    ajids="$(grep -oE "aggregate [0-9]+" "$tmp" | awk '{print $2}' | paste -sd, -)"
+    # `|| true` is load-bearing: grep exits 1 when the submit script
+    # printed no aggregate line (the normal resume path — every budget
+    # already has its output JSON), and under `set -o pipefail` that
+    # status becomes the assignment's status, so `set -e` would kill the
+    # script here, *after* the canonical arrays were submitted. Same
+    # reason collect() carries it.
+    ajids="$(grep -oE "aggregate [0-9]+" "$tmp" | awk '{print $2}' | paste -sd, - || true)"
     rm -f "$tmp"
     # Chain the ablation's own figure, so an enabled sweep does not
     # produce shards and an aggregate but never a plot.

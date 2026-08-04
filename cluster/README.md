@@ -36,8 +36,12 @@ invoked, and `door_code_preference` had none at all — so "submit
 everything" did not. Run it standalone any time with
 `uv run python cluster/preflight.py`. Stages needing no cluster job go in
 its `LOCAL_ONLY` set; stages whose scripts are still being written go in
-`PENDING`, which warns instead of failing — an entry left there is a
-stage that will not run.
+`PENDING`, which downgrades every finding for that stage to a warning —
+an entry left there is a stage that will not run. Every key in those maps
+must name a real `dvc.yaml` stage, so a typo cannot hide as a dead
+exemption, and a planner name the gate cannot place on a partition is a
+hard failure rather than an empty requirement (an unplaceable name used
+to skip the checks and report the stage as fine).
 
 Each submit script:
 - Reads `cluster.<stage>.n_shards` from `params.yaml`
