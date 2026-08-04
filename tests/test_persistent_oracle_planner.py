@@ -1,18 +1,20 @@
-"""Tests for PersistentOraclePlanner — the θ_persistent-only upper bound.
+"""Tests for PersistentOraclePlanner — θ_persistent given, θ_episodic inferred.
 
 Covers:
 - prepare_episode's runner contract (theta_true + theta_spec required).
 - plan() raises if prepare_episode was never called.
 - Degenerates to the full OraclePlanner when every θ component is
   persistent (door_code) — the reason it is wired on rock_sample only.
+- Warns, instead of silently degrading, when the filter underflows the
+  true persistent value to zero mass.
 - On rock_sample the persistent axes are pinned to the truth at every
   step while the episodic posterior still moves within the episode.
-- With an AIF inner solve it lands strictly between the full Oracle and
-  AIF-MP on return, which is the point: it splits the Oracle-vs-AIF gap
-  into residual episodic uncertainty vs planner suboptimality. With a VBP
-  inner solve it only has to fall short of the full Oracle — it is not a
-  bound on AIF-MP (see the planner's module docstring).
+- Opt-in (`-m slow`): where the two arms land relative to the full Oracle
+  and AIF-MP on cumulative reward. Ordering only, and measured — these
+  are reference arms, not bounds (see the planner's module docstring).
 """
+
+import warnings
 
 import jax.numpy as jnp
 import numpy as np
@@ -27,6 +29,27 @@ from learningpomdp.planning.aif_planner import AIFPlanner
 from learningpomdp.planning.oracle_planner import OraclePlanner
 from learningpomdp.planning.persistent_oracle_planner import PersistentOraclePlanner
 from learningpomdp.planning.vbp_planner import VBPPlanner
+
+
+class _RecordingBase:
+    """Base-planner proxy that records the q_static handed to it.
+
+    With ``base=None`` it also stands in for the inner solve, so tests can
+    exercise the conditioning without paying for a BP pass (and may pass
+    None for the model tensors, which are only forwarded).
+    """
+
+    def __init__(self, base=None) -> None:
+        self._base = base
+        self.seen: list[np.ndarray] = []
+
+    def plan(self, q_state, q_static, T, B_list, goal, horizon, **kwargs):
+        self.seen.append(np.asarray(q_static, dtype=np.float64))
+        if self._base is None:
+            return jnp.ones(2, dtype=jnp.float32) / 2
+        return self._base.plan(
+            q_state, q_static, T, B_list, goal, horizon, **kwargs,
+        )
 
 
 # ---------- Runner contract ----------
@@ -120,21 +143,44 @@ def test_equals_full_oracle_when_all_components_persistent() -> None:
         np.testing.assert_allclose(got, expected, atol=1e-5)
 
 
+# ---------- Zero-mass on the pinned truth ----------
+
+def test_warns_when_true_persistent_value_has_zero_mass() -> None:
+    """`_condition_on_persistent` answers zero mass with a *uniform*
+    episodic conditional, which throws away the within-episode SENSE
+    evidence. PSRL cannot reach that branch (it samples the persistent
+    value from q, so it always has mass) but pinning to the truth can,
+    since the filter's float32 softmax can underflow it — so it must warn
+    rather than quietly hand the inner solve a weaker belief.
+    """
+    spec = ThetaSpec(component_sizes=(2, 2, 2, 2), episode_reset_components=(2, 3))
+    theta_true = spec.ravel((0, 1, 0, 1))
+    base = _RecordingBase()
+    planner = PersistentOraclePlanner(base)
+    planner.prepare_episode(
+        jnp.ones(spec.n_static, dtype=jnp.float32) / spec.n_static,
+        np.random.default_rng(0),
+        theta_true=theta_true, theta_spec=spec,
+    )
+
+    # All mass on the wrong sensor pattern — as an underflowed softmax
+    # would leave it. The model tensors are unused by _RecordingBase.
+    underflowed = jnp.zeros(spec.n_static, dtype=jnp.float32).at[
+        spec.ravel((1, 0, 0, 0))
+    ].set(1.0)
+    with pytest.warns(RuntimeWarning, match="zero mass on the true"):
+        planner.plan(None, underflowed, None, None, None, 3, theta_spec=spec)
+    episodic = base.seen[-1].reshape(spec.component_sizes)[0, 1]
+    np.testing.assert_allclose(episodic, np.full((2, 2), 0.25), atol=1e-6)
+
+    # With mass on the truth there is nothing to warn about.
+    ok = jnp.zeros(spec.n_static, dtype=jnp.float32).at[theta_true].set(1.0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        planner.plan(None, ok, None, None, None, 3, theta_spec=spec)
+
+
 # ---------- Persistent pinned, episodic free ----------
-
-class _RecordingBase:
-    """Base-planner proxy that records the q_static handed to it."""
-
-    def __init__(self, base) -> None:
-        self._base = base
-        self.seen: list[np.ndarray] = []
-
-    def plan(self, q_state, q_static, T, B_list, goal, horizon, **kwargs):
-        self.seen.append(np.asarray(q_static, dtype=np.float64))
-        return self._base.plan(
-            q_state, q_static, T, B_list, goal, horizon, **kwargs,
-        )
-
 
 def test_persistent_pinned_while_episodic_posterior_moves() -> None:
     """Every step the inner planner must see persistent mass 1.0 on the
@@ -183,64 +229,47 @@ def test_persistent_pinned_while_episodic_posterior_moves() -> None:
 
 # ---------- Position relative to Oracle and AIF-MP ----------
 
-def test_aif_inner_lands_strictly_between_oracle_and_aif() -> None:
-    """The AIF-based persistent oracle differs from AIF-MP in exactly one
-    respect — θ_persistent is handed to it — so it must beat AIF-MP, and it
-    must still fall short of the full Oracle because θ_episodic remains
-    unknown. That interval is the headroom split reviewer item 5 asks for.
+@pytest.mark.slow
+def test_cumulative_reward_ordering_of_both_arms() -> None:
+    """Where the arms land on mean cumulative reward. `persistent_oracle`
+    (AIF inner) differs from `aif` in exactly one respect — θ_persistent
+    is handed to it — and still lacks θ_episodic, so it should sit between
+    `aif` and the full Oracle; that interval is the headroom split. The
+    `_vbp` arm only has to fall short of the full Oracle: it never scores
+    above plain `vbp`, so it bounds nothing (planner docstring).
 
-    The VBP-based variant is deliberately excluded from this assertion: it
-    scores *below plain VBP*, which knows strictly less, because with the
-    persistent axes pinned it over-senses and burns the step budget. That
-    makes it a diagnostic of the base planner rather than a bound. See the
-    planner's module docstring.
+    Measured at K=2, grid_size=3, horizon=5, 8 seeds x 2 episodes
+    (deterministic, seed=0): oracle 1.31, persistent_oracle 1.13, aif
+    0.63, persistent_oracle_vbp 0.56 — margins +0.19 (oracle over
+    persistent) and +0.50 (persistent over aif) on a ±1 per-SAMPLE reward
+    scale, and the same ordering holds at 2, 4, 6 and 12 seeds. Opt-in
+    `slow` (4-7 min on CPU): a measured property of two approximate
+    planners, not a law, so it does not gate every test run.
     """
     common = dict(
         env_kwargs=dict(K=2, grid_size=3, max_steps=12),
-        n_seeds=2, n_episodes=2, horizon=5,
+        n_seeds=8, n_episodes=2, horizon=5,
         max_steps=12, deterministic=True, seed=0, show_progress=False,
     )
 
-    def mean_return(planner) -> float:
+    def mean_cumulative_reward(planner) -> float:
         result = run_outer_loop(planner=planner, **common)
-        curves = result.to_summary_dict()["curves"]["reward_normalised"]["mean"]
-        return float(np.mean(curves))
+        return float(np.mean(result.cumulative_reward))
 
-    oracle = mean_return(OraclePlanner(VBPPlanner(n_iterations=40)))
-    persistent_aif = mean_return(
+    oracle = mean_cumulative_reward(OraclePlanner(VBPPlanner(n_iterations=40)))
+    persistent = mean_cumulative_reward(
         PersistentOraclePlanner(AIFPlanner(n_iterations=40))
     )
-    aif = mean_return(AIFPlanner(n_iterations=40))
-
-    assert aif < persistent_aif < oracle, (
-        f"expected aif < persistent_oracle_aif < oracle, got "
-        f"aif={aif:.4f} persistent_oracle_aif={persistent_aif:.4f} "
-        f"oracle={oracle:.4f}"
-    )
-
-
-def test_vbp_inner_falls_short_of_full_oracle() -> None:
-    """Whatever the base planner, withholding θ_episodic must cost
-    something relative to the full Oracle — otherwise the two oracles are
-    the same reference and there is no gap to split.
-    """
-    common = dict(
-        env_kwargs=dict(K=2, grid_size=3, max_steps=12),
-        n_seeds=2, n_episodes=2, horizon=5,
-        max_steps=12, deterministic=True, seed=0, show_progress=False,
-    )
-
-    def mean_return(planner) -> float:
-        result = run_outer_loop(planner=planner, **common)
-        curves = result.to_summary_dict()["curves"]["reward_normalised"]["mean"]
-        return float(np.mean(curves))
-
-    oracle = mean_return(OraclePlanner(VBPPlanner(n_iterations=40)))
-    persistent = mean_return(
+    aif = mean_cumulative_reward(AIFPlanner(n_iterations=40))
+    persistent_vbp = mean_cumulative_reward(
         PersistentOraclePlanner(VBPPlanner(n_iterations=40))
     )
 
-    assert persistent < oracle, (
-        f"expected persistent_oracle < oracle, got "
+    assert aif < persistent < oracle, (
+        f"expected aif < persistent_oracle < oracle, got aif={aif:.4f} "
         f"persistent_oracle={persistent:.4f} oracle={oracle:.4f}"
+    )
+    assert persistent_vbp < oracle, (
+        f"expected persistent_oracle_vbp < oracle, got "
+        f"persistent_oracle_vbp={persistent_vbp:.4f} oracle={oracle:.4f}"
     )

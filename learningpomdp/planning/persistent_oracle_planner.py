@@ -1,14 +1,14 @@
-"""Persistent-oracle baseline — knows θ_persistent, still infers θ_episodic.
+"""Persistent-oracle reference arm — knows θ_persistent, infers θ_episodic.
 
 `OraclePlanner` collapses q(θ) onto the *full* truth, episodic components
 included, so on RockSample it is handed the rock qualities for free and
-SENSE actions become worthless to it. That makes it a very loose upper
-bound: the gap between it and AIF-MP mixes two unrelated things — the
-residual episodic uncertainty no planner can avoid, and AIF-MP's own
-suboptimality. This planner splits that gap. It pins only the persistent
-components (RockSample's sensor-reliability pattern) to the truth and
-leaves the episodic ones (rock qualities) to be inferred from
-observations exactly as the agent does, so SENSE still pays off.
+SENSE actions become worthless to it. The gap between it and AIF-MP
+therefore mixes two unrelated things — the residual episodic uncertainty
+no planner can avoid, and AIF-MP's own suboptimality. This planner splits
+that gap. It pins only the persistent components (RockSample's
+sensor-reliability pattern) to the truth and leaves the episodic ones
+(rock qualities) to be inferred from observations exactly as the agent
+does, so SENSE still pays off.
 
 Mechanically this is `PSRLPlanner`'s persistent-only path with the
 *sampling* step replaced by the truth: instead of drawing
@@ -17,33 +17,23 @@ Mechanically this is `PSRLPlanner`'s persistent-only path with the
 within-episode posterior on it at every step, yielding
 q(θ_episodic | θ_true_persistent) for the inner solve.
 
-**The inner solver matters here, unlike for the full Oracle.** With all
-of θ known the inner solve needs no information-seeking at all, so
-`OraclePlanner`'s VBP base is effectively optimal. A *persistent* oracle
-still has to earn the episodic components, so its score is as much a
-statement about how well the base planner explores as about the
-information it was handed. Measured at `K=2, grid_size=3, horizon=5`
-(2 seeds x 2 episodes, mean normalized return):
+**A reference arm, not an upper bound.** Handing an *approximate* planner
+more information does not monotonically improve it, so nothing here bounds
+anything: at `K=2, grid_size=3, horizon=5` the VBP-inner arm scores 0.38
+against plain VBP's 0.50 (2 seeds x 2 episodes, mean normalized return) —
+*below* a planner that knows strictly less — and it never gets above plain
+VBP on mean cumulative reward at 2-12 seeds either. With the persistent
+axes pinned it over-senses (4-5 SENSE per episode vs the full Oracle's
+0-1) and burns the step budget, so the score says as much about how well
+the base planner explores as about the information it was handed.
 
-    Oracle (VBP)              1.00
-    persistent oracle (AIF)   0.75
-    VBP                       0.50
-    persistent oracle (VBP)   0.38
-    AIF-MP                    0.25
-
-The VBP-based persistent oracle scores *below plain VBP*, which knows
-strictly less — it over-senses (4-5 SENSE per episode vs the full
-Oracle's 0-1) and burns the step budget. So it is a useful diagnostic of
-the base planner but **not** an upper bound on anything. The AIF-based
-one does sit between AIF-MP and the full Oracle, and is the variant that
-splits the headroom gap, since it differs from AIF-MP in exactly one
-respect: it is handed θ_persistent. `scripts/run_rock_sample.py` wires
-both (`persistent_oracle`, `persistent_oracle_aif`).
-
-A second instance size reproduces the ordering independently — at
-`K=3, grid_size=4, horizon=8, max_steps=20` the mean cumulative rewards
-are Oracle 1.50 > persistent(AIF) 1.25 > AIF-MP 1.00 >
-persistent(VBP) 0.25 — so this is not an artifact of one config.
+The AIF-inner arm is the one that answers the headroom question, because
+it differs from `aif` in exactly one respect — θ_persistent is handed to
+it — and it does land between `aif` and the full Oracle: mean cumulative
+reward 0.63 < 1.13 < 1.31 at 8 seeds x 2 episodes on that config. It is
+wired as `persistent_oracle`; `persistent_oracle_vbp` mirrors
+`OraclePlanner`'s VBP base and is kept only as a diagnostic of that base.
+`tests/test_persistent_oracle_planner.py -m slow` re-measures both.
 
 **Only meaningful on rock_sample.** It is the one benchmark with both
 persistent and episodic θ components. factored_tiger's θ is purely
@@ -51,13 +41,16 @@ persistent, and door_code / minigrid have a single persistent component,
 so on all three "persistent-only" is the same as the full Oracle and
 this planner is redundant — do not add it to their slates.
 
-Runner contract: at episode start the runner calls
-`prepare_episode(q_static, rng, theta_true=..., theta_spec=...)`; both
-runners already dispatch those two kwargs off the signature.
+Runner contract: `rock_sample_runner._call_prepare_episode` inspects the
+signature and passes `theta_true=` and `theta_spec=` independently.
+`door_code_runner` (which also serves minigrid) passes only
+`theta_true`, so this planner raises there — loudly, and it is
+deliberately not wired on the benchmarks that runner serves.
 """
 
 from __future__ import annotations
 
+import warnings
 from typing import TYPE_CHECKING, Optional
 
 import jax.numpy as jnp
@@ -74,10 +67,10 @@ class PersistentOraclePlanner:
     """Plans against q(θ_episodic | θ_true_persistent).
 
     Args:
-        base_planner: model-based planner used for the inner solve. VBP
-            mirrors `OraclePlanner`; AIF is the variant that bounds
-            AIF-MP. See the module docstring — the choice changes the
-            number substantially.
+        base_planner: model-based planner used for the inner solve. AIF
+            is the reference arm reported for the headroom split; VBP
+            mirrors `OraclePlanner`'s base. See the module docstring —
+            the choice changes the number substantially.
     """
 
     def __init__(self, base_planner: Planner) -> None:
@@ -128,6 +121,26 @@ class PersistentOraclePlanner:
                 "PersistentOraclePlanner.plan() requires theta_spec."
             )
         q = jnp.asarray(q_static).reshape(theta_spec.component_sizes)
+        # `_condition_on_persistent`'s zero-mass fallback is unreachable for
+        # PSRL (which samples the persistent value from q, so it has mass)
+        # but reachable here: we pin to the truth, and the filter's float32
+        # softmax can underflow it to exactly 0. The fallback then hands the
+        # inner solve a *uniform* episodic conditional, throwing away this
+        # episode's SENSE evidence, so it must not pass silently. With no
+        # episodic axes there is nothing to lose (q_cond is one-hot on the
+        # truth either way), so only check when there are.
+        episodic_axes = tuple(theta_spec.episode_reset_components)
+        if episodic_axes and float(
+            q.sum(axis=episodic_axes)[self._persistent_idx_tuple]
+        ) <= 0.0:
+            warnings.warn(
+                "PersistentOraclePlanner: q(θ) has zero mass on the true "
+                f"persistent value {self._persistent_idx_tuple} (filter "
+                "underflow); falling back to a uniform q(θ_episodic), which "
+                "discards the within-episode SENSE evidence for this step.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
         q_cond, _ = _condition_on_persistent(
             q, self._persistent_idx_tuple, theta_spec,
         )

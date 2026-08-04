@@ -7,9 +7,9 @@ Per-episode metric arrays plus mean / 5th / 95th percentile curves are
 written as JSON.
 
 Wired planners: AIF, VBP, PSRL, BAMCP, BOSS, Factored BA-POMCP, Oracle,
-Persistent-Oracle (VBP and AIF inner solve), Random. BeliefQ is deferred
-(its belief feature is door-code-specific and needs a separate
-env-agnostic redesign).
+Persistent-Oracle (AIF inner solve, plus a `_vbp` diagnostic), Random.
+BeliefQ is deferred (its belief feature is door-code-specific and needs a
+separate env-agnostic redesign).
 
 Example:
 
@@ -57,13 +57,13 @@ def _make_oracle(iterations, damping):
 
 def _make_persistent_oracle(iterations, damping):
     return PersistentOraclePlanner(
-        VBPPlanner(n_iterations=iterations, damping=damping)
+        AIFPlanner(n_iterations=iterations, damping=damping)
     )
 
 
-def _make_persistent_oracle_aif(iterations, damping):
+def _make_persistent_oracle_vbp(iterations, damping):
     return PersistentOraclePlanner(
-        AIFPlanner(n_iterations=iterations, damping=damping)
+        VBPPlanner(n_iterations=iterations, damping=damping)
     )
 
 
@@ -114,9 +114,9 @@ def _build_planner_factory(args):
             _make_persistent_oracle,
             args.planner_iterations, args.planner_damping,
         )
-    if args.planner == "persistent_oracle_aif":
+    if args.planner == "persistent_oracle_vbp":
         return partial(
-            _make_persistent_oracle_aif,
+            _make_persistent_oracle_vbp,
             args.planner_iterations, args.planner_damping,
         )
     if args.planner == "random":
@@ -158,7 +158,7 @@ def main() -> None:
         "--planner",
         choices=[
             "aif", "vbp", "psrl", "bamcp", "boss", "factored_bamcp",
-            "ids", "oracle", "persistent_oracle", "persistent_oracle_aif",
+            "ids", "oracle", "persistent_oracle", "persistent_oracle_vbp",
             "random",
         ],
         required=True,
