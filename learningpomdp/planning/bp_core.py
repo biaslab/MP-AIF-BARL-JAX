@@ -77,9 +77,19 @@ def channel_tv_residual(log_old, log_new, cond_axis):
 
     `log_new` must be the *undamped* image of `log_old` under the channel
     update, not the damped one. Then the residual is that of the
-    fixed-point map itself: it vanishes exactly at a fixed point and its
-    scale does not carry a factor of the damping weight, so traces are
-    comparable both across iterations and across damping.
+    fixed-point map itself, and its scale does not carry a factor of the
+    damping weight, so traces are comparable both across iterations and
+    across damping.
+
+    The guarantee runs one way only. If a channel is at a fixed point of
+    its own update then this is exactly zero; zero (or near-zero) does
+    **not** certify a fixed point of the iteration. Two reasons, both in
+    `aif_planner._aif_planning_impl`: `q_u` is rederived from
+    `backward_pass` on messages that are still moving, and
+    `log_fwd_prev` / `log_bwd_prev` are damped carry state that persists
+    across iterations. Neither is in this residual, so a small residual
+    says the two traced channels have stopped moving relative to their
+    own update — not that the loop as a whole has settled.
 
     Conditioning slices that are not distributions in both arguments are
     dropped. Such slices exist: where the forward/backward messages have

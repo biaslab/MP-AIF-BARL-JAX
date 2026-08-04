@@ -331,8 +331,27 @@ stages:
   # backend locally; on Snellius this runs on the genoa partition through
   # .venv-cpu (cluster/{job,submit}_cpu_aif_timing.sh).
   #
+  # `JAX_PLATFORMS=cpu` is the *only* environment override here, and
+  # cluster/job_cpu_aif_timing.sh sets exactly the same one and nothing
+  # else, so the local and cluster paths run the same configuration.
+  # Neither caps thread counts: XLA and OpenMP size their pools from the
+  # process affinity mask, which is the SLURM allocation on the cluster
+  # and the whole machine locally. That is a hardware difference, not a
+  # configuration difference, and the run JSON records which regime
+  # produced the number (`config.runtime`).
+  #
+  # `--warmup-planner` is what makes this a per-decision timing at all:
+  # under clip_horizon the planner jits once per distinct effective
+  # horizon, and without a warm-up all of those XLA compiles are charged
+  # to planning_time_s.
+  #
   # Reduced seeds/episodes on purpose — the output is a per-decision
   # timing, not a return. Do not quote this stage's returns as a result.
+  #
+  # NOTHING CONSUMES THIS OUTPUT YET. No stage deps on it and no code
+  # converts planning_time_s into seconds-per-decision outside
+  # plot_door_code.py (which reads output/door_code/). The table emitter
+  # is the intended consumer and does not exist in this repo yet.
   aif_cpu_timing:
     cmd: >-
       JAX_PLATFORMS=cpu
@@ -350,6 +369,7 @@ stages:
       --planner-damping ${planner.damping}
       --learn-on-failure ${runner.learn_on_failure}
       --clip-horizon ${runner.clip_horizon}
+      --warmup-planner
       --output output/aif_cpu_timing/aif.json
     deps:
       - scripts/run_door_code.py

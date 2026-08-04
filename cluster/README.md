@@ -113,17 +113,40 @@ The AIF timing anchor is the one CPU stage that runs a *GPU-eligible*
 planner. It exists so the compute table has an AIF seconds-per-decision
 column measured on the same hardware family as the CPU-run tree-search
 baselines — the table otherwise compares an A100 against EPYC cores. It
-runs one seed per shard at reduced seeds/episodes: the output is a
-*timing*, and its returns are not a result.
+runs at reduced seeds/episodes: the output is a *timing*, and its returns
+are not a result. **Nothing in this repo reads its JSON yet** — the table
+emitter is the intended consumer and does not exist here, so the file is
+currently written and not read.
 
-Because that column only means anything against a matched baseline, the
-hardware budget is matched rather than chosen: `job_cpu_aif_timing.sh`
-and `job_cpu_door_code.sh` both set `--cpus-per-task=2` and both export
-`OMP_NUM_THREADS=1` plus a single-threaded `XLA_FLAGS`. AIF is the only
-JAX planner in the comparison, so without the explicit cap XLA would size
-its host thread pool from the node and the anchor would be a
-multi-threaded measurement set against single-threaded baselines. Change
-the two together or the table stops being comparable.
+Because that column only means anything against a matched baseline,
+`job_cpu_aif_timing.sh` takes what `job_cpu_door_code.sh` takes and
+nothing more: `--partition=genoa`, `--cpus-per-task=2`, and
+`JAX_PLATFORMS=cpu` as the single environment override. Neither script
+caps thread counts. Matching is what matters, and matching by *removal*
+is free: DVC does not track env vars and `submit_cpu_door_code.sh` skips
+planners whose JSON already exists, so a cap added to the baselines only
+takes effect on a rerun — which would leave AIF pinned to one thread
+against unpinned baselines, biased against the method the table exists to
+defend. What remains is a method asymmetry, not a configuration one: AIF's
+timed region is XLA and may use both allocated cores while the tree-search
+baselines' is pure NumPy/Python and uses one. That is bounded by the
+shared 2-core allocation and it favours AIF, so it cannot manufacture the
+conclusion the table wants. Every run records the regime it measured in
+`config.runtime` (backend, affinity-mask size, thread env vars, warm-up
+flag), so a reader can tell which regime produced a number. Change the two
+scripts together or the table stops being comparable.
+
+One seed per shard (`cluster.cpu.aif_timing.n_shards` = 10 against
+`aif_cpu_timing.n_seeds` = 10) is for measurement isolation, not
+throughput: it is **not** free. Each process pays its own XLA compiles,
+and under `clip_horizon` the planner jits once per distinct effective
+horizon — up to 8 at the canonical `max_steps=16, horizon=8`. That is why
+the stage passes `--warmup-planner`: it runs one discarded `plan()` per
+distinct horizon before the first timed decision, so the compiles land
+outside `planning_time_s` in both the sharded cluster path and the
+single-process `dvc repro` path. Without it the two paths measure
+materially different things (10 compiles against one seed of work each,
+versus one compile amortized over 10 seeds).
 
 (For "submit everything in one go", use `bash cluster/submit_all.sh` — it
 covers the five experiment stages on both the GPU and CPU partitions.

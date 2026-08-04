@@ -16,15 +16,32 @@
 # comparable with the tree-search baselines, which are all CPU-measured.
 #
 # The whole point of the stage is a seconds-per-decision number that sits
-# in the same table as the tree-search baselines', so the hardware budget
-# has to match theirs exactly: --cpus-per-task=2 is copied from
-# job_cpu_door_code.sh, and the thread caps below are set identically in
-# both scripts. AIF is the only JAX planner in that comparison, so without
-# an explicit cap XLA would size its host thread pool from the node and
-# quietly measure a multi-threaded AIF against single-threaded NumPy/Numba
-# baselines. Seeds and episodes are reduced (params.yaml aif_cpu_timing)
-# because per-decision cost is shape-determined -- this stage's RETURNS
-# ARE NOT A RESULT.
+# in the same table as the tree-search baselines', so what it gets from
+# SLURM has to be what they got: --partition=genoa and --cpus-per-task=2,
+# both copied from job_cpu_door_code.sh, and the same single environment
+# override (JAX_PLATFORMS=cpu) and nothing else. Seeds and episodes are
+# reduced (params.yaml aif_cpu_timing) because per-decision cost is
+# shape-determined -- this stage's RETURNS ARE NOT A RESULT.
+#
+# Deliberately NO thread caps, here or in job_cpu_door_code.sh. Matching
+# them is what matters, and matching by *removal* costs no genoa credits:
+# capping would only take effect on a rerun, and the baselines' JSONs are
+# already written and skipped by submit_cpu_door_code.sh, so a cap here
+# would pin AIF to one thread against unpinned baselines -- a bias against
+# the method the table exists to defend. Both sides therefore get the same
+# 2-core allocation and let XLA/OpenMP size their pools from the affinity
+# mask. The residual asymmetry is a property of the methods, not of the
+# configuration: AIF's timed region is XLA and may use both allocated
+# cores, while the tree-search baselines' is pure NumPy/Python and uses
+# one. That is bounded by the shared 2-core allocation (at most ~2x, in
+# AIF's favour), and every run records the regime it measured in
+# `config.runtime` so a reader can adjudicate.
+#
+# --warmup-planner is not optional for a timing run: under clip_horizon
+# the planner jits once per distinct effective horizon (up to 8 at the
+# canonical max_steps=16, horizon=8), and one seed per shard means each
+# process pays those compiles against a single seed of work. Without the
+# warm-up they all land inside planning_time_s.
 #
 # --time is a generous 2h: AIF on one CPU core at K=6 (|theta|=720) is
 # far slower per decision than on an A100, and over-provisioning a
@@ -36,9 +53,6 @@ mkdir -p logs output/aif_cpu_timing/shards
 
 source cluster/setup_env_cpu.sh
 export JAX_PLATFORMS=cpu
-# Thread caps, identical to job_cpu_door_code.sh so the timings compare.
-export OMP_NUM_THREADS=1
-export XLA_FLAGS="--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
 
 N_SHARDS="${N_SHARDS:?N_SHARDS not set}"
 SHARD_INDEX="${SLURM_ARRAY_TASK_ID:-0}"
@@ -65,6 +79,7 @@ uv run python scripts/run_door_code.py \
     --clip-horizon "$(read_param "['runner']['clip_horizon']")" \
     --planner-iterations "$(read_param "['planner']['iterations']")" \
     --planner-damping "$(read_param "['planner']['damping']")" \
+    --warmup-planner \
     --total-seeds "$TOTAL_SEEDS" \
     --n-shards "$N_SHARDS" \
     --shard-index "$SHARD_INDEX" \

@@ -213,6 +213,15 @@ def main() -> None:
                         help="sample actions from the planner's distribution "
                              "instead of argmax")
     parser.add_argument(
+        "--warmup-planner", action="store_true",
+        help="run one discarded plan() per distinct planning horizon before "
+             "the first timed decision, so XLA compiles are not charged to "
+             "planning_time_s. Required for any run whose purpose is a "
+             "timing. AIF/VBP/PSRL/oracle only: the sample-based planners "
+             "draw from an internal RNG inside plan(), so a warm-up call "
+             "would shift their stream and change their results.",
+    )
+    parser.add_argument(
         "--learn-on-failure", type=str, choices=["true", "false"], default="true",
         help="if false, skip the Bayesian update on the failure transition: "
              "the agent is 'dead' and cannot extract information from a "
@@ -292,7 +301,8 @@ def main() -> None:
         f"n_seeds={shard_size}/{total_seeds} "
         f"(shard {args.shard_index}/{args.n_shards}, base seed={shard_seed})  "
         f"deterministic={not args.stochastic}  "
-        f"learn_on_failure={learn_on_failure}  clip_horizon={clip_horizon}",
+        f"learn_on_failure={learn_on_failure}  clip_horizon={clip_horizon}  "
+        f"warmup_planner={args.warmup_planner}",
         flush=True,
     )
 
@@ -308,6 +318,7 @@ def main() -> None:
         learn_on_failure=learn_on_failure,
         clip_horizon=clip_horizon,
         progress_desc=args.planner,
+        warmup_planner=args.warmup_planner,
     )
 
     args.output.parent.mkdir(parents=True, exist_ok=True)

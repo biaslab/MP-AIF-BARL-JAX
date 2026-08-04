@@ -20,6 +20,33 @@ residual of the fixed-point map rather than of the damped step, it is
 comparable across damping as well as across iterations, which is what
 licenses the two panels that vary damping at fixed iteration count.
 
+Two things the figure caption states and the reader must carry:
+
+1. The sweep is confounded. `planner.iterations` and `planner.damping`
+   are handed to `_precompute_obs_channels` as well as to the main
+   fixed-point loop (`aif_planner._aif_planning_impl`, "n_iterations" is
+   passed straight through), and that function runs its own `fori_loop`.
+   So a 140-iteration cell starts its main loop from more-converged
+   observation channels than a 70-iteration cell does: the grid varies
+   two coupled quantities while reading as if it varied one.
+2. The residual trace panel and the terminal-residual panels are not the
+   same number at the same x. The trace is taken from the *longest* cell
+   at each damping, so its value at iteration 70 is a mid-trace value of
+   the 140-iteration cell; "terminal residual at 70 iterations" is the
+   last value of the 70-iteration cell's own trace, a different run whose
+   obs channels also ran 70 rather than 140 iterations. The two agree
+   only if the obs-channel loop has settled by then, which the figure
+   does not establish.
+
+   Measured off-figure on the canonical door_code config (K=6, L=4, H=8,
+   first decision of episode 0) they do agree: across the whole
+   5x4 grid the per-cell terminal residual and the 140-iteration cell's
+   trace read at the same index differ by at most 2.7e-4 relative, and
+   are bit-identical in most cells. So on *this* env the obs channels are
+   effectively converged well before 10 iterations and the confound in
+   (1) is numerically negligible. That is a fact about door_code, not a
+   property of the measure, so the panels stay separately labelled.
+
 "Return vs cost" uses `aif_mp_contraction_count`, a hardware-independent
 count of tensor elements read by the fixed-point loop's contractions. It
 replaces wall-clock for the accuracy/compute tradeoff, since wall-clock
@@ -288,9 +315,12 @@ def main() -> None:
             label=f"{iters} iterations",
         )
 
+    # Marks iteration 70 *within these traces*, which are the longest
+    # cell's. That is not the 70-iteration cell's terminal residual (panel
+    # below) — see caption note (2).
     ax_trace.axvline(
         CANONICAL_CELL[0], color=theme.PALETTE["ink"], lw=0.8, ls="--",
-        alpha=0.6, label=f"canonical ({CANONICAL_CELL[0]} iterations)",
+        alpha=0.6, label=f"iteration {CANONICAL_CELL[0]} of this trace",
     )
 
     for ax, xlabel, ylabel, title in (
@@ -305,9 +335,9 @@ def main() -> None:
          "Residual trace (longest cell per damping)"),
         (ax_res_it, "fixed-point iterations",
          "terminal worst-conditional TV residual",
-         "Terminal residual vs iteration count"),
+         "Terminal residual vs iteration count (per-cell)"),
         (ax_res_dp, "damping", "terminal worst-conditional TV residual",
-         "Terminal residual vs damping"),
+         "Terminal residual vs damping (per-cell)"),
     ):
         ax.set_xlabel(xlabel)
         ax.set_ylabel(ylabel)
@@ -324,7 +354,32 @@ def main() -> None:
     for ax in (ax_trace, ax_res_it, ax_res_dp):
         ax.set_yscale("log")
 
-    plt.tight_layout(rect=(0, 0, 1, 0.94))
+    # Caption. Both notes are load-bearing for reading the bottom row;
+    # see the module docstring for the code references.
+    fig.text(
+        0.5, 0.005,
+        "(1) The grid varies two coupled quantities, not one: "
+        "planner.iterations and planner.damping are also passed to "
+        "_precompute_obs_channels, which converges the observation "
+        "channels in its own loop, so the 140-iteration cell begins from "
+        "more-converged obs channels than the 70-iteration cell. "
+        "Differences across cells include that effect and it is not "
+        "separated out here.\n"
+        "(2) Bottom-left and bottom-centre/right are different "
+        "quantities: the trace is the longest cell at each damping, so "
+        "its value at iteration 70 is a mid-trace value of the "
+        "140-iteration cell, whereas the per-cell terminal residual at 70 "
+        "iterations is the end of the 70-iteration cell's own trace — a "
+        "run whose obs channels also stopped at 70. They coincide only if "
+        "the obs-channel loop has converged by then, which nothing here "
+        "verifies.\n"
+        "Residual = worst-conditional total variation between a channel "
+        "and its undamped image, maximised over the two channels the main "
+        "loop damps (the action channel r(u|x) and the dynamics channel "
+        "r(x'|x,u)). The obs channels are not traced.",
+        ha="center", va="bottom", fontsize=7.5, wrap=True,
+    )
+    plt.tight_layout(rect=(0, 0.10, 1, 0.94))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(args.output, dpi=150, bbox_inches="tight")
     plt.close(fig)
