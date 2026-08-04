@@ -394,7 +394,9 @@ def create_goal(
       0.50 — i.e. AIF/VBP require *more* confidence before sampling than
       reward-optimality does. That extra caution is a designer-supplied
       constraint, not something the planner derives, which is why the
-      symmetric cells of the sweep matter.
+      symmetric cells of the sweep matter. The affine form and the
+      ``bad/(good+bad)`` crossing are checked numerically in
+      ``tests/test_preference_sweeps.py``, not just asserted here.
     - **Magnitude.** ``log C`` is in nats, reward in env units; only the
       sign/threshold structure above can be aligned, never the scale.
     - **Movement and sensing costs.** RockSample charges none here, so

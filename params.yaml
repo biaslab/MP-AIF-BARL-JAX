@@ -167,11 +167,15 @@ factored_tiger:
     listen_accuracy: 0.85      # P(LISTEN_k emits correct bit | θ_k)
     open_safe_reward: 10.0     # canonical Katt 2019 magnitudes
     open_tiger_penalty: 100.0
-    listen_cost: 0.0           # set >0 for canonical-numerics; default 0
-                                # so AIF/VBP's goal-prior optimization
-                                # cleanly matches the reward structure
-                                # (per-action LISTEN cost can't be folded
-                                # into a state-only goal).
+    # DEVIATION from Katt 2019, which uses listen_cost = 1.0. A per-action
+    # LISTEN cost cannot be folded into a state-only goal prior, so at
+    # listen_cost > 0 no (good_logit, bad_logit) makes AIF/VBP's objective
+    # sign-equivalent to the env reward the results are scored on (see
+    # FactoredTigerEnv.create_goal). The suite therefore runs at 0.0 so the
+    # two objectives stay comparable — and the
+    # factored_tiger_listen_cost stage runs one AIF arm at the canonical
+    # 1.0 so the size of the deviation is measured, not assumed.
+    listen_cost: 0.0
     # Asymmetric goal prior so AIF/VBP can't exploit OPEN for free info
     # gain. BAMCP/Factored-BAMCP/BOSS/IDS/Random use env reward directly
     # and ignore C; PSRL and Oracle read it (both wrap VBP).
@@ -288,13 +292,21 @@ rock_sample_preference:
 # only the ratio fixes the commit threshold, and the overall scale of
 # log C is not comparable to reward units anyway (see the create_goal
 # docstring). tests/test_preference_sweeps.py pins this for every cell.
-# Note listen_cost = 0 throughout: a per-action LISTEN cost cannot be
+# Note listen_cost = 0 across the grid: a per-action LISTEN cost cannot be
 # folded into a state-only goal prior, so that part of the reward
-# structure is outside this sweep's reach (see create_goal docstring).
-# 3 x 3 = 9 cells.
+# structure is outside the *grid's* reach (see create_goal docstring).
+# listen_cost_arm covers it separately.
+# 3 x 3 = 9 cells + 1 listen-cost arm.
 factored_tiger_preference:
   good_logits: [1, 2, 4]
   bad_logits: [2, 4, 10]
+  # Katt 2019's canonical listen_cost, run by the factored_tiger_listen_cost
+  # stage as ONE extra AIF cell at the canonical (2, 4) goal prior. Not a
+  # third grid axis: it is not a goal-prior setting, it is the one reward
+  # term the goal prior cannot encode at all, so the arm measures the size
+  # of the deviation rather than sweeping it. The figure reports it as a
+  # caption note against the (2, 4) cell.
+  listen_cost_arm: 1.0
   n_seeds: 25
 
 # Snellius cluster — number of SLURM array tasks (= shards) per stage.
@@ -319,6 +331,8 @@ cluster:
   door_code_preference: { n_shards: 5 }        # 25 seeds / 5 per shard (no workers)
   rock_sample_preference: { n_shards: 2 }      # 25 seeds / 13 per shard (+ workers)
   factored_tiger_preference: { n_shards: 1 }   # 25 seeds, workers handles parallelism
+                                               # (factored_tiger_listen_cost reuses
+                                               # this — same runner, same seeds)
 
   # CPU-partition (genoa) submission knobs. door_code and minigrid runners
   # have no --workers flag, so we shard heavily (one seed per shard, single

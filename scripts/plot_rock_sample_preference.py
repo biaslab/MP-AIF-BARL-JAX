@@ -20,7 +20,21 @@ invite reading across cells that were never run. Row 1 varies bad_logit
 at good=2 (the ratio axis), row 2 varies good_logit at bad=4 (the
 orthogonal axis), and the canonical cell shared by both rows is ringed.
 good == bad cells are the ones calibrated to the environment's own
-symmetric +/-sample_reward.
+symmetric +/-sample_reward. Row 1's bad-logit axis runs mildest ->
+harshest left to right, matching the house convention the two heatmap
+siblings apply top -> bottom; row 2's good-logit axis is simply
+ascending.
+
+Reference levels
+----------------
+Every panel also carries one horizontal level per canonical
+goal-prior-independent baseline (_REFERENCE_PLANNERS, read from
+--reference-dir). Those planners consume the env reward table and never
+read C, so one canonical number is their level across the whole sweep —
+which is what turns this figure from "how sensitive is AIF-MP to its own
+goal prior?" into "does AIF-MP still beat the baselines at the
+reward-matched cell?". They cost nothing to add: the numbers are already
+on disk from the canonical rock_sample stage.
 
 Usage:
     uv run python scripts/plot_rock_sample_preference.py \\
@@ -34,6 +48,7 @@ import argparse
 import json
 import re
 import sys
+from functools import partial
 from pathlib import Path
 
 import matplotlib
@@ -50,20 +65,27 @@ for _p in [Path(__file__).resolve(), *Path(__file__).resolve().parents]:
         break
 import dissertation_theme as theme  # noqa: E402
 
-_CELL_RE = re.compile(r"^good(\d+)_bad(\d+)$")
+import _preference as pref  # noqa: E402
 
-# Canonical goal prior (rock_sample.create_goal defaults). Also the centre
-# of the cross: the two arms are `good == 2` and `bad == 4`.
-_DEFAULT_CELL = (2, 4)
+# Float-tolerant: DVC formats each cell directory from the params value, so
+# a `2.0` in params.yaml yields `good2.0_bad4.0`. An `\d+`-only pattern
+# would skip that directory and silently drop the cell from the figure.
+_CELL_RE = re.compile(r"^good(\d+(?:\.\d+)?)_bad(\d+(?:\.\d+)?)$")
+
+# Canonical baselines drawn as reference levels. Each plans on the env
+# reward table and ignores C (PSRL/Oracle read it via VBP, so a flat level
+# would be wrong for them); Random is left out so it does not stretch the
+# panels' y ranges.
+_REFERENCE_PLANNERS = ("bamcp", "factored_bamcp", "boss", "ids")
 
 
-def _discover_cells(input_dir: Path) -> dict[tuple[int, int], Path]:
+def _discover_cells(input_dir: Path) -> dict[tuple[float, float], Path]:
     """Map (good_logit, bad_logit) -> aif.json path."""
-    cells: dict[tuple[int, int], Path] = {}
+    cells: dict[tuple[float, float], Path] = {}
     for child in input_dir.iterdir():
         m = _CELL_RE.match(child.name)
         if child.is_dir() and m:
-            cells[(int(m.group(1)), int(m.group(2)))] = child / "aif.json"
+            cells[(float(m.group(1)), float(m.group(2)))] = child / "aif.json"
     return cells
 
 
@@ -97,11 +119,16 @@ def main() -> None:
     )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
+        "--reference-dir", type=Path, default=Path("output/rock_sample"),
+        help="canonical run directory supplying the baseline reference levels",
+    )
+    parser.add_argument(
         "--early-window", type=int, default=3,
         help="number of leading episodes in the early-window means",
     )
     args = parser.parse_args()
     theme.apply_rcparams()
+    metrics_fn = partial(_cell_metrics, early_window=args.early_window)
 
     cells = _discover_cells(args.input_dir)
     if not cells:
@@ -109,8 +136,17 @@ def main() -> None:
             f"no good<G>_bad<B> subdirectories under {args.input_dir}; "
             f"run `dvc repro rock_sample_preference` first"
         )
+    params = pref.load_params()
+    pref.assert_cells_match(
+        cells,
+        (
+            (float(c["good"]), float(c["bad"]))
+            for c in params["rock_sample_preference"]["cells"].values()
+        ),
+        args.input_dir,
+    )
 
-    summaries: dict[tuple[int, int], dict] = {}
+    summaries: dict[tuple[float, float], dict] = {}
     for key, path in cells.items():
         if not path.exists():
             raise FileNotFoundError(
@@ -118,22 +154,25 @@ def main() -> None:
             )
         with path.open() as f:
             summaries[key] = json.load(f)
-    metrics = {
-        key: _cell_metrics(summary, args.early_window)
-        for key, summary in summaries.items()
-    }
+    metrics = {key: metrics_fn(summary) for key, summary in summaries.items()}
+    references = pref.load_references(
+        args.reference_dir, _REFERENCE_PLANNERS, metrics_fn,
+    )
 
-    good_fixed, bad_fixed = _DEFAULT_CELL
+    # Canonical goal prior, which is also the centre of the cross: the two
+    # arms are `good == good_fixed` and `bad == bad_fixed`.
+    good_fixed = float(params["rock_sample"]["env"]["good_logit"])
+    bad_fixed = float(params["rock_sample"]["env"]["bad_logit"])
     # The two arms of the cross. Each is (x label, [(x value, cell), ...],
     # x value of the shared canonical cell).
     arms = [
         (
-            f"bad logit (good = {good_fixed})",
+            f"bad logit (good = {pref.format_logit(good_fixed)})",
             sorted((b, (g, b)) for (g, b) in cells if g == good_fixed),
             bad_fixed,
         ),
         (
-            f"good logit (bad = {bad_fixed})",
+            f"good logit (bad = {pref.format_logit(bad_fixed)})",
             sorted((g, (g, b)) for (g, b) in cells if b == bad_fixed),
             good_fixed,
         ),
@@ -181,6 +220,7 @@ def main() -> None:
         for col, (name, panel_title) in enumerate(panels):
             ax = axes[row, col]
             values = np.array([metrics[cell][name] for _, cell in arm])
+            pref.draw_level_lines(ax, references, name)
             ax.plot(positions, values, color=ink, alpha=0.35, lw=1.5, zorder=1)
             ax.scatter(
                 positions, values, c=colors, s=90, zorder=2,
@@ -202,7 +242,7 @@ def main() -> None:
                         textcoords="offset points", xytext=(0, 9),
                         ha="center", fontsize=8, color=ink,
                     )
-            ax.set_xticks(positions, [str(x) for x in x_values])
+            ax.set_xticks(positions, [pref.format_logit(x) for x in x_values])
             ax.set_xlabel(x_label)
             ax.set_xlim(-0.4, len(arm) - 0.6)
             if row == 0:
@@ -210,11 +250,22 @@ def main() -> None:
     ring = mlines.Line2D(
         [], [], color=ink, marker="o", markerfacecolor="none",
         markeredgewidth=2.0, markersize=11, linestyle="none",
-        label=f"canonical (good={good_fixed}, bad={bad_fixed}) — shared by both rows",
+        label=(
+            f"canonical (good={pref.format_logit(good_fixed)}, "
+            f"bad={pref.format_logit(bad_fixed)}) — shared by both rows"
+        ),
     )
-    fig.legend(handles=[ring], loc="lower center", frameon=False, fontsize=9)
+    fig.legend(
+        handles=[ring, *pref.legend_handles(references)],
+        loc="lower center", bbox_to_anchor=(0.5, 0.028), frameon=False,
+        fontsize=9, ncol=1 + len(references),
+    )
+    fig.text(
+        0.5, 0.004, pref.seed_caveat(int(cfg["n_seeds"]), references),
+        ha="center", va="bottom", fontsize=8, color=ink,
+    )
 
-    plt.tight_layout(rect=(0, 0.04, 1, 0.94))
+    plt.tight_layout(rect=(0, 0.075, 1, 0.94))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(args.output, dpi=150, bbox_inches="tight")
     plt.close(fig)

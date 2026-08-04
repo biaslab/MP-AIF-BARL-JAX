@@ -251,7 +251,9 @@ def create_goal(
       penalises tigers relative to the reward the results are scored on,
       so AIF/VBP commit at lower confidence than reward-optimality and
       pay for it in the reported return. The asymmetry is not a margin
-      granted to the exact-BP planners here.
+      granted to the exact-BP planners here. The affine form and the
+      ``bad/(good+bad)`` crossing are checked numerically in
+      ``tests/test_preference_sweeps.py``, not just asserted here.
     - **Magnitude.** ``log C`` is in nats, reward in env units; only the
       sign/threshold structure above can be aligned, never the scale.
     - **Per-action costs.** ``listen_cost`` has no representation at all:
@@ -260,7 +262,12 @@ def create_goal(
       why the default is 0.0 rather than Katt 2019's 1.0 — at
       ``listen_cost > 0`` the two objectives are not sign-equivalent for
       any (good_logit, bad_logit), and the gap is a structural limit of
-      the transformation rather than a tuning choice.
+      the transformation rather than a tuning choice. Because "we could
+      not represent it, so we set it to zero" is not an answer, the
+      ``factored_tiger_listen_cost`` DVC stage runs one AIF arm at the
+      canonical goal prior and Katt's ``listen_cost = 1.0``, and the
+      preference figure reports it against the (2, 4) cell — so the size
+      of the deviation is measured rather than assumed.
 
     Finally, the argument above covers only the pragmatic (expected
     log-preference) term of the Expected Free Energy. The epistemic term
