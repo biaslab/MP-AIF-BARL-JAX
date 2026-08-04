@@ -645,6 +645,17 @@ stages:
       - output/door_code_simscaling/sims1000/bamcp.json
       - output/door_code_simscaling/sims10000/bamcp.json
       - output/door_code_simscaling/sims40000/bamcp.json
+    params:
+      # make_tables.py reads the early/final window sizes from here, so a
+      # protocol change must invalidate the tables.
+      - report.windows
+      # simscaling_table globs sims*/ rather than taking the budgets as
+      # arguments, so without this the sweep list could gain a value,
+      # rerun plot_door_code_simscaling (which does declare it) and leave
+      # simscaling.tex a row short with DVC calling `tables` up to date.
+      # Extend the sims<N> deps above alongside the sweep list, exactly as
+      # in plot_door_code_simscaling.
+      - door_code_simscaling.sims_sweep
     outs:
       - output/tables
 

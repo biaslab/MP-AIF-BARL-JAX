@@ -10,16 +10,20 @@ Three groups:
     `tests/test_derived_metrics.py` (all cross / none cross / mixed /
     threshold respected), plus the guarantee that no pre-existing field
     changed.
-  * `scripts/make_tables.py` end-to-end on a synthetic `output/` tree,
-    and — when a real `output/` is present — a golden check that the
-    emitted numbers still match the values published in the paper. That
-    last test is the drift detector: the published tables were
-    hand-typed, so nothing else in the repo would notice them going
-    stale.
+  * `scripts/make_tables.py`'s formatters, then the emitter end-to-end on
+    a synthetic `output/` tree.
+  * a golden check that the emitted numbers still match the values
+    published in the paper. This is the drift detector: the published
+    tables were hand-typed, so nothing else in the repo would notice them
+    going stale. It runs against the committed slices under
+    `tests/golden/` always, and additionally against the canonical
+    `output/` wherever that exists — see `GOLDEN_SOURCES`.
 """
 
+import functools
 import json
 import math
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -35,6 +39,7 @@ from learningpomdp.experiment.report import (
     per_decision_planning_time,
     theta_pairing,
     window_mean_ci,
+    window_overlap,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -50,20 +55,23 @@ import make_tables  # noqa: E402
 
 def test_mean_ci_hand_computed() -> None:
     # mean 3, sample std 1 over 5 points -> SEM = 1/sqrt(5).
-    mean, ci = mean_ci([2.0, 2.0, 3.0, 4.0, 4.0])
+    mean, ci, n = mean_ci([2.0, 2.0, 3.0, 4.0, 4.0])
     assert mean == pytest.approx(3.0)
     assert ci == pytest.approx(1.96 * 1.0 / math.sqrt(5))
+    assert n == 5
 
 
 def test_mean_ci_single_finite_value_has_no_width() -> None:
-    mean, ci = mean_ci([7.0, np.nan, np.nan])
+    mean, ci, n = mean_ci([7.0, np.nan, np.nan])
     assert mean == pytest.approx(7.0)
     assert ci == 0.0
+    assert n == 1
 
 
 def test_mean_ci_all_nan_is_nan() -> None:
-    mean, ci = mean_ci([np.nan, np.nan])
+    mean, ci, n = mean_ci([np.nan, np.nan])
     assert math.isnan(mean) and math.isnan(ci)
+    assert n == 0
 
 
 def test_window_mean_ci_picks_the_right_episodes() -> None:
@@ -74,14 +82,15 @@ def test_window_mean_ci_picks_the_right_episodes() -> None:
         [10.0, 10.0, 11.0, 11.0],
         [20.0, 20.0, 21.0, 21.0],
     ])
-    early, early_ci = window_mean_ci(arr, 2, "early")
-    final, final_ci = window_mean_ci(arr, 2, "final")
+    early, early_ci, early_n = window_mean_ci(arr, 2, "early")
+    final, final_ci, final_n = window_mean_ci(arr, 2, "final")
     assert early == pytest.approx(10.0)
     assert final == pytest.approx(11.0)
     # Same spread in both windows: std([0,10,20], ddof=1) = 10.
     expected = 1.96 * 10.0 / math.sqrt(3)
     assert early_ci == pytest.approx(expected)
     assert final_ci == pytest.approx(expected)
+    assert early_n == final_n == 3
 
 
 def test_window_mean_ci_is_per_seed_not_pooled() -> None:
@@ -90,22 +99,27 @@ def test_window_mean_ci_is_per_seed_not_pooled() -> None:
     # interval (n = 4, sample std 1.1547 -> 1.13) relative to aggregating
     # the two block-level means (n = 2, sample std sqrt(2) -> 1.96).
     arr = np.array([[0.0, 0.0], [2.0, 2.0]])
-    mean, ci = window_mean_ci(arr, 2, "early")
+    mean, ci, n = window_mean_ci(arr, 2, "early")
     assert mean == pytest.approx(1.0)
     assert ci == pytest.approx(1.96 * math.sqrt(2) / math.sqrt(2))
+    assert n == 2
     pooled = mean_ci(arr.reshape(-1))
     assert pooled[0] == pytest.approx(1.0)
     assert pooled[1] < ci
+    assert pooled[2] == 4
 
 
 def test_window_mean_ci_skips_nan_cells_but_keeps_the_block() -> None:
     # reward_normalised is NaN when no positive reward was obtainable.
     # Seed 0's window is [4, NaN] -> block mean 4; seed 1 is all NaN and
-    # drops out entirely, leaving a single finite block.
+    # drops out entirely, leaving a single finite block. The reported n is
+    # 1, not the 2 blocks in the run: a caption quoting the header count
+    # next to this interval would be quoting the wrong n.
     arr = np.array([[4.0, np.nan], [np.nan, np.nan]])
-    mean, ci = window_mean_ci(arr, 2, "early")
+    mean, ci, n = window_mean_ci(arr, 2, "early")
     assert mean == pytest.approx(4.0)
     assert ci == 0.0
+    assert n == 1
 
 
 def test_window_mean_ci_rejects_bad_side() -> None:
@@ -113,10 +127,39 @@ def test_window_mean_ci_rejects_bad_side() -> None:
         window_mean_ci(np.zeros((2, 2)), 1, "middle")
 
 
+@pytest.mark.parametrize("side", ["early", "final"])
+@pytest.mark.parametrize("k", [0, -1])
+def test_window_rejects_non_positive_lengths(side: str, k: int) -> None:
+    # `arr[:, -0:]` is the whole array, so a k of 0 on the final side used
+    # to widen the window to the entire run instead of failing.
+    with pytest.raises(ValueError, match="positive"):
+        window_mean_ci(np.zeros((2, 4)), k, side)
+
+
+@pytest.mark.parametrize("side", ["early", "final"])
+def test_window_rejects_a_length_past_the_end(side: str) -> None:
+    with pytest.raises(ValueError, match="exceeds"):
+        window_mean_ci(np.zeros((2, 4)), 5, side)
+
+
+def test_window_overlap_counts_shared_episodes() -> None:
+    assert window_overlap(25, 5, 5) == 0     # door_code: disjoint
+    assert window_overlap(10, 5, 3) == 0     # minigrid / rock_sample
+    assert window_overlap(8, 5, 3) == 0      # exactly adjacent
+    assert window_overlap(5, 3, 3) == 1      # factored_tiger as published
+    assert window_overlap(4, 4, 4) == 4      # windows fully coincide
+
+
+def test_window_overlap_rejects_non_positive_lengths() -> None:
+    with pytest.raises(ValueError, match="positive"):
+        window_overlap(10, 0, 3)
+
+
 def test_final_episode_mean_ci_uses_the_last_column() -> None:
     arr = np.array([[0.0, 0.5], [0.0, 0.7]])
-    mean, _ = final_episode_mean_ci(arr)
+    mean, _, n = final_episode_mean_ci(arr)
     assert mean == pytest.approx(0.6)
+    assert n == 2
 
 
 def test_per_decision_planning_time_divides_by_steps() -> None:
@@ -148,10 +191,11 @@ def test_theta_pairing_partial_overlap_is_unpaired() -> None:
 def test_paired_window_difference_hand_computed() -> None:
     a = np.array([[3.0, 3.0], [5.0, 5.0]])
     b = np.array([[1.0, 1.0], [2.0, 2.0]])
-    mean, ci = paired_window_difference(a, b, 2, "early")
+    mean, ci, n = paired_window_difference(a, b, 2, "early")
     # Per-seed differences 2 and 3 -> mean 2.5, sample std 1/sqrt(2).
     assert mean == pytest.approx(2.5)
     assert ci == pytest.approx(1.96 * (1.0 / math.sqrt(2)) / math.sqrt(2))
+    assert n == 2
 
 
 def test_paired_window_difference_rejects_mismatched_seed_counts() -> None:
@@ -236,14 +280,73 @@ def test_survival_curve_is_monotone_and_ends_at_the_crossing_fraction() -> None:
     assert curve[-1] == pytest.approx(out["fraction_identified"])
 
 
+# ---------------------------------------------------------------- formatters
+
+
+def test_fmt_pm_prints_no_negative_zero() -> None:
+    # AIF-MP minus Oracle on the Multi-Door Tiger final window is about
+    # -0.0034, which plain %.2f renders "-0.00": a signed difference whose
+    # rounded value is exactly zero.
+    assert make_tables.fmt_pm(-0.0034, 0.0067) == "$0.00 \\pm 0.01$"
+    # A value that genuinely rounds away from zero keeps its sign.
+    assert make_tables.fmt_pm(-0.006, 0.01) == "$-0.01 \\pm 0.01$"
+    assert make_tables.fmt_frac(-0.001) == "$0.00$"
+
+
+def test_fmt_censored_median_marks_quantiles_beyond_the_budget() -> None:
+    # None means the survival curve never reached that quantile inside the
+    # budget, which must print as a bound rather than be dropped or shown
+    # as the budget itself.
+    text = make_tables.fmt_censored_median({
+        "n_episodes_budget": 5,
+        "censored_p25": 1.0,
+        "censored_median": None,
+        "censored_p75": None,
+    })
+    assert text == "${>}5$ [$2.0$, ${>}5$]"
+
+
+def test_tt_escapes_every_latex_special_it_can_meet() -> None:
+    # A bare % comments out the rest of the line, so an unescaped one in a
+    # caption silently truncates it.
+    assert make_tables.tt("a_b%c&d#e$f") == (
+        "\\texttt{a\\_b\\%c\\&d\\#e\\$f}"
+    )
+
+
+def test_best_bolds_the_maximum() -> None:
+    assert make_tables._best({"a": 0.8, "b": 0.79, "c": 0.1}) == {"a"}
+    # Ties at display precision are all marked.
+    assert make_tables._best({"a": 0.800, "b": 0.804, "c": 0.1}) == {"a", "b"}
+    # Non-finite entries never win and never block a winner.
+    assert make_tables._best({"a": float("nan"), "b": 0.5}) == {"b"}
+    assert make_tables._best({"a": float("nan")}) == set()
+
+
+def test_best_marks_nothing_when_every_competitor_ties() -> None:
+    # The concrete case is a benchmark where nothing identifies: bolding
+    # every 0.00 would assert a best method the data does not contain.
+    assert make_tables._best({"a": 0.0, "b": 0.0, "c": 0.0}) == set()
+    assert make_tables._best({"a": 0.42, "b": 0.42}) == set()
+
+
 # ---------------------------------------------------------------- emitter
 
 
 def _synthetic_run(
     n_seeds: int, n_episodes: int, metric: str, mass_key: str, value: float,
+    nan_blocks: int = 0,
 ) -> dict:
+    # `nan_blocks` blocks are entirely undefined in the reported metric,
+    # as reward_normalised is on a theta whose achievable reward is zero.
+    # json.dumps writes these as the bare `NaN` token, which is what the
+    # canonical runners write too.
+    metric_rows = [
+        [float("nan")] * n_episodes if i < nan_blocks else [value] * n_episodes
+        for i in range(n_seeds)
+    ]
     per_episode = {
-        metric: [[value] * n_episodes for _ in range(n_seeds)],
+        metric: metric_rows,
         mass_key: [[0.95] * n_episodes for _ in range(n_seeds)],
         "planning_time_s": [[2.0] * n_episodes for _ in range(n_seeds)],
         "n_steps": [[4] * n_episodes for _ in range(n_seeds)],
@@ -273,8 +376,18 @@ def _write_synthetic_output(root: Path) -> None:
         env_dir = root / dirname
         env_dir.mkdir(parents=True)
         for j, planner in enumerate(["aif", "psrl", "bamcp", "oracle", "vbp"]):
-            run = _synthetic_run(6, n_episodes, metric, mass_key,
-                                 0.1 * (i + 1) + 0.01 * j)
+            # VBP is deliberately absent from rock_sample, so the timing
+            # table has a row mixing real cells with an absent-result cell.
+            # Some factored_tiger blocks are undefined throughout, so the
+            # per-column block counts diverge from the header count in both
+            # the main table (PSRL) and the deferred one (VBP).
+            if (dirname, planner) == ("rock_sample", "vbp"):
+                continue
+            nan_blocks = {"psrl": 2, "vbp": 1}.get(planner, 0)
+            run = _synthetic_run(
+                6, n_episodes, metric, mass_key, 0.1 * (i + 1) + 0.01 * j,
+                nan_blocks=nan_blocks if dirname == "factored_tiger" else 0,
+            )
             (env_dir / f"{planner}.json").write_text(json.dumps(run))
 
 
@@ -287,10 +400,18 @@ def _run_emitter(input_dir: Path, output_dir: Path) -> dict[str, str]:
     return {p.name: p.read_text() for p in sorted(output_dir.glob("*.tex"))}
 
 
-def test_emitter_runs_and_skips_absent_planners(tmp_path: Path) -> None:
-    root = tmp_path / "output"
-    _write_synthetic_output(root)
-    tables = _run_emitter(root, tmp_path / "tables")
+@pytest.fixture(scope="module")
+def synthetic_tables(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
+    """One emitter run over the synthetic tree, shared by the tests below."""
+    root = tmp_path_factory.mktemp("emitter")
+    _write_synthetic_output(root / "output")
+    return _run_emitter(root / "output", root / "tables")
+
+
+def test_emitter_runs_and_skips_absent_planners(
+    synthetic_tables: dict[str, str],
+) -> None:
+    tables = synthetic_tables
 
     assert set(tables) >= {
         "scalars_door_code.tex", "scalars_minigrid_door_code.tex",
@@ -317,12 +438,98 @@ def test_emitter_fails_loudly_on_an_empty_output_tree(tmp_path: Path) -> None:
         _run_emitter(tmp_path / "output", tmp_path / "tables")
 
 
+def test_caption_discloses_an_overlapping_window_pair(
+    synthetic_tables: dict[str, str],
+) -> None:
+    # factored_tiger runs 5 episodes with (n_early, n_final) = (3, 3), so
+    # episode 3 is in both windows and the before/after contrast is partly
+    # the same data. The emitter must say so rather than resize the
+    # published protocol behind the reader's back.
+    tiger = synthetic_tables["scalars_factored_tiger.tex"]
+    assert r"\emph{not} disjoint" in tiger
+    assert "share 1 of the 5 episodes (episode 3" in tiger
+    # The disjoint benchmarks must not carry the disclosure.
+    assert "disjoint" not in synthetic_tables["scalars_door_code.tex"]
+
+
+def test_caption_reports_the_block_count_behind_each_interval(
+    synthetic_tables: dict[str, str],
+) -> None:
+    # Two of the six synthetic factored_tiger PSRL blocks are undefined
+    # throughout, so its early and final intervals are over 4 blocks while
+    # its final-mass interval is over 6 -- three different n's under one
+    # caption, which is the bug this clause closes.
+    tiger = synthetic_tables["scalars_factored_tiger.tex"]
+    assert "PSRL $4/4/6$ of 6" in tiger
+    # ... and the clause must name only rows the table actually prints.
+    assert "VBP" not in tiger.split(r"\caption")[1]
+    # Every block is defined on door_code, so the clause stays out.
+    assert "average fewer blocks" not in (
+        synthetic_tables["scalars_door_code.tex"]
+    )
+    # VBP's own table is where its factored_tiger counts belong.
+    assert "Multi-Door Tiger VBP $5/5/6$ of 6" in synthetic_tables[
+        "deferred_baselines.tex"
+    ]
+
+
+def test_timing_separates_an_absent_result_from_a_non_finite_one(
+    synthetic_tables: dict[str, str],
+) -> None:
+    # VBP has no rock_sample JSON in the synthetic tree, which is not the
+    # same claim as "not implemented there" -- the emitter cannot see which
+    # it is, so it must not print a marker whose caption says the latter.
+    timing = synthetic_tables["timing.tex"]
+    vbp = next(line for line in timing.splitlines() if line.startswith("VBP"))
+    assert vbp.count(r"\emph{n/r}") == 1
+    assert "no result JSON" in timing
+    assert "not implemented for that benchmark" not in timing
+
+
+def test_pairing_prose_follows_the_measured_overlaps(
+    synthetic_tables: dict[str, str],
+) -> None:
+    # Every synthetic run shares theta_trues, so the paragraph must report
+    # pairing rather than assert the canonical runs' unpaired verdict.
+    pairing = synthetic_tables["pairing.tex"]
+    assert r"\textbf{are paired across methods}" in pairing
+    assert r"\textbf{not paired across" not in pairing
+    assert "unpaired" not in pairing.split(r"\begin{tabular}")[1]
+
+
+def test_pairing_prose_reports_a_mixed_verdict(tmp_path: Path) -> None:
+    root = tmp_path / "output"
+    _write_synthetic_output(root)
+    path = root / "door_code" / "psrl.json"
+    run = json.loads(path.read_text())
+    run["theta_trues"] = [99, *run["theta_trues"][1:]]  # one index diverges
+    path.write_text(json.dumps(run))
+    pairing = _run_emitter(root, tmp_path / "tables")["pairing.tex"]
+
+    assert "comparisons below share" in pairing
+    assert r"\textbf{holds only within}" in pairing
+    assert r"\textbf{are paired across methods}" not in pairing
+    assert "unpaired" in pairing.split(r"\begin{tabular}")[1]
+
+
 # Values as published in the paper's Tables 1-4 and 8, transcribed from
 # sections/{evaluation,appendix}.tex. Keyed by benchmark -> planner ->
 # (early, early CI, final, final CI, final mass, mass CI, crossing
 # fraction). The identification *median* is deliberately absent: this PR
 # replaces the conditional median with a right-censored one, so it is
 # expected to differ and the change is documented in the PR body.
+#
+# PROVENANCE. Both tables below were transcribed by this repo's commit
+# c0d2b65 ("Add tests/test_report.py, including the drift detector") from
+# the paper as it stood then, against the `output/` tree recorded in
+# dvc.lock at that commit. That pin is what makes a red test here
+# readable: it says the paper's numbers and the current `output/` have
+# parted company, and the transcription commit tells you which side
+# moved. PR #13's per-outer-seed planner RNG fix reruns the tree-search
+# arms, so it is expected to turn these red -- the paper is then stale,
+# not the emitter, and the fix is to regenerate
+# tests/golden/slice_*.json, update these literals and the paper
+# together, and name the producing run in the commit message.
 PUBLISHED_SCALARS = {
     "door_code": {
         "aif": (0.47, 0.09, 0.80, 0.12, 0.87, 0.06, 0.88),
@@ -369,7 +576,8 @@ PUBLISHED_SCALARS = {
 # magnitude larger than this.
 _DISPLAY_TOL = 6e-3
 
-# Table 7, seconds per decision.
+# Table 7, seconds per decision. Same provenance and same staleness
+# reading as PUBLISHED_SCALARS above.
 PUBLISHED_TIMING = {
     "door_code": {
         "aif": 0.04, "vbp": 0.05, "psrl": 0.06, "oracle": 0.06,
@@ -390,44 +598,69 @@ PUBLISHED_TIMING = {
 }
 
 
+GOLDEN_DIR = REPO_ROOT / "tests" / "golden"
+
+
 def _canonical_output() -> Path | None:
     """The canonical output/ tree, or None when it is not on this machine.
 
-    output/ is gitignored and multi-GB, so it is absent in CI and in fresh
-    worktrees. The golden check runs wherever it *is* present, which is
-    where the paper's numbers are produced.
+    output/ is gitignored and multi-GB, so it is absent in CI, in fresh
+    clones and in every git worktree. MPAIF_OUTPUT_DIR points the check at
+    a tree elsewhere, which is how a worktree can still run it against the
+    real results.
     """
-    root = REPO_ROOT / "output"
+    root = Path(os.environ.get("MPAIF_OUTPUT_DIR", REPO_ROOT / "output"))
     return root if (root / "door_code" / "aif.json").exists() else None
 
 
-requires_output = pytest.mark.skipif(
-    _canonical_output() is None,
-    reason="canonical output/ not present (gitignored); nothing to check",
+@functools.lru_cache(maxsize=None)
+def _slice_runs(dirname: str) -> dict[str, dict]:
+    """The committed slice of output/<dirname> (tests/golden/make_fixture.py)."""
+    path = GOLDEN_DIR / f"slice_{dirname}.json"
+    assert path.exists(), (
+        f"no {path}; the drift detector's committed data is missing. "
+        f"Regenerate with `uv run python tests/golden/make_fixture.py`"
+    )
+    return json.loads(path.read_text())["runs"]
+
+
+# Sources of truth the drift detector runs against. The committed slice is
+# always available, so — unlike the earlier skipif on output/ — the check
+# never silently becomes a no-op. The canonical tree is added wherever it
+# exists, and that is the arm that notices the slice itself going stale.
+GOLDEN_SOURCES = ["slice"] + (
+    ["canonical"] if _canonical_output() is not None else []
 )
 
 
-@requires_output
+def _golden_run(source: str, dirname: str, planner: str) -> dict | None:
+    if source == "slice":
+        return _slice_runs(dirname).get(planner)
+    path = _canonical_output() / dirname / f"{planner}.json"
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+@pytest.mark.parametrize("source", GOLDEN_SOURCES)
 @pytest.mark.parametrize("dirname", sorted(PUBLISHED_SCALARS))
-def test_published_scalars_reproduce(dirname: str) -> None:
+def test_published_scalars_reproduce(dirname: str, source: str) -> None:
     """Drift detector: the paper's hand-typed scalars vs the emitter.
 
     A mismatch here does not necessarily mean the emitter is wrong — it
-    means the published number no longer matches output/, which is exactly
-    the condition nothing in this repo could previously detect.
+    means the published number no longer matches the results, which is
+    exactly the condition nothing in this repo could previously detect.
     """
     bench = next(b for b in make_tables.BENCHMARKS if b.dirname == dirname)
-    root = _canonical_output()
     for planner, expected in PUBLISHED_SCALARS[dirname].items():
-        path = root / dirname / f"{planner}.json"
+        run = _golden_run(source, dirname, planner)
         # Skipping an absent arm would silently turn this row's check into a
         # no-op, which is the failure mode the drift detector exists to
-        # prevent. Every planner with a published row must be on disk.
-        assert path.exists(), (
-            f"no {path}, so the published {dirname}/{planner} row cannot be "
-            f"checked; drop it from PUBLISHED_SCALARS or restore the run"
+        # prevent. Every planner with a published row must be present.
+        assert run is not None, (
+            f"no {source} data for {dirname}/{planner}, so its published row "
+            f"cannot be checked; drop it from PUBLISHED_SCALARS or restore "
+            f"the run"
         )
-        row = make_tables.scalar_row(json.loads(path.read_text()), bench)
+        row = make_tables.scalar_row(run, bench)
         got = (
             row["early"], row["early_ci"],
             row["final"], row["final_ci"],
@@ -435,23 +668,21 @@ def test_published_scalars_reproduce(dirname: str) -> None:
             row["eti"]["fraction_identified"],
         )
         assert got == pytest.approx(expected, abs=_DISPLAY_TOL), (
-            f"{dirname}/{planner}: published {expected}, computed "
+            f"{dirname}/{planner} ({source}): published {expected}, computed "
             f"{tuple(round(v, 4) for v in got)}"
         )
 
 
-@requires_output
+@pytest.mark.parametrize("source", GOLDEN_SOURCES)
 @pytest.mark.parametrize("dirname", sorted(PUBLISHED_TIMING))
-def test_published_timing_reproduces(dirname: str) -> None:
-    root = _canonical_output()
+def test_published_timing_reproduces(dirname: str, source: str) -> None:
     for planner, expected in PUBLISHED_TIMING[dirname].items():
-        path = root / dirname / f"{planner}.json"
-        assert path.exists(), (
-            f"no {path}, so the published {dirname}/{planner} timing cell "
-            f"cannot be checked; drop it from PUBLISHED_TIMING or restore "
-            f"the run"
+        run = _golden_run(source, dirname, planner)
+        assert run is not None, (
+            f"no {source} data for {dirname}/{planner}, so its published "
+            f"timing cell cannot be checked; drop it from PUBLISHED_TIMING "
+            f"or restore the run"
         )
-        run = json.loads(path.read_text())
         got = per_decision_planning_time(
             run["per_episode"]["planning_time_s"],
             run["per_episode"]["n_steps"],
@@ -459,5 +690,6 @@ def test_published_timing_reproduces(dirname: str) -> None:
         # The published cells carry 2 decimals below 10 and 1 above.
         tol = 0.05 if expected >= 10 else 5e-3
         assert got == pytest.approx(expected, abs=tol), (
-            f"{dirname}/{planner}: published {expected}, computed {got:.4f}"
+            f"{dirname}/{planner} ({source}): published {expected}, computed "
+            f"{got:.4f}"
         )

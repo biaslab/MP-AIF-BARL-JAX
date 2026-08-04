@@ -50,30 +50,65 @@ import numpy as np
 CI_Z = 1.96
 
 
-def mean_ci(values: np.ndarray) -> tuple[float, float]:
-    """Mean and 95% CI half-width of the mean over a 1-D sample.
+def mean_ci(values: np.ndarray) -> tuple[float, float, int]:
+    """Mean, 95% CI half-width, and finite sample size over a 1-D sample.
 
     NaN-safe: NaN entries are dropped and `n` is the finite count. With
     fewer than two finite entries the half-width is 0.0 (the sample
     standard deviation is undefined).
+
+    `n` is returned rather than left implicit because it is *not* the
+    block count in the run header whenever a block's whole window is
+    NaN, and a caption that quotes the header count next to an interval
+    computed over fewer blocks is wrong. Callers must report the `n`
+    they were handed.
     """
     arr = np.asarray(values, dtype=float).reshape(-1)
     finite = arr[np.isfinite(arr)]
     if finite.size == 0:
-        return float("nan"), float("nan")
+        return float("nan"), float("nan"), 0
     if finite.size < 2:
-        return float(finite[0]), 0.0
+        return float(finite[0]), 0.0, 1
     sem = float(np.std(finite, ddof=1) / np.sqrt(finite.size))
-    return float(finite.mean()), CI_Z * sem
+    return float(finite.mean()), CI_Z * sem, int(finite.size)
 
 
 def _window(per_episode: np.ndarray, k: int, side: str) -> np.ndarray:
     arr = np.asarray(per_episode, dtype=float)
+    n_episodes = arr.shape[1]
+    # `arr[:, -0:]` is the whole array and `arr[:, :0]` is empty, so a
+    # non-positive k silently degenerates rather than failing; a k past
+    # the end silently shortens the window to the run length.
+    if k <= 0:
+        raise ValueError(f"window length must be positive, got k={k}")
+    if k > n_episodes:
+        raise ValueError(
+            f"window length k={k} exceeds the {n_episodes} episodes on record"
+        )
     if side == "early":
         return arr[:, :k]
     if side == "final":
         return arr[:, -k:]
     raise ValueError(f"side must be 'early' or 'final', got {side!r}")
+
+
+def window_overlap(n_episodes: int, n_early: int, n_final: int) -> int:
+    """Episodes shared by the early and final windows; 0 when disjoint.
+
+    The early/final pair is read as a before/after-learning contrast,
+    which holds only while the windows are disjoint. They are not
+    disjoint whenever `n_early + n_final > n_episodes`, and nothing
+    downstream notices: `_window` returns two overlapping slices and the
+    aggregation is happy to average the same episode into both. Callers
+    must disclose a non-zero overlap rather than reporting the contrast
+    as if the windows were separate data.
+    """
+    if n_early <= 0 or n_final <= 0:
+        raise ValueError(
+            f"window lengths must be positive, got "
+            f"n_early={n_early}, n_final={n_final}"
+        )
+    return max(0, int(n_early) + int(n_final) - int(n_episodes))
 
 
 def _row_nanmean(window: np.ndarray) -> np.ndarray:
@@ -86,19 +121,23 @@ def _row_nanmean(window: np.ndarray) -> np.ndarray:
 
 def window_mean_ci(
     per_episode: np.ndarray, k: int, side: str,
-) -> tuple[float, float]:
-    """Mean and 95% CI half-width of the first / last `k` episodes.
+) -> tuple[float, float, int]:
+    """Mean, 95% CI half-width and block count of the first / last `k`.
 
     Args:
         per_episode: (n_seeds, n_episodes) raw per-episode values.
         k: window length in episodes.
         side: "early" for the first `k` episodes, "final" for the last.
+
+    The third element is the number of blocks that actually entered the
+    mean, which is below `per_episode.shape[0]` whenever a block's whole
+    window is NaN.
     """
     return mean_ci(_row_nanmean(_window(per_episode, k, side)))
 
 
-def final_episode_mean_ci(per_episode: np.ndarray) -> tuple[float, float]:
-    """Mean and 95% CI half-width of the last episode across seeds.
+def final_episode_mean_ci(per_episode: np.ndarray) -> tuple[float, float, int]:
+    """Mean, 95% CI half-width and block count of the last episode.
 
     Used for the "final mass" column, which the paper defines on the
     final episode rather than on a window.
@@ -155,8 +194,8 @@ def paired_window_difference(
     per_episode_b: np.ndarray,
     k: int,
     side: str,
-) -> tuple[float, float]:
-    """Mean and 95% CI half-width of the per-seed paired difference a - b.
+) -> tuple[float, float, int]:
+    """Mean, 95% CI half-width and pair count of the difference a - b.
 
     Only meaningful when the two runs share theta_true seed-for-seed --
     check with `theta_pairing` first. Environment noise is *not*

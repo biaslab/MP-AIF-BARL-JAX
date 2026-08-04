@@ -7,6 +7,25 @@
 plot:
   paper_slate: true
 
+# Scalar-table early/final window sizes, in episodes, read by
+# scripts/make_tables.py. They must match the protocol paragraph in the
+# paper's sections/evaluation.tex; they live here rather than inside the
+# emitter so the reporting protocol is a tracked parameter (the `tables`
+# DVC stage declares `report.windows`) instead of a literal that can
+# drift from the paper with nothing able to detect it.
+#
+# n_early + n_final > runner.n_episodes means the two windows overlap,
+# so the early/final contrast is partly the same episodes. factored_tiger
+# is in that state (3 + 3 > 5, one shared episode) and it is the protocol
+# the paper published: make_tables.py warns on stderr and discloses the
+# overlap in the caption rather than silently rescoping the windows.
+report:
+  windows:
+    door_code:          { n_early: 5, n_final: 5 }  # of runner.n_episodes 25
+    minigrid_door_code: { n_early: 5, n_final: 3 }  # of 10
+    factored_tiger:     { n_early: 3, n_final: 3 }  # of 5 -- 1 episode shared
+    rock_sample:        { n_early: 5, n_final: 3 }  # of 10
+
 env:
   K: 6              # number of doors / symbols  [reduced 8→6 after K=8 OOM'd CPU and exceeded GPU wallclock]
   lock_length: 4    # doors to open in sequence per episode

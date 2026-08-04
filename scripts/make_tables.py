@@ -10,7 +10,16 @@ Conventions, all documented at their source:
 
   * Early / final windows: per-seed then across-seed mean +/- 1.96*SEM.
     See `learningpomdp/experiment/report.py` for why that convention and
-    not the two alternatives.
+    not the two alternatives. The window sizes come from
+    `report.windows` in params.yaml, so the emitter's protocol cannot
+    drift from the paper's unnoticed.
+  * A caption states the block count behind each interval, not just the
+    block count in the run header: a block whose whole window is NaN
+    (`reward_normalised` where no positive reward was obtainable) drops
+    out of that column, so one table can carry several `n`.
+  * Where the early and final windows are not disjoint the caption says
+    so and names the shared episodes. The overlap is inherited from the
+    published protocol, so it is disclosed here, not corrected here.
   * Identification: the **crossing fraction** is the primary number.
     The conditional median over crossing seeds compares different
     subpopulations of blocks across methods, so the secondary number is
@@ -24,7 +33,10 @@ Conventions, all documented at their source:
 
 Planners are looked up from an explicit ordered list, never by globbing,
 so a missing arm is a visible warning rather than a silently shorter
-table.
+table. In the timing table an absent result JSON prints as
+`NO_RESULT_CELL` rather than sharing the `--` a present-but-non-finite
+value gets: the emitter cannot see why a file is missing, and the caption
+no longer claims to know.
 
 Usage:
     uv run python scripts/make_tables.py \\
@@ -40,6 +52,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+import yaml
 
 from learningpomdp.experiment.door_code_runner import episodes_to_identify
 from learningpomdp.experiment.report import (
@@ -48,6 +61,7 @@ from learningpomdp.experiment.report import (
     per_decision_planning_time,
     theta_pairing,
     window_mean_ci,
+    window_overlap,
 )
 
 
@@ -64,10 +78,34 @@ class Benchmark:
     family: str | None  # shared-task family note (reviewer item 11)
 
 
-# Window sizes and metrics follow sections/evaluation.tex's protocol
-# paragraph: (n_early, n_final) = (5,5) door_code, (5,3) minigrid and
-# rock_sample, (3,3) factored_tiger; raw episode reward on the Door-Code
-# family, normalized reward where the achievable reward varies with theta.
+PARAMS_PATH = Path(__file__).resolve().parents[1] / "params.yaml"
+
+
+def load_windows(path: Path = PARAMS_PATH) -> dict[str, tuple[int, int]]:
+    """`report.windows` from params.yaml, as {dirname: (n_early, n_final)}.
+
+    The window sizes live in params.yaml rather than here so that the
+    emitter's protocol is a tracked parameter (`dvc.yaml`'s `tables`
+    stage declares `report.windows`) instead of a literal buried in a
+    script, where it could drift from the paper's protocol paragraph
+    with nothing able to detect it -- the same failure mode this emitter
+    removes one layer up.
+    """
+    with path.open() as f:
+        windows = yaml.safe_load(f)["report"]["windows"]
+    return {
+        name: (int(spec["n_early"]), int(spec["n_final"]))
+        for name, spec in windows.items()
+    }
+
+
+_WINDOWS = load_windows()
+
+
+# Metrics follow sections/evaluation.tex's protocol paragraph: raw
+# episode reward on the Door-Code family, normalized reward where the
+# achievable reward varies with theta. The window sizes come from
+# `report.windows` in params.yaml.
 _DOOR_CODE_FAMILY = (
     "Door-Code and MiniGrid Door-Code are the same identification task "
     "-- one permutation parameter with probe-bit semantics -- differing "
@@ -79,22 +117,26 @@ BENCHMARKS = (
     Benchmark(
         "door_code", "Door-Code", "tab:door-code-scalars",
         "cumulative_reward", "mean returns",
-        "posterior_mass_on_true_theta", 5, 5, _DOOR_CODE_FAMILY,
+        "posterior_mass_on_true_theta", *_WINDOWS["door_code"],
+        _DOOR_CODE_FAMILY,
     ),
     Benchmark(
         "minigrid_door_code", "MiniGrid Door-Code", "tab:minigrid-scalars",
         "cumulative_reward", "mean returns",
-        "posterior_mass_on_true_theta", 5, 3, _DOOR_CODE_FAMILY,
+        "posterior_mass_on_true_theta", *_WINDOWS["minigrid_door_code"],
+        _DOOR_CODE_FAMILY,
     ),
     Benchmark(
         "factored_tiger", "Multi-Door Tiger", "tab:factored-tiger-scalars",
         "reward_normalised", "normalized rewards",
-        "posterior_mass_on_persistent_theta", 3, 3, None,
+        "posterior_mass_on_persistent_theta", *_WINDOWS["factored_tiger"],
+        None,
     ),
     Benchmark(
         "rock_sample", "RockSample-derived", "tab:rock-sample-scalars",
         "reward_normalised", "normalized rewards",
-        "posterior_mass_on_persistent_theta", 5, 3, None,
+        "posterior_mass_on_persistent_theta", *_WINDOWS["rock_sample"],
+        None,
     ),
 )
 
@@ -140,10 +182,26 @@ TIMING_ORDER = (
 GENERATED_BY = "scripts/make\\_tables.py"
 GENERATED_COMMENT = "% Generated by scripts/make_tables.py — do not edit by hand."
 
+# Timing-table placeholder for "no result JSON on disk", kept distinct
+# from the "--" a present-but-non-finite value prints: one is a gap in
+# output/, the other is a property of a run that exists, and a single
+# marker for both made the caption assert something the emitter cannot
+# see (that the planner is unimplemented there).
+NO_RESULT_CELL = r"\emph{n/r}"
+
 
 def tt(text: str) -> str:
-    r"""\texttt{...} with LaTeX-unsafe underscores escaped."""
-    return "\\texttt{" + text.replace("_", "\\_") + "}"
+    r"""\texttt{...} with the LaTeX-unsafe characters escaped.
+
+    Only `_` was escaped before, which is enough for the paths currently
+    passed but silently emits invalid LaTeX for the rest of the set (a
+    bare `%` comments out the remainder of the line, which would drop
+    the end of a caption). None of the replacements introduces another
+    trigger, so the order does not matter.
+    """
+    for char in "_%&#$":
+        text = text.replace(char, "\\" + char)
+    return "\\texttt{" + text + "}"
 
 
 # --------------------------------------------------------------------------
@@ -171,17 +229,27 @@ def load_runs(env_dir: Path, planners: tuple[str, ...]) -> dict[str, dict]:
 # formatting
 
 
+def _two_dp(value: float) -> str:
+    """Two decimals, without a negative zero.
+
+    A value in $(-0.005, 0)$ formats as ``-0.00'' under plain `%.2f`,
+    which reads as a signed difference where the rounded value is
+    exactly zero. Adding 0.0 to the rounded value maps -0.0 to 0.0.
+    """
+    return f"{round(value, 2) + 0.0:.2f}"
+
+
 def fmt_pm(mean: float, ci: float, bold: bool = False) -> str:
     if not np.isfinite(mean):
         return "--"
-    body = f"{mean:.2f} \\pm {ci:.2f}"
+    body = f"{_two_dp(mean)} \\pm {_two_dp(ci)}"
     return f"$\\boldsymbol{{{body}}}$" if bold else f"${body}$"
 
 
 def fmt_frac(value: float, bold: bool = False) -> str:
     if not np.isfinite(value):
         return "--"
-    body = f"{value:.2f}"
+    body = _two_dp(value)
     return f"$\\boldsymbol{{{body}}}$" if bold else f"${body}$"
 
 
@@ -212,12 +280,23 @@ def fmt_time(value: float) -> str:
 
 
 def _best(values: dict[str, float]) -> set[str]:
-    """Names whose value ties the maximum at two-decimal display precision."""
+    """Names whose value ties the maximum at two-decimal display precision.
+
+    Empty when two or more competitors all tie, because then the maximum
+    distinguishes nothing: bolding the whole column asserts a winner that
+    the data does not contain. The concrete case is a benchmark where no
+    method identifies, where the crossing fraction is 0.00 throughout and
+    bold would mark every row as best.
+    """
     finite = {k: v for k, v in values.items() if np.isfinite(v)}
     if not finite:
         return set()
-    top = max(round(v, 2) for v in finite.values())
-    return {k for k, v in finite.items() if round(v, 2) == top}
+    rounded = {k: round(v, 2) for k, v in finite.items()}
+    top = max(rounded.values())
+    winners = {k for k, v in rounded.items() if v == top}
+    if len(winners) == len(rounded) > 1:
+        return set()
+    return winners
 
 
 # --------------------------------------------------------------------------
@@ -227,18 +306,18 @@ def _best(values: dict[str, float]) -> set[str]:
 def scalar_row(run: dict, bench: Benchmark) -> dict:
     ret = np.asarray(run["per_episode"][bench.metric], dtype=float)
     mass = np.asarray(run["per_episode"][bench.mass_key], dtype=float)
-    early, early_ci = window_mean_ci(ret, bench.n_early, "early")
-    final, final_ci = window_mean_ci(ret, bench.n_final, "final")
-    mass_mean, mass_ci = final_episode_mean_ci(mass)
+    early, early_ci, early_n = window_mean_ci(ret, bench.n_early, "early")
+    final, final_ci, final_n = window_mean_ci(ret, bench.n_final, "final")
+    mass_mean, mass_ci, mass_n = final_episode_mean_ci(mass)
     # Recomputed from the raw posterior rather than read out of
     # `run["derived"]`: JSONs written before the censored fields existed
     # carry a `derived` block without them, and recomputing keeps the
     # tables and the runner on one code path.
     eti = episodes_to_identify(mass)
     return {
-        "early": early, "early_ci": early_ci,
-        "final": final, "final_ci": final_ci,
-        "mass": mass_mean, "mass_ci": mass_ci,
+        "early": early, "early_ci": early_ci, "early_n": early_n,
+        "final": final, "final_ci": final_ci, "final_n": final_n,
+        "mass": mass_mean, "mass_ci": mass_ci, "mass_n": mass_n,
         "eti": eti,
         "n_seeds": int(run["n_seeds"]),
         "n_episodes": int(run["n_episodes"]),
@@ -314,6 +393,70 @@ def _table(body: list[str], colspec: str, caption: str, label: str) -> str:
     ])
 
 
+def _overlap_clause(bench: Benchmark, n_episodes: int) -> str:
+    """Caption clause disclosing a non-disjoint early/final window pair.
+
+    Empty when the windows are disjoint. When they are not, the pair is
+    still reported as published -- the overlap is inherited from the
+    paper's protocol, so silently resizing the windows here would make
+    the emitter disagree with the paper it is meant to reproduce -- but
+    the shared episodes are named so the contrast is not read as
+    before-versus-after on separate data.
+    """
+    overlap = window_overlap(n_episodes, bench.n_early, bench.n_final)
+    if not overlap:
+        return ""
+    first, last = n_episodes - bench.n_final + 1, bench.n_early
+    shared = (
+        f"episode {first}" if first == last else f"episodes {first}--{last}"
+    )
+    print(
+        f"warning: {bench.dirname}: early ({bench.n_early}) and final "
+        f"({bench.n_final}) windows overlap in {overlap} of "
+        f"{n_episodes} episodes; the caption discloses it",
+        file=sys.stderr,
+    )
+    return (
+        f"The two windows are \\emph{{not}} disjoint here: "
+        f"${bench.n_early} + {bench.n_final} > {n_episodes}$, so they share "
+        f"{overlap} of the {n_episodes} episodes ({shared}, counting from "
+        f"one) and the contrast is partly computed on the same data. This "
+        f"is the published protocol, reported rather than silently "
+        f"rescoped. "
+    )
+
+
+def _effective_n_clause(entries: list[tuple[str, dict]]) -> str:
+    """Caption clause naming every row whose intervals used fewer blocks.
+
+    Empty when every cell used every block. A block whose whole window
+    is NaN drops out of that column's mean, so the block count behind an
+    interval is not in general the count in the run header, and quoting
+    only the header count next to the intervals is exactly the kind of
+    unchecked claim this emitter exists to remove. `entries` are
+    (row label, row) for the rows the table actually prints -- naming a
+    row that is not in the table would be a new false claim of its own.
+
+    `reward_normalised` is the only reported metric that is ever
+    undefined, so the clause can name it whenever it fires.
+    """
+    deviating = [
+        f"{label} ${r['early_n']}/{r['final_n']}/{r['mass_n']}$ "
+        f"of {r['n_seeds']}"
+        for label, r in entries
+        if min(r["early_n"], r["final_n"], r["mass_n"]) < r["n_seeds"]
+    ]
+    if not deviating:
+        return ""
+    return (
+        " A block enters a column only where its window is defined "
+        "(\\texttt{reward\\_normalised} is undefined on episodes where no "
+        "positive reward was obtainable), so these rows average fewer "
+        "blocks than the run holds, as early/final/final-mass counts "
+        "against the block count: " + "; ".join(deviating) + "."
+    )
+
+
 def scalar_table(bench: Benchmark, runs: dict[str, dict]) -> str:
     rows = {name: scalar_row(run, bench) for name, run in runs.items()}
     body = [_SCALAR_HEADER, r"\midrule"]
@@ -325,6 +468,7 @@ def scalar_table(bench: Benchmark, runs: dict[str, dict]) -> str:
         f"{bench.n_early} and last {bench.n_final} episodes of a block, "
         f"averaged within a block and then across blocks, with 95\\% "
         f"confidence intervals of the across-block mean. "
+        + _overlap_clause(bench, any_row["n_episodes"]) +
         f"Final mass is posterior mass on the true persistent parameter in "
         f"the final episode. "
         f"Identified is the fraction of blocks whose true-parameter mass "
@@ -344,9 +488,11 @@ def scalar_table(bench: Benchmark, runs: dict[str, dict]) -> str:
         f"are reported as bounds and excluded from bold. "
     )
     if "oracle" in rows and "aif" in rows:
-        gap = rows["oracle"]["final"] - rows["aif"]["final"]
+        # Normalized first, so a gap inside half a display unit of zero
+        # cannot print as a signed zero (see `_two_dp`).
+        gap = round(rows["oracle"]["final"] - rows["aif"]["final"], 2) + 0.0
         caption += (
-            f"Oracle's final window is {rows['oracle']['final']:.2f}, "
+            f"Oracle's final window is {_two_dp(rows['oracle']['final'])}, "
             f"i.e. {gap:+.2f} against AIF-MP. "
         )
     if bench.family:
@@ -355,6 +501,10 @@ def scalar_table(bench: Benchmark, runs: dict[str, dict]) -> str:
         f"Generated by {GENERATED_BY} from {tt('output/' + bench.dirname)} "
         f"over {any_row['n_seeds']} blocks of "
         f"{any_row['n_episodes']} episodes."
+        + _effective_n_clause([
+            (PLANNER_LABELS[name], rows[name])
+            for name in (*LEARNING_SLATE, *REFERENCE_SLATE) if name in rows
+        ])
     )
     return _table(body, "lccccc", caption, bench.tex_label)
 
@@ -369,13 +519,17 @@ def timing_table(all_runs: dict[str, dict[str, dict]]) -> str:
         for bench in BENCHMARKS:
             run = all_runs[bench.dirname].get(name)
             if run is None:
-                cells.append("--")
+                # No result JSON on disk. Whether that is because the
+                # planner is unimplemented on this benchmark or because
+                # the run is missing is not visible from output/, so the
+                # two are not distinguished in the caption either.
+                cells.append(NO_RESULT_CELL)
                 continue
             cells.append(fmt_time(per_decision_planning_time(
                 run["per_episode"]["planning_time_s"],
                 run["per_episode"]["n_steps"],
             )))
-        if set(cells) == {"--"}:
+        if set(cells) <= {NO_RESULT_CELL, "--"}:
             continue
         body.append(" & ".join([PLANNER_LABELS[name], *cells]) + r" \\")
     caption = (
@@ -387,7 +541,12 @@ def timing_table(all_runs: dict[str, dict[str, dict]]) -> str:
         "Message-passing planners (AIF-MP, VBP, PSRL, Oracle) ran on one "
         "NVIDIA A100 GPU; sample-based planners ran on AMD EPYC CPU cores, "
         "so columns are not matched-hardware comparisons. "
-        "``--'' marks a planner not implemented for that benchmark. "
+        f"``{NO_RESULT_CELL}'' marks a planner with no result JSON under "
+        f"{tt('output/')} for that benchmark, which covers both a planner "
+        f"not implemented there and a run that was never done -- the two "
+        f"are indistinguishable from {tt('output/')}, and the emitter names "
+        f"each absent file on stderr. ``--'' marks a run that is present "
+        f"but carries no finite planning time. "
         f"Generated by {GENERATED_BY}."
     )
     return _table(body, "l" + "c" * len(BENCHMARKS), caption,
@@ -396,6 +555,7 @@ def timing_table(all_runs: dict[str, dict[str, dict]]) -> str:
 
 def deferred_table(all_runs: dict[str, dict[str, dict]]) -> str:
     body = ["Environment & " + _SCALAR_HEADER, r"\midrule"]
+    entries: list[tuple[str, dict]] = []
     first = True
     for bench in BENCHMARKS:
         rows = {
@@ -409,6 +569,9 @@ def deferred_table(all_runs: dict[str, dict[str, dict]]) -> str:
             body.append(r"\midrule")
         first = False
         for i, name in enumerate(n for n in DEFERRED_SLATE if n in rows):
+            entries.append(
+                (f"{bench.label} {PLANNER_LABELS[name]}", rows[name])
+            )
             prefix = bench.label if i == 0 else ""
             body.append(f"{prefix} & " + " & ".join([
                 PLANNER_LABELS[name],
@@ -424,6 +587,7 @@ def deferred_table(all_runs: dict[str, dict[str, dict]]) -> str:
         "on the Door-Code variants and normalized on Multi-Door Tiger and "
         "RockSample-derived. No bold: these rows are not in competition "
         f"with the main slate. Generated by {GENERATED_BY}."
+        + _effective_n_clause(entries)
     )
     return _table(body, "ll" + "c" * 5, caption, "tab:appx-deferred")
 
@@ -454,10 +618,13 @@ def simscaling_table(input_dir: Path) -> str | None:
         r"Median ep. (censored) \\",
         r"\midrule",
     ]
+    entries: list[tuple[str, dict]] = []
     for sims, run in sorted(cells):
         r = scalar_row(run, bench)
+        label = f"${sims:,}$".replace(",", "\\,")
+        entries.append((f"{label} simulations", r))
         body.append(" & ".join([
-            f"${sims:,}$".replace(",", "\\,"),
+            label,
             fmt_pm(r["early"], r["early_ci"]),
             fmt_pm(r["final"], r["final_ci"]),
             fmt_pm(r["mass"], r["mass_ci"]),
@@ -470,6 +637,7 @@ def simscaling_table(input_dir: Path) -> str | None:
         f"(${n_seeds}$ blocks per budget, all other settings as in the "
         "main experiment), under the conventions of the per-benchmark "
         f"scalar tables. Generated by {GENERATED_BY}."
+        + _effective_n_clause(entries)
     )
     return _table(body, "cccccc", caption, "tab:appx-simscaling")
 
@@ -478,32 +646,73 @@ def simscaling_table(input_dir: Path) -> str | None:
 # pairing (reviewer item 8)
 
 
-_PAIRING_PROSE = r"""\paragraph{What is and is not paired across methods.}
+# Mechanism only: every claim here is a property of the code, at the
+# named call sites. What the canonical runs actually did is measured in
+# `_pairing_conclusion` instead of asserted here.
+_PAIRING_MECHANISM = r"""\paragraph{What is and is not paired across methods.}
 Every block is one draw of $\theta^\star$ from a dedicated RNG consumed
 for nothing else (\texttt{run\_outer\_loop} in
 \texttt{door\_code\_runner.py}), and the same
 \texttt{-{}-seed} is passed to every planner, so a shared shard layout
 makes $\theta^\star$ identical seed-for-seed across methods.
+Shard layout is what breaks that: \texttt{shard\_seed = seed +
+shard\_index} $\times$ \texttt{1\_000\_003}
+(\texttt{run\_door\_code.py}) re-seeds per shard, so two submissions of
+one benchmark with different shard counts draw different (but
+identically distributed) $\theta^\star$ sequences.
 Environment randomness is common random numbers only at the seed level:
 \texttt{obs\_seed} is a deterministic function of the outer seed
 (the same loop) but probe bit-flips are drawn lazily
 (\texttt{DoorCodeEnv.\_make\_obs}), so two planners consume the
 same stream at different offsets and their noise realizations are not
 step-matched.
-The shard layout is \emph{not} in fact shared across the canonical runs:
-\texttt{shard\_seed = seed + shard\_index} $\times$ \texttt{1\_000\_003}
-(\texttt{run\_door\_code.py}) re-seeds per shard, and the GPU and CPU
-SLURM submissions of the same benchmark used different shard counts, so
-the two planner families drew different (but identically distributed)
-$\theta^\star$ sequences.
-The measured overlap per benchmark is below.
-Blocks are therefore \textbf{not paired across methods} in general, and
-the confidence intervals in the scalar tables are unpaired.
+Which of the canonical runs share a layout is measured, not assumed:
 """
 
 
+def _pairing_conclusion(results: list[dict]) -> str:
+    r"""The pairing verdict, derived from the measured overlaps.
+
+    Asserting a verdict in the prose would be the same defect as a
+    hand-typed literal, relocated: whether blocks are paired is a
+    property of whichever runs happen to be in `output/`, so a rerun
+    that unified the shard layouts would fill the table below with real
+    paired deltas while a hard-coded paragraph went on calling them
+    unpaired.
+    """
+    n = len(results)
+    if not n:
+        return "no comparison was available.\n"
+    n_paired = sum(1 for r in results if r["paired"])
+    if n_paired == n:
+        verdict = (
+            f"all {n} comparisons below share $\\theta^\\star$ at every "
+            f"seed index, so blocks \\textbf{{are paired across methods}} "
+            f"and every $\\Delta$ below is a per-block paired difference"
+        )
+    elif n_paired == 0:
+        verdict = (
+            f"none of the {n} comparisons below shares $\\theta^\\star$ at "
+            f"every seed index, so blocks are \\textbf{{not paired across "
+            f"methods}} and no paired $\\Delta$ is reportable"
+        )
+    else:
+        verdict = (
+            f"{n_paired} of the {n} comparisons below share "
+            f"$\\theta^\\star$ at every seed index and carry a paired "
+            f"$\\Delta$; the other {n - n_paired} do not and are marked "
+            f"``unpaired'', so pairing \\textbf{{holds only within}} the "
+            f"groups of runs that shared a shard layout"
+        )
+    return (
+        verdict + ". The confidence intervals in the scalar tables are "
+        "unpaired either way: each is computed from one method's blocks "
+        "alone.\n"
+    )
+
+
 def pairing_block(all_runs: dict[str, dict[str, dict]]) -> str:
-    lines = [_PAIRING_PROSE]
+    results: list[dict] = []
     body = [
         r"Environment & Comparison & Shared $\theta^\star$ & "
         r"Paired $\Delta$ early & Paired $\Delta$ final \\",
@@ -526,6 +735,7 @@ def pairing_block(all_runs: dict[str, dict[str, dict]]) -> str:
         first = False
         for i, name in enumerate(others):
             pairing = theta_pairing(base["theta_trues"], runs[name]["theta_trues"])
+            results.append(pairing)
             shared = (
                 f"${pairing['n_shared_theta']}/{pairing['n_compared']}$"
             )
@@ -540,7 +750,7 @@ def pairing_block(all_runs: dict[str, dict[str, dict]]) -> str:
                     runs[name]["per_episode"][bench.metric],
                     bench.n_final, "final",
                 )
-                cells = [fmt_pm(*de), fmt_pm(*df)]
+                cells = [fmt_pm(de[0], de[1]), fmt_pm(df[0], df[1])]
             else:
                 cells = ["unpaired", "unpaired"]
             prefix = bench.label if i == 0 else ""
@@ -556,10 +766,14 @@ def pairing_block(all_runs: dict[str, dict[str, dict]]) -> str:
         "the two runs drew the same true parameter; a paired difference is "
         "reported only where every index matches, and pairs on "
         "$\\theta^\\star$ alone -- environment noise is not step-matched. "
+        "A block whose window is undefined under either method drops out "
+        "of that difference. "
         f"Generated by {GENERATED_BY}."
     )
-    lines.append(_table(body, "llccc", caption, "tab:appx-pairing"))
-    return "\n".join(lines)
+    return "\n".join([
+        _PAIRING_MECHANISM + _pairing_conclusion(results),
+        _table(body, "llccc", caption, "tab:appx-pairing"),
+    ])
 
 
 # --------------------------------------------------------------------------
