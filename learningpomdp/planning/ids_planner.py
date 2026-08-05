@@ -99,10 +99,25 @@ if TYPE_CHECKING:
 EPSILON = 1e-12
 
 # Predictive mass below which `_info_gain_per_action` drops a state from its
-# enumeration. Set above the ~3e-12 floor `bayesian_state_update`'s softmax
-# leaves on analytically-impossible states, and far below any real
-# transition probability, so what it discards is the filter's own numerical
-# tail rather than reachable dynamics. A heuristic, not an identity.
+# enumeration. What it discards is the floor `bayesian_state_update`'s
+# softmax leaves on analytically-impossible states, not reachable dynamics.
+# A heuristic, not an identity.
+#
+# Do not lower it. That floor is not fixed: each filter step re-injects
+# `log(predicted_joint + EPSILON)`, so it *accumulates* over an episode.
+# Measured per step on RockSample K=4 it runs 2.6e-10, 5.1e-10, 7.7e-10,
+# 1.3e-9, ... — so at a 1e-9 tolerance the retained set jumps from 7 states
+# to 128 by the fourth decision and keeps growing, losing the saving over
+# exactly the decisions that dominate a 30-step episode. 1e-6 holds at 7-8
+# states throughout.
+#
+# Nor does a lower value buy safety, which was the reason to consider one:
+# the concern is stochastic dynamics (MiniGrid's slip_prob=0.1) putting real
+# mass just under the cut, but 1e-6 and 1e-9 retain *identical* sets there
+# (3-4 states of 370) because the partial view resolves position sharply
+# enough that nothing real lands in that window — the smallest genuinely
+# reachable mass sits at ~1.7e-11, below both. So the window between the two
+# is empty on both regimes, and only the upper one survives an episode.
 _STATE_MASS_TOL = 1e-6
 
 
@@ -319,11 +334,13 @@ class IDSPlanner:
         # transitions (max q(x) = 1.000000), but not one-hot in *support*:
         # `bayesian_state_update` ends in a softmax over
         # `log(predicted_joint + EPSILON)`, so every analytically-impossible
-        # state comes back at ~3e-12 instead of 0. Measured on RockSample
-        # K=4, 1224-2400 of 2400 states are strictly positive while the
-        # whole tail holds 4e-9 to 1.2e-8 of the mass. An exact `> 0.0`
-        # gate therefore prunes nothing after an episode's first decision,
-        # which is why this is a tolerance and not an identity.
+        # state comes back at ~3e-12 instead of 0, and that floor grows
+        # with each filter step. Measured on RockSample K=4, 1224-2400 of
+        # 2400 states are strictly positive while the whole tail holds 4e-9
+        # to 1.2e-8 of the mass. An exact `> 0.0` gate therefore prunes
+        # nothing after an episode's first decision, which is why this is a
+        # tolerance and not an identity — see `_STATE_MASS_TOL` for why its
+        # value is pinned from above as well as below.
         #
         # The cut sits in a six-order-of-magnitude gap, which is what makes
         # a flat threshold enough: the retained states carry O(1) mass and
