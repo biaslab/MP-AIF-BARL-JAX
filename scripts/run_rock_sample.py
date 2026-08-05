@@ -27,7 +27,7 @@ import math
 from functools import partial
 from pathlib import Path
 
-from learningpomdp.experiment.io import is_valid_shard_json
+from learningpomdp.experiment.io import invocation_record, is_valid_shard_json
 from learningpomdp.experiment.rock_sample_runner import run_outer_loop
 from learningpomdp.planning.aif_planner import AIFPlanner
 from learningpomdp.planning.bamcp_planner import BAMCPPlanner
@@ -411,6 +411,16 @@ def main() -> None:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     summary = result.to_summary_dict()
     summary["config"]["planner"] = args.planner
+    # `ids_bamcp_depth` is recorded post-fallback: the CLI default is None
+    # and no cluster job script passes the flag, so the raw arg says
+    # nothing about the depth IDS actually searched to.
+    summary["config"]["invocation"] = invocation_record(
+        args,
+        ids_bamcp_depth=(
+            args.bamcp_depth if args.ids_bamcp_depth is None
+            else args.ids_bamcp_depth
+        ),
+    )
     with args.output.open("w") as f:
         json.dump(summary, f, indent=2)
 

@@ -732,9 +732,17 @@ class BAMCPPlanner:
         else:
             reward_table = np.asarray(reward_table, dtype=np.float64)
 
-        terminal_table = np.zeros((n_states, n_actions, n_static), dtype=np.bool_)
+        # Allocated at full size only when there is a terminal_fn to fill
+        # it with. Both factored runners pass `terminal_fn=None` on every
+        # call (RockSample and Factored Tiger are bounded-horizon), so the
+        # full table was 5.5 MB of zeros built and discarded per decision
+        # on RockSample. `_step_numba` reads it only under `has_terminal`,
+        # the same use-flag pattern `q_rollout` already relies on.
         has_terminal = terminal_fn is not None
         if terminal_fn is not None:
+            terminal_table = np.zeros(
+                (n_states, n_actions, n_static), dtype=np.bool_,
+            )
             for theta_flat in range(n_static):
                 theta_components = theta_spec.unravel(theta_flat)
                 for s in range(n_states):
@@ -742,6 +750,8 @@ class BAMCPPlanner:
                         terminal_table[s, a, theta_flat] = bool(terminal_fn(
                             s, a, 0, theta_components,
                         ))
+        else:
+            terminal_table = np.zeros((1, 1, 1), dtype=np.bool_)
 
         max_depth = min(self.depth, max(horizon, 1))
         # reward_table carries the env's true reward scale, so its max is

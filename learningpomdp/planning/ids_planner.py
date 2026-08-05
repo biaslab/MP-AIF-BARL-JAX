@@ -98,6 +98,28 @@ if TYPE_CHECKING:
 
 EPSILON = 1e-12
 
+# Predictive mass below which `_info_gain_per_action` drops a state from its
+# enumeration. What it discards is the floor `bayesian_state_update`'s
+# softmax leaves on analytically-impossible states, not reachable dynamics.
+# A heuristic, not an identity.
+#
+# Do not lower it. That floor is not fixed: each filter step re-injects
+# `log(predicted_joint + EPSILON)`, so it *accumulates* over an episode.
+# Measured per step on RockSample K=4 it runs 2.6e-10, 5.1e-10, 7.7e-10,
+# 1.3e-9, ... — so at a 1e-9 tolerance the retained set jumps from 7 states
+# to 128 by the fourth decision and keeps growing, losing the saving over
+# exactly the decisions that dominate a 30-step episode. 1e-6 holds at 7-8
+# states throughout.
+#
+# Nor does a lower value buy safety, which was the reason to consider one:
+# the concern is stochastic dynamics (MiniGrid's slip_prob=0.1) putting real
+# mass just under the cut, but 1e-6 and 1e-9 retain *identical* sets there
+# (3-4 states of 370) because the partial view resolves position sharply
+# enough that nothing real lands in that window — the smallest genuinely
+# reachable mass sits at ~1.7e-11, below both. So the window between the two
+# is empty on both regimes, and only the upper one survives an episode.
+_STATE_MASS_TOL = 1e-6
+
 
 def _align_full_components_np(
     arr: np.ndarray,
@@ -299,6 +321,52 @@ class IDSPlanner:
             # T (n_states_new, n_states_old, *t_theta, n_actions).
             predicted_x_theta_a = np.tensordot(T_np, q_state_np, axes=([1], [0]))
             # shape (n_states_new, *t_theta, n_actions)
+
+        # Restrict every state axis to the states carrying predictive mass.
+        #
+        # `unnorm` in the loop below is (*inner_cards, n_states, *θ), and so
+        # is `B_inner`: at RockSample K=4 that is 398 MB, rebuilt once per
+        # (action, outer obs) — 225 times per decision, and this term alone
+        # was 59% of the benchmark slate's planning time.
+        #
+        # Almost all of that is mass the *filter* invented. `T · q(x)` is
+        # one-hot to float precision under this suite's deterministic
+        # transitions (max q(x) = 1.000000), but not one-hot in *support*:
+        # `bayesian_state_update` ends in a softmax over
+        # `log(predicted_joint + EPSILON)`, so every analytically-impossible
+        # state comes back at ~3e-12 instead of 0, and that floor grows
+        # with each filter step. Measured on RockSample K=4, 1224-2400 of
+        # 2400 states are strictly positive while the whole tail holds 4e-9
+        # to 1.2e-8 of the mass. An exact `> 0.0` gate therefore prunes
+        # nothing after an episode's first decision, which is why this is a
+        # tolerance and not an identity — see `_STATE_MASS_TOL` for why its
+        # value is pinned from above as well as below.
+        #
+        # The cut sits in a six-order-of-magnitude gap, which is what makes
+        # a flat threshold enough: the retained states carry O(1) mass and
+        # the discarded ones ~3e-12, so nothing real is anywhere near 1e-6.
+        # `tests/test_ids_planner.py` pins the result against a brute-force
+        # oracle that does no pruning at all.
+        if t_is_indep:
+            reachable = (predicted_x_a > _STATE_MASS_TOL).any(axis=1)
+        else:
+            reachable = (predicted_x_theta_a > _STATE_MASS_TOL).any(
+                axis=tuple(range(1, predicted_x_theta_a.ndim))
+            )
+        keep = np.nonzero(reachable)[0]
+        if keep.size == 0:
+            raise ValueError(
+                "no next state carries predictive mass under any action; "
+                "T's columns should be normalised over successors"
+            )
+        if t_is_indep:
+            predicted_x_a = predicted_x_a[keep]
+        else:
+            predicted_x_theta_a = predicted_x_theta_a[keep]
+        # Slice before lifting, so the lift and the `B_inner` product are
+        # paid on the retained set rather than the full state space.
+        channels = [(B_c[:, keep], is_indep) for B_c, is_indep in channels]
+        n_states = int(keep.size)
 
         # Lift each channel B to (card_c, n_states, *θ-tail), where the
         # θ tail has size-1 for components this channel doesn't see and
