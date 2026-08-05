@@ -548,6 +548,25 @@ def test_tie_break_picks_different_members_of_one_optimal_set():
     assert actions["lowest"] != actions["highest"]
 
 
+def test_optimal_set_shrinks_monotonically_as_the_tolerance_tightens():
+    """A tighter tie tolerance must yield a *subset*, never a different set.
+
+    What makes the tolerance sweep in scripts/run_exact_reference.py readable:
+    its `mean_optimal_set_size` is only a discriminator for "did tightening
+    drop genuine ties?" if tightening can only ever remove members. The
+    argmax itself must survive every tolerance, so the set is never empty.
+    """
+    values = np.array([1.0, 1.0 - 1e-9, 1.0 - 1e-7, 1.0 - 1e-5, 0.5])
+    sets = [
+        set(optimal_action_set(values, rel_tol=tol).tolist())
+        for tol in (1e-4, 1e-6, 1e-8, 1e-10)
+    ]
+    for looser, tighter in zip(sets, sets[1:]):
+        assert tighter <= looser
+        assert 0 in tighter
+    assert sets[0] > sets[-1], "no member was ever dropped — no teeth"
+
+
 def test_unknown_tie_break_rejected():
     with pytest.raises(ValueError, match="tie_break"):
         ExactBAPlanner(max_steps=3, tie_break="random")

@@ -22,7 +22,13 @@ claim last:
      exact action value does it forgo? This is the well-posed measurement.
      Both quantities are scored against ``action_values`` at the belief
      AIF-MP itself holds, so nothing here depends on which trajectory an
-     exact arm would have taken or on how ties are broken.
+     exact arm would have taken or on how ties are broken. Since the
+     membership rate *is* defined by the tie tolerance, every run re-scores
+     every decision at 1e-6 / 1e-7 / 1e-8 and emits
+     ``action_agreement.tie_tolerance_sweep``, so "is the agreement rate an
+     artifact of the tie tolerance?" is answered by that run's own numbers
+     (it is not — see ``exact_ba.optimal_action_set``). The regret is
+     tolerance-free by construction.
   2. ``episode0`` — mean return over episode 0 only. This is the one place a
      *value* claim is well defined: every arm enters episode 0 at the same
      shared prior, so the exact arm's mean is an unbiased estimate of the
@@ -95,7 +101,18 @@ from learningpomdp.environments.door_code import DoorCodeEnv
 from learningpomdp.experiment import door_code_runner, factored_tiger_runner
 from learningpomdp.planning.aif_planner import AIFPlanner
 from learningpomdp.planning.bamcp_planner import BAMCPPlanner
-from learningpomdp.planning.exact_ba import ExactBAPlanner, optimal_action_set
+from learningpomdp.planning.exact_ba import (
+    _TIE_REL_TOL,
+    ExactBAPlanner,
+    optimal_action_set,
+)
+
+# Tie tolerances the agreement probe scores every decision at, so the headline
+# rate ships with its own sensitivity check rather than an argument. 1e-7 is
+# the float32 noise floor of the values themselves and 1e-8 is below it, which
+# is what makes the two of them bracket `_TIE_REL_TOL`: see that constant's
+# sensitivity paragraph for how the measured sweep is read.
+_TIE_TOL_SWEEP = (1e-6, 1e-7, 1e-8)
 
 
 def _door_code_reward_table(env: DoorCodeEnv) -> np.ndarray:
@@ -143,14 +160,22 @@ class _AgreementProbe:
     """
 
     def __init__(
-        self, aif: AIFPlanner, exact: ExactBAPlanner, rel_tol: float = 1e-6,
+        self,
+        aif: AIFPlanner,
+        exact: ExactBAPlanner,
+        # The shipped constant itself, not a copy of its literal: the reported
+        # rate has to move if `optimal_action_set`'s default is retuned.
+        rel_tol: float = _TIE_REL_TOL,
+        sweep_rel_tols: tuple[float, ...] = _TIE_TOL_SWEEP,
     ) -> None:
         self._aif = aif
         self._exact = exact
         self._rel_tol = rel_tol
+        self._tols = tuple(sorted({*sweep_rel_tols, rel_tol}, reverse=True))
+        self._n_optimal = {tol: 0 for tol in self._tols}
+        self._n_lowest_match = {tol: 0 for tol in self._tols}
+        self._optimal_set_size = {tol: 0 for tol in self._tols}
         self.n_decisions = 0
-        self.n_optimal = 0
-        self.n_argmax_match = 0
         self.value_regret: list[float] = []
         self.aif_plan_time_s = 0.0
         self.exact_probe_time_s = 0.0
@@ -196,24 +221,44 @@ class _AgreementProbe:
         values = self._exact.last_action_values
         if values is not None:
             action = int(np.argmax(np.asarray(dist)))
-            optimal = optimal_action_set(values, rel_tol=self._rel_tol)
             self.n_decisions += 1
-            self.n_optimal += int(action in optimal)
-            self.n_argmax_match += int(action == int(optimal[0]))
+            for tol in self._tols:
+                optimal = optimal_action_set(values, rel_tol=tol)
+                self._n_optimal[tol] += int(action in optimal)
+                self._n_lowest_match[tol] += int(action == int(optimal[0]))
+                self._optimal_set_size[tol] += int(optimal.size)
             self.value_regret.append(float(values.max()) - float(values[action]))
         return dist
 
     def summary(self) -> dict:
         n = max(self.n_decisions, 1)
         regret = np.asarray(self.value_regret, dtype=np.float64)
+        sweep = {
+            f"{tol:g}": {
+                "optimal_set_rate": self._n_optimal[tol] / n,
+                "lowest_index_match_rate": self._n_lowest_match[tol] / n,
+                "mean_optimal_set_size": self._optimal_set_size[tol] / n,
+            }
+            for tol in self._tols
+        }
+        primary = sweep[f"{self._rel_tol:g}"]
         return {
             "n_decisions": self.n_decisions,
             # AIF-MP's action is in the exact optimal set.
-            "optimal_set_rate": self.n_optimal / n,
+            "optimal_set_rate": primary["optimal_set_rate"],
             # ... and equals its lowest-index member. A tie-break artifact,
             # not a measure of suboptimality: see the class docstring.
-            "lowest_index_match_rate": self.n_argmax_match / n,
+            "lowest_index_match_rate": primary["lowest_index_match_rate"],
+            # How many actions the tolerance calls optimal per decision. The
+            # discriminator for the sweep below: a rate that falls as the
+            # tolerance tightens is only evidence of inflation if the set size
+            # does *not* fall through the structural tie count with it.
+            "mean_optimal_set_size": primary["mean_optimal_set_size"],
             "rel_tol": self._rel_tol,
+            "tie_tolerance_sweep": sweep,
+            # Tolerance-free by construction — max(values) - values[action]
+            # never consults the tie tolerance — so one number covers the
+            # whole sweep.
             "mean_value_regret": float(regret.mean()) if regret.size else 0.0,
             "max_value_regret": float(regret.max()) if regret.size else 0.0,
             # AIF-MP's own planning cost, and the probe's overhead on top of
@@ -614,7 +659,15 @@ def main() -> None:
           f"(tie-break artifact, not suboptimality)", flush=True)
     print(f"      mean action-value regret vs exact    "
           f"{agreement['mean_value_regret']:.4f} "
-          f"(max {agreement['max_value_regret']:.4f})", flush=True)
+          f"(max {agreement['max_value_regret']:.4f}, tolerance-free)",
+          flush=True)
+    print("      tie tolerance  optimal-set rate / lowest-index rate / "
+          "mean |optimal set|", flush=True)
+    for tol, row in agreement["tie_tolerance_sweep"].items():
+        mark = "  <- reported" if float(tol) == agreement["rel_tol"] else ""
+        print(f"        {tol:<8} {row['optimal_set_rate']:.3f} / "
+              f"{row['lowest_index_match_rate']:.3f} / "
+              f"{row['mean_optimal_set_size']:.2f}{mark}", flush=True)
     print("\n  [2] episode-0 return — the tie-break-invariant bound "
           "(all arms at the shared prior)", flush=True)
     for name in (*exact_names, "aif", "bamcp"):

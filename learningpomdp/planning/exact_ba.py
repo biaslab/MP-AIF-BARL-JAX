@@ -159,7 +159,8 @@ _TERMINAL_VALUE_BUDGET = 1e-6
 # growing the tree without adding information.
 _PROBABILITY_FLOOR = 1e-9
 # Tie tolerance for `optimal_action_set`, relative to the node's largest
-# |value|.
+# |value|. Kept at 1e-6 on measured insensitivity, not on judgement — see the
+# sensitivity paragraph in that function's docstring.
 _TIE_REL_TOL = 1e-6
 # Default node cap. Deliberately small enough that a mis-sized instance
 # fails in seconds.
@@ -196,6 +197,30 @@ def optimal_action_set(
     noise on the values themselves, and it is the price of a tie-break that
     does not depend on which of two equal values round-off happened to
     favour.
+
+    Sensitivity — why 1e-6 and not tighter
+    --------------------------------------
+    ``optimal_set_rate`` is the headline number of
+    ``scripts/run_exact_reference.py`` and this tolerance defines it, so the
+    tolerance is measured rather than argued: every run of that stage emits
+    the rate at 1e-6 / 1e-7 / 1e-8 as
+    ``action_agreement.tie_tolerance_sweep``. At smoke scale (5 seeds x 5
+    episodes) the rate is *unchanged* from 1e-6 to 1e-7 on both reduced
+    instances — 0.893 over 84 door_code decisions, 0.940 over 150 Factored
+    Tiger ones — and on Tiger the sets are member-for-member identical (438
+    members either way). So the reported rate is not resting on tolerance
+    headroom.
+
+    It does fall at 1e-8 (to 0.869 / 0.887), but that fall is round-off
+    rather than optimality: re-run both benchmarks under
+    ``JAX_ENABLE_X64=1`` and all three tolerances agree exactly (0.899 /
+    0.940, mean set sizes equal to three places). 1e-8 relative is below the
+    shared filter's float32 noise floor, so it under-counts ties the values
+    carry analytically. 1e-6 is therefore the loose end of a plateau, not a
+    generous cutoff — and the residual generosity is bounded by the flip
+    side above: an action admitted by the tolerance alone forgoes at most
+    1e-6 / 1e-4 of exact action value, against the ~2e-2 / ~3e-1 mean regret
+    that stage already reports.
     """
     values = np.asarray(action_values, dtype=np.float64)
     tol = rel_tol * max(1.0, float(np.abs(values).max()))
