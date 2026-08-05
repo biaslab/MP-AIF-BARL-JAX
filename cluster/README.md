@@ -27,17 +27,50 @@ on the login node before any `sbatch`.
 | rock_sample K-sweep | `bash cluster/submit_rock_sample_kscaling.sh` |
 | factored_tiger | `bash cluster/submit_factored_tiger.sh` |
 | AIF convergence sweep | `bash cluster/submit_aif_convergence.sh` |
-| the five experiment stages (GPU + CPU) | `bash cluster/submit_all.sh` |
-
-`submit_all.sh` covers the five experiment stages only. The AIF
-convergence sweep and the AIF timing anchor are not wired into it yet, so
-submit those two individually.
+| everything (GPU + CPU + ablations) | `bash cluster/submit_all.sh` |
 
 `submit_aif_convergence.sh` double-loops
 `aif_convergence.iterations_sweep` × `aif_convergence.damping_sweep`,
 submitting one array per cell into
 `output/aif_convergence/iter<N>_damp<D>/shards/`. AIF only — the
 sample-based baselines have no message-passing fixed point to sweep.
+
+`submit_all.sh` runs `cluster/preflight.py` first and aborts if any
+`dvc.yaml` run-stage has no submit script, or has one it never calls.
+That check exists because both failures had already happened silently:
+`door_code_simscaling` had a submit script that `submit_all.sh` never
+invoked, and `door_code_preference` had none at all — so "submit
+everything" did not. Run it standalone any time with
+`uv run python cluster/preflight.py`. Stages needing no cluster job go in
+its `LOCAL_ONLY` set; stages whose scripts are still being written go in
+`PENDING`, which downgrades every finding for that stage to a warning —
+an entry left there is a stage that will not run. Every key in those maps
+must name a real `dvc.yaml` stage, so a typo cannot hide as a dead
+exemption, and a planner name the gate cannot place on a partition is a
+hard failure rather than an empty requirement (an unplaceable name used
+to skip the checks and report the stage as fine).
+
+Goal-prior preference sweeps (AIF only, so GPU-only — there is no
+CPU-only planner in these stages and hence no `submit_cpu_*` sibling and
+no `cluster.cpu.<stage>` params entry). AIF-only because
+BAMCP/POMCP/Factored-BAMCP/BOSS/IDS/Belief-Q/Random never read the goal
+prior C and plan on the env reward table instead; PSRL and Oracle *do*
+read C (both wrap VBP), but are left out of the sweeps to bound GPU cost,
+so the swept cells have no baseline counterpart:
+
+| stage | submit script |
+|---|---|
+| door_code_preference | `bash cluster/submit_door_code_preference.sh` |
+| rock_sample_preference | `bash cluster/submit_rock_sample_preference.sh` |
+| factored_tiger_preference | `bash cluster/submit_factored_tiger_preference.sh` |
+
+Each loops its cells from `params.yaml` — the full `(good, bad)` /
+`(succ, fail)` grid for factored_tiger / door_code, the enumerated 6-cell
+cross in `rock_sample_preference.cells` for RockSample — and sbatches one
+array per cell into
+`output/<stage>/<cell>/shards/aif.shard*.json`. `submit_all.sh` calls all
+three, and holds each one's plot job until the canonical baselines it
+draws as reference levels have aggregated.
 
 Each submit script:
 - Reads `cluster.<stage>.n_shards` from `params.yaml`
@@ -196,6 +229,9 @@ cluster/
   job_rock_sample_kscaling.sh
   job_factored_tiger.sh
   job_aif_convergence.sh             # GPU, one task per (iters, damping) shard
+  job_door_code_preference.sh        # goal-prior sweeps (GPU, aif only)
+  job_rock_sample_preference.sh
+  job_factored_tiger_preference.sh
   job_cpu_door_code.sh               # CPU SLURM templates (genoa)
   job_cpu_minigrid_door_code.sh
   job_cpu_rock_sample.sh
@@ -207,6 +243,9 @@ cluster/
   submit_rock_sample_kscaling.sh     # double-loops K × planner
   submit_factored_tiger.sh
   submit_aif_convergence.sh          # double-loops iterations × damping
+  submit_door_code_preference.sh     # double-loops the 2-D logit grid
+  submit_rock_sample_preference.sh
+  submit_factored_tiger_preference.sh
   submit_cpu_door_code.sh            # CPU siblings of the above
   submit_cpu_minigrid_door_code.sh
   submit_cpu_rock_sample.sh
@@ -214,8 +253,8 @@ cluster/
   submit_cpu_factored_tiger.sh
   job_cpu_aif_timing.sh              # matched-hardware AIF timing anchor
   submit_cpu_aif_timing.sh
-  submit_all.sh                      # ten-in-one (the five stages, GPU + CPU;
-                                     #   not the two AIF-only stages above)
+  submit_all.sh                      # everything (GPU + CPU + ablations)
+  preflight.py                       # stage-coverage gate for submit_all
   job_aggregate.sh                   # SBATCH wrapper, chained via afterany
   aggregate_all.sh                   # manual GPU aggregation fallback
   aggregate_cpu_all.sh               # manual CPU aggregation fallback
