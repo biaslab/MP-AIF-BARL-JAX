@@ -1,6 +1,6 @@
 """Numerical guards on the goal-prior preference sweep grids.
 
-Two things are pinned here.
+Three things are pinned here.
 
 **The clamp floor.** Every swept cell in ``door_code_preference``,
 ``rock_sample_preference`` and ``factored_tiger_preference`` must produce a
@@ -17,6 +17,13 @@ the whole answer to the reviewer's second ask, so it is checked numerically
 rather than left as prose — it holds only because the per-θ softmax
 normaliser cancels in the state-to-state difference.
 
+**The heatmap row order.** Both heatmaps sort the penalty axis so that
+magnitude grows downwards, but the two sorts run in opposite directions
+(door_code's ``failure_logit`` is negative, Tiger's ``bad_logit`` is a
+positive magnitude). A row order that moved without its tick labels would
+mislabel every row — a data error, not a cosmetic one — so the rendered
+figures are checked cell-by-cell against their own axis labels.
+
 The grids are read from ``params.yaml`` on purpose: adding a value to a
 sweep axis has to fail here rather than after the GPU hours are spent.
 """
@@ -24,6 +31,8 @@ sweep axis has to fail here rather than after the GPU hours are spent.
 from __future__ import annotations
 
 import itertools
+import json
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -204,3 +213,117 @@ def test_rock_sample_delta_log_c_is_affine_with_ratio_threshold(good, bad):
         hold=encode_state(0, 0, 0, K, n_events),
         component_sizes=(2,) * (2 * K), good=good, bad=bad,
     )
+
+
+# --- The heatmap row order --------------------------------------------------
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+
+def _fake_summary(value: float, metric_keys: tuple[str, ...], env: dict) -> dict:
+    """Runner-shaped JSON whose every per-episode metric is ``value``.
+
+    Small enough to fabricate per cell, and it makes a rendered cell's own
+    number identify the cell it was read from.
+    """
+    arr = [[value, value], [value, value]]
+    return {
+        "config": {"env": env, "n_seeds": 2, "n_episodes": 2},
+        "n_seeds": 2,
+        "per_episode": {key: arr for key in metric_keys},
+        "derived": {
+            "episodes_to_identify": {"median": 1.0, "fraction_identified": 1.0},
+        },
+    }
+
+
+def _render(module, monkeypatch, argv: list[str]):
+    """Run a plot script's ``main`` and return the figure it drew."""
+    import matplotlib.pyplot as plt
+
+    drawn: list = []
+    monkeypatch.setattr(plt, "close", drawn.append)  # main() closes the figure
+    monkeypatch.setattr(sys, "argv", argv)
+    module.main()
+    return drawn[0]
+
+
+def _assert_rows_match_their_labels(fig) -> None:
+    """Row i's cells were written with row i's penalty logit; the y tick
+    label on that row has to read back the same number."""
+    ax = next(a for a in fig.axes if "return" in a.get_title())
+    grid = np.asarray(ax.images[0].get_array(), dtype=float)
+    labels = [float(t.get_text()) for t in ax.get_yticklabels()]
+    assert len(labels) == grid.shape[0]
+    for i, label in enumerate(labels):
+        assert grid[i, 0] == pytest.approx(label), (
+            f"row {i} is labelled {label:g} but holds cells from "
+            f"{grid[i, 0]:g}"
+        )
+    # House convention, both heatmaps: penalty magnitude grows downwards.
+    magnitudes = [abs(v) for v in labels]
+    assert magnitudes == sorted(magnitudes)
+
+
+def test_factored_tiger_heatmap_rows_match_their_bad_logit_labels(
+    tmp_path, monkeypatch,
+):
+    import plot_factored_tiger_preference as tiger_plot
+
+    keys = ("reward_normalised", "n_listens", "n_tiger_opens",
+            "posterior_mass_on_persistent_theta")
+    env = {"K": 4, "listen_accuracy": 0.85, "open_safe_reward": 10,
+           "open_tiger_penalty": 100, "listen_cost": 0.0}
+    sweep = PARAMS["factored_tiger_preference"]
+    cells = tmp_path / "cells"
+    for good, bad in itertools.product(sweep["good_logits"], sweep["bad_logits"]):
+        cell = cells / f"good{good}_bad{bad}"
+        cell.mkdir(parents=True)
+        (cell / "aif.json").write_text(
+            json.dumps(_fake_summary(float(bad), keys, env)),
+        )
+    references = tmp_path / "references"
+    references.mkdir()
+    for planner in tiger_plot._REFERENCE_PLANNERS:
+        (references / f"{planner}.json").write_text(
+            json.dumps(_fake_summary(0.0, keys, env)),
+        )
+    fig = _render(tiger_plot, monkeypatch, [
+        "plot_factored_tiger_preference.py",
+        "--input-dir", str(cells),
+        "--reference-dir", str(references),
+        "--output", str(tmp_path / "figure.pdf"),
+    ])
+    _assert_rows_match_their_labels(fig)
+
+
+def test_door_code_heatmap_rows_match_their_failure_logit_labels(
+    tmp_path, monkeypatch,
+):
+    import plot_door_code_preference as door_code_plot
+
+    keys = ("terminal_reward", "probe_visits", "posterior_mass_on_true_theta")
+    env = {"K": 6, "lock_length": 4, "probe_noise": 0.2}
+    sweep = PARAMS["door_code_preference"]
+    cells = tmp_path / "cells"
+    for succ, fail in itertools.product(
+        sweep["success_logits"], sweep["failure_logits"],
+    ):
+        cell = cells / f"succ{succ}_fail{fail}"
+        cell.mkdir(parents=True)
+        (cell / "aif.json").write_text(
+            json.dumps(_fake_summary(float(fail), keys, env)),
+        )
+    references = tmp_path / "references"
+    references.mkdir()
+    for planner in door_code_plot._REFERENCE_PLANNERS:
+        (references / f"{planner}.json").write_text(
+            json.dumps(_fake_summary(0.0, keys, env)),
+        )
+    fig = _render(door_code_plot, monkeypatch, [
+        "plot_door_code_preference.py",
+        "--input-dir", str(cells),
+        "--reference-dir", str(references),
+        "--output", str(tmp_path / "figure.pdf"),
+    ])
+    _assert_rows_match_their_labels(fig)

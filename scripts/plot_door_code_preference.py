@@ -71,9 +71,10 @@ _CELL_RE = re.compile(r"^succ(-?\d+(?:\.\d+)?)_fail(-?\d+(?:\.\d+)?)$")
 
 # Canonical baselines drawn as reference levels. Each plans on the env
 # reward table and ignores C (PSRL/Oracle read it via VBP, so a flat level
-# would be wrong for them); Random is left out so it does not stretch the
-# shared colour scale, and POMCP / Belief-Q because plot.paper_slate keeps
-# the ablation-only planners out of the results figures.
+# would be wrong for them); Random is left out because a uniform-action
+# floor is not a level the cells have to clear, and POMCP / Belief-Q because
+# plot.paper_slate keeps the ablation-only planners out of the results
+# figures.
 _REFERENCE_PLANNERS = ("bamcp", "boss", "ids")
 
 
@@ -213,7 +214,7 @@ def main() -> None:
     )
     for ax, (name, panel_title, cmap, fmt, better) in zip(axes, panels):
         grid = pref.append_reference_columns(grids[name], references, name)
-        vmin, vmax = pref.value_limits(grids[name], references, name)
+        vmin, vmax = pref.value_limits(grids[name])
         im = ax.imshow(grid, cmap=cmap, aspect="auto", vmin=vmin, vmax=vmax)
         for i in range(n_rows):
             for j in range(n_plot_cols):
@@ -255,7 +256,10 @@ def main() -> None:
         "Right of the gap: canonical baselines as reference levels. They plan "
         "on the env reward table and never read C, so one value is their "
         "level across every cell (flat columns by construction). Bold = the "
-        "cell beats every reference level on that panel's metric.\n"
+        "cell beats every reference level on that panel's metric. The colour "
+        "scale spans the swept cells only, so a reference column outside that "
+        "range clips to the end of the scale; read those off the annotated "
+        "value.\n"
         + pref.seed_caveat(int(cfg["n_seeds"]), references),
         ha="center", va="bottom", fontsize=8, color=ink,
     )

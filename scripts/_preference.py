@@ -168,13 +168,18 @@ def reference_tick_labels(references: Sequence[Reference]) -> list[str]:
     return ["", *(ref.tick_label for ref in references)] if references else []
 
 
-def value_limits(
-    grid: np.ndarray, references: Iterable[Reference], metric: str,
-) -> tuple[float, float]:
-    """(vmin, vmax) spanning both the swept cells and the reference levels,
-    so cells and reference columns share one colour scale."""
+def value_limits(grid: np.ndarray) -> tuple[float, float]:
+    """(vmin, vmax) spanning the swept cells only.
+
+    The reference columns are drawn under this same scale and saturate when
+    a baseline falls outside it. Stretching the scale to reach them is what
+    the earlier version did, and one distant baseline then flattens the
+    cells: BOSS at -6.10 on a return panel whose cells span ~0.2 leaves
+    every cell the same colour, which defeats the heatmap. Cell-vs-level
+    comparability is carried by the annotated number and the
+    direction-aware bolding (`beats_all`), neither of which reads the hue.
+    """
     values = [v for v in np.asarray(grid, dtype=float).ravel() if np.isfinite(v)]
-    values += reference_values(references, metric)
     if not values:
         return (0.0, 1.0)
     return (float(min(values)), float(max(values)))
