@@ -437,6 +437,50 @@ door_code_rollout:
   q_lr: 0.1
   n_seeds: 25
 
+# Exact Bayes-adaptive reference — the exact per-episode optimum, measured
+# rather than assumed. Solves the finite-horizon Bayes-adaptive optimum exactly
+# on a *reduced* instance of two benchmarks by memoized expectimax over
+# reachable action-observation histories (learningpomdp/planning/exact_ba.py),
+# sharing the runners' one Bayesian filter and optimizing env reward (not the
+# AIF goal prior) so it is comparable to the sample-based slate. A solver has no
+# lookahead knob, so this doubles as the lookahead-parity control: max_steps
+# below is the shared total lookahead of all arms, which
+# scripts/run_exact_reference.py runs on the same seeds. The exact arm is run
+# twice, under the lowest- and highest-index tie-break, because optimal actions
+# tie structurally here and the choice moves the *block* return even though
+# every member is equally optimal per episode.
+#
+# Instances are reduced through existing CLI flags only — no new env code.
+# They sit inside the tractability boundary measured on this hardware
+# (expanded nodes per episode at max_steps=6): door_code K=3/L=2 → 823,
+# K=4/L=2 → 7211, K=4/L=3 → 7427; factored_tiger K=2 → 553, K=3 → 3687,
+# K=4 → 17277. Growth is roughly ×5 per +2 steps. max_nodes sits ~2 orders
+# above the door_code cell so a mis-sized edit fails in seconds with the
+# node count in the message rather than hanging a job.
+#
+# Those counts are per arm and depend on the trajectory the arm takes, so read
+# them as orders of magnitude: a deterministic lowest-index tie-break keeps
+# listening to the same Factored Tiger door, which leaves q(θ) more diffuse and
+# so widens the reachable set — ~2.5k nodes observed at K=2, still ~80x under
+# the cap. run_exact_reference.py reports the observed max per tie-break arm.
+#
+# n_episodes is pinned per benchmark here rather than inherited from the
+# canonical runner blocks: these are paper reference numbers, and a retune of
+# a canonical block's episode count must not silently move them.
+exact_reference:
+  door_code:
+    K: 3              # 3! = 6 permutations — the whole θ space is enumerable
+    lock_length: 2    # still a 2-step commit, so the lock structure survives
+    max_steps: 6      # 4 probe visits + 2 lock opens
+    n_episodes: 25    # matches runner.n_episodes at the time of writing
+  factored_tiger:
+    K: 2              # 2^2 = 4 persistent θ
+    max_steps: 6
+    n_episodes: 5     # matches factored_tiger.runner.n_episodes at writing
+  n_seeds: 25         # same reduced count as door_code_simscaling
+  max_nodes: 200000   # cap on expanded expectimax nodes per episode
+  gamma: 1.0          # undiscounted — exactly the return the runners report
+
 # Snellius cluster — number of SLURM array tasks (= shards) per stage.
 # Each shard runs ceil(n_seeds / n_shards) seeds with an independent base
 # RNG; scripts/aggregate_shards.py stitches the per-shard JSONs into a
