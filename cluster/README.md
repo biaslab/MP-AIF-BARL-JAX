@@ -148,8 +148,10 @@ column measured on the same hardware family as the CPU-run tree-search
 baselines — the table otherwise compares an A100 against EPYC cores. It
 runs at reduced seeds/episodes: the output is a *timing*, and its returns
 are not a result. **Nothing in this repo reads its JSON yet** — the table
-emitter is the intended consumer and does not exist here, so the file is
-currently written and not read.
+emitter is the intended consumer and does not read it, so the file is
+currently written and not read. That is why `submit_all.sh` leaves this
+one stage out: see `preflight.py`'s `DEFERRED` entry, and delete it once a
+consumer lands.
 
 Because that column only means anything against a matched baseline,
 `job_cpu_aif_timing.sh` takes what `job_cpu_door_code.sh` takes and
@@ -182,9 +184,9 @@ materially different things (10 compiles against one seed of work each,
 versus one compile amortized over 10 seeds).
 
 (For "submit everything in one go", use `bash cluster/submit_all.sh` — it
-covers the five experiment stages on both the GPU and CPU partitions.
-`aif_convergence` and the AIF timing anchor are **not** in it yet; submit
-those two with their own scripts above.)
+covers the five experiment stages on both partitions plus every ablation,
+including `aif_convergence`. The AIF timing anchor is the one exception,
+for the consumer reason above; submit it with its own script.)
 
 CPU submit scripts use the same self-chained aggregator (a CPU-kind
 `job_aggregate.sh` queued behind the array JIDs), so no manual
