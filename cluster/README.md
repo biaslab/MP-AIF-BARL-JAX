@@ -43,6 +43,27 @@ exemption, and a planner name the gate cannot place on a partition is a
 hard failure rather than an empty requirement (an unplaceable name used
 to skip the checks and report the stage as fine).
 
+Goal-prior preference sweeps (AIF only, so GPU-only — there is no
+CPU-only planner in these stages and hence no `submit_cpu_*` sibling and
+no `cluster.cpu.<stage>` params entry). AIF-only because
+BAMCP/POMCP/Factored-BAMCP/BOSS/IDS/Belief-Q/Random never read the goal
+prior C and plan on the env reward table instead; PSRL and Oracle *do*
+read C (both wrap VBP), but are left out of the sweeps to bound GPU cost,
+so the swept cells have no baseline counterpart:
+
+| stage | submit script |
+|---|---|
+| door_code_preference | `bash cluster/submit_door_code_preference.sh` |
+| rock_sample_preference | `bash cluster/submit_rock_sample_preference.sh` |
+| factored_tiger_preference | `bash cluster/submit_factored_tiger_preference.sh` |
+
+Each loops its cells from `params.yaml` — the full `(good, bad)` /
+`(succ, fail)` grid for factored_tiger / door_code, the enumerated 6-cell
+cross in `rock_sample_preference.cells` for RockSample — and sbatches one
+array per cell into
+`output/<stage>/<cell>/shards/aif.shard*.json`. `submit_all.sh` does not
+call them yet (wiring pending) — run each by hand until it does.
+
 Each submit script:
 - Reads `cluster.<stage>.n_shards` from `params.yaml`
 - Reads `runner.n_seeds` (or `<stage>.runner.n_seeds`) as `--total-seeds`
@@ -157,6 +178,9 @@ cluster/
   job_rock_sample.sh
   job_rock_sample_kscaling.sh
   job_factored_tiger.sh
+  job_door_code_preference.sh        # goal-prior sweeps (GPU, aif only)
+  job_rock_sample_preference.sh
+  job_factored_tiger_preference.sh
   job_cpu_door_code.sh               # CPU SLURM templates (genoa)
   job_cpu_minigrid_door_code.sh
   job_cpu_rock_sample.sh
@@ -167,6 +191,9 @@ cluster/
   submit_rock_sample.sh
   submit_rock_sample_kscaling.sh     # double-loops K × planner
   submit_factored_tiger.sh
+  submit_door_code_preference.sh     # double-loops the 2-D logit grid
+  submit_rock_sample_preference.sh
+  submit_factored_tiger_preference.sh
   submit_cpu_door_code.sh            # CPU siblings of the above
   submit_cpu_minigrid_door_code.sh
   submit_cpu_rock_sample.sh
