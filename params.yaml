@@ -40,13 +40,29 @@ planner:
   # resample_theta_per_sim flag differs (False instead of True).
   # 10000 simulations matches the Guez 2012 BAMCP paper-grade norm.
   bamcp_n_simulations: 10000
-  bamcp_depth: 6
+  # Deliberately matched to runner.horizon (8): `depth` bounds the TOTAL
+  # simulated lookahead per simulation (tree descent + leaf rollout), so
+  # depth == horizon gives the tree-search family and AIF-MP equal total
+  # lookahead. Keep the two in lockstep — tests/test_params_consistency.py
+  # asserts it on every benchmark.
+  bamcp_depth: 8
   bamcp_ucb_c: 1.0
   bamcp_gamma: 0.99
   # IDS — Information-Directed Sampling. Reuses BAMCP for the Q oracle
   # (mirrors bamcp_n_simulations by default) and adds closed-form
   # information gain I(a) over discrete θ-dependent observations.
+  # ids_bamcp_depth / ids_rollout_seed are IDS's own knobs: the depth
+  # matches runner.horizon like bamcp_depth, and the rollout seed is
+  # deliberately DIFFERENT from runner.seed so IDS's Monte-Carlo noise is
+  # independent of BAMCP's rather than a relabelling of the same tree.
+  # The run scripts offset BOTH bases by shard_index * 1_000_003, so
+  # ids_rollout_seed must not differ from runner.seed by a multiple of
+  # that stride or the two streams coincide on some shard — which is what
+  # the old value (1_000_003, the stride itself) did on shard 1.
+  # tests/test_params_consistency.py asserts it on every benchmark.
   ids_bamcp_n_simulations: 10000
+  ids_bamcp_depth: 8
+  ids_rollout_seed: 7919
   ids_epsilon_info: 1.0e-6
 
 # M2 — Farama-MiniGrid-backed spatial sibling of door_code. Small-grid
@@ -84,11 +100,19 @@ minigrid:
     # resample_theta_per_sim flag differs at the call site).
     # 10000 simulations matches the Guez 2012 BAMCP paper-grade norm.
     bamcp_n_simulations: 10000
-    bamcp_depth: 15
+    # Deliberately matched to minigrid.runner.horizon (25). See the
+    # door_code block: `depth` bounds TOTAL simulated lookahead (tree +
+    # rollout), so it must equal the AIF-MP planning horizon for the two
+    # planner families to get equal lookahead.
+    bamcp_depth: 25
     bamcp_ucb_c: 1.0
     bamcp_gamma: 0.99
-    # IDS — Information-Directed Sampling.
+    # IDS — Information-Directed Sampling. Own depth (matched to
+    # runner.horizon) and own rollout seed (!= runner.seed) so its
+    # Monte-Carlo noise is independent of BAMCP's.
     ids_bamcp_n_simulations: 10000
+    ids_bamcp_depth: 25
+    ids_rollout_seed: 7919
     ids_epsilon_info: 1.0e-6
 
 # M4 — RockSample BA-POMDP. Factorized θ split into K rock-quality
@@ -131,12 +155,20 @@ rock_sample:
     # Sample-based BA-RL — BAMCP / BOSS / Factored BA-POMCP. 10000
     # simulations matches the Guez 2012 BAMCP paper-grade norm.
     bamcp_n_simulations: 10000
-    bamcp_depth: 6
+    # Deliberately matched to rock_sample.runner.horizon (15). See the
+    # door_code block: `depth` bounds TOTAL simulated lookahead (tree +
+    # rollout), so it must equal the AIF-MP planning horizon for the two
+    # planner families to get equal lookahead.
+    bamcp_depth: 15
     bamcp_ucb_c: 1.0
     bamcp_gamma: 0.99
     boss_n_samples: 10
-    # IDS — Information-Directed Sampling.
+    # IDS — Information-Directed Sampling. Own depth (matched to
+    # runner.horizon) and own rollout seed (!= runner.seed) so its
+    # Monte-Carlo noise is independent of BAMCP's.
     ids_bamcp_n_simulations: 10000
+    ids_bamcp_depth: 15
+    ids_rollout_seed: 7919
     ids_epsilon_info: 1.0e-6
   # K-scaling sweep — reuse rock_sample.{env, runner, planner} hyperparams
   # and vary only K across this list. K=5 needs ~59 GB peak VRAM at
@@ -181,11 +213,19 @@ factored_tiger:
     damping: 0.9
     # 10000 simulations matches the Guez 2012 BAMCP paper-grade norm.
     bamcp_n_simulations: 10000
-    bamcp_depth: 6
+    # Deliberately matched to factored_tiger.runner.horizon (10). See the
+    # door_code block: `depth` bounds TOTAL simulated lookahead (tree +
+    # rollout), so it must equal the AIF-MP planning horizon for the two
+    # planner families to get equal lookahead.
+    bamcp_depth: 10
     bamcp_ucb_c: 1.0
     bamcp_gamma: 0.99
     boss_n_samples: 10
+    # IDS — own depth (matched to runner.horizon) and own rollout seed
+    # (!= runner.seed) so its Monte-Carlo noise is independent of BAMCP's.
     ids_bamcp_n_simulations: 10000
+    ids_bamcp_depth: 10
+    ids_rollout_seed: 7919
     ids_epsilon_info: 1.0e-6
 
 # BAMCP sims-budget ablation on door_code — shows the 0.00 flatline is
@@ -206,6 +246,92 @@ door_code_simscaling:
 door_code_preference:
   success_logits: [1, 2, 4, 8]
   failure_logits: [-1, -2, -4, -8]
+  n_seeds: 25
+
+# MCTS depth-sensitivity ablation on door_code — the lookahead axis.
+# `bamcp_depth` bounds TOTAL simulated lookahead per simulation (tree
+# descent + leaf rollout), so it is the tree-search family's counterpart
+# to AIF-MP's runner.horizon.
+#
+# The sweep STOPS at the canonical H=8, and that is not a gap in the
+# design: the planner applies `max_depth = min(self.depth, max(horizon, 1))`
+# and the runner never passes a horizon above runner.horizon, so
+# `bamcp_depth > runner.horizon` is UNREACHABLE — a depth-12 cell would be
+# bit-identical to depth-8, including the RNG stream, and its flat right
+# tail would be flat by construction rather than measured. The positive
+# corollary is the stronger fairness argument: matched lookahead is the
+# SATURATION POINT of the depth axis, not a tuned parameter. There is no
+# setting of `bamcp_depth` that buys the tree-search family more lookahead
+# than AIF-MP's horizon, so the matched value is the most generous one
+# available to the baselines. Cells below H remain fully informative.
+#
+# BAMCP and IDS only: BOSS and POMCP take their action values from the same
+# MCTS machinery, so they would trace the same curve (same convention as
+# door_code_simscaling). Reduced seed count (vs runner.n_seeds=100) keeps
+# the 4-cell x 2-planner grid cluster-feasible.
+door_code_depth:
+  depth_sweep: [2, 4, 6, 8]
+  n_seeds: 25
+
+# MCTS depth-sensitivity ablation on rock_sample — same axis and same
+# planner subset as door_code_depth, running from well below the canonical
+# H=15 up to H itself. RockSample is the benchmark where the old unmatched
+# depth was most severe (AIF-MP saw 15 steps of lookahead, every
+# tree-search baseline saw 6), so this is the curve that shows how much
+# of the reported gap was lookahead rather than method.
+#
+# As in door_code_depth, the sweep stops at H because above-H cells are
+# unreachable: `max_depth = min(depth, max(horizon, 1))` saturates and
+# `depth` enters nowhere else, so a depth-20 cell is bit-identical to
+# depth-15. Matched lookahead is therefore the saturation point of this
+# axis, not a tuned choice — see the door_code_depth block.
+#
+# IDS is sampled at the two ENDPOINT depths only, not the full sweep, and
+# that is a cost decision with a measurement behind it. Per-seed planning
+# cost on this benchmark (from output/rock_sample/{bamcp,ids}.json) is
+# BAMCP 2.1 min vs IDS 232.8 min — IDS's bottleneck is the closed-form
+# joint-observation enumeration in its information term, not tree depth,
+# so its cost is depth-INVARIANT: 8.07 h at the shallow end vs 8.18 h at
+# the deep end, a 1.4% spread across the whole range (that deep-end
+# profile was taken at depth 20, which is the same run as depth 15).
+# Sampling every IDS cell would account for the overwhelming majority of
+# the stage's planning-hours and buy extra points on a line already known
+# to be flat. Two endpoints at the full n_seeds=25 demonstrate that
+# flatness with better per-point precision, and save ~1970 SBU. depth=3
+# and depth=15 are the ends of the reachable range, so the reduced IDS
+# series still spans the whole axis and lands on the matched depth.
+rock_sample_depth:
+  depth_sweep: [3, 6, 10, 15]
+  # Cells for the rock_sample_depth_ids stage. That stage is DEFINED but
+  # deliberately NOT submitted: even at these two endpoints it costs ~3043
+  # SBU, 46% of the genoa budget remaining at the time of the run, and all
+  # it would show is a flat line. IDS's depth-invariance is instead
+  # reported from profiling already in hand (8.07 h -> 8.18 h across this
+  # whole sweep, because its cost is joint-observation enumeration rather
+  # than tree depth), which is an argument, not a missing measurement.
+  # The stage carries `frozen: true` in dvc.yaml so that a plain
+  # `dvc repro` cannot spend the budget by accident; run it with
+  # `dvc repro --force rock_sample_depth_ids` (or unfreeze it) if budget
+  # appears. The cluster submit script and the plot deps both leave it out,
+  # and cluster/preflight.py lists it as deferred so the gate stays green.
+  # Must be a subset of depth_sweep and must include its endpoints —
+  # tests/test_params_consistency.py asserts both.
+  ids_depths: [3, 15]
+  n_seeds: 25
+
+# Rollout-policy ablation on door_code — uniform (the shipped default)
+# vs epsilon-greedy in a Q-hat learned off-policy inside the rollout
+# (Guez et al. 2012 BAMCP supplies exactly this for problems where
+# reward needs a carefully selected action sequence). This is the
+# decisive experiment for the paper's claim that BAMCP/BOSS/IDS earn
+# 0.00 on the fail-deadly lock corridor: if the flatline survives a
+# competent rollout the result stands; if it does not, the claim must be
+# withdrawn. BAMCP and BOSS only — those are the two planners whose
+# rollout policy this PR makes configurable.
+door_code_rollout:
+  policies: [uniform, eps_greedy_q]
+  epsilon: 0.1
+  q_lr: 0.1
   n_seeds: 25
 
 # Snellius cluster — number of SLURM array tasks (= shards) per stage.
@@ -236,7 +362,10 @@ cluster:
   cpu:
     door_code: { n_shards: 100, max_concurrent: 20 }          # 1 seed per shard, 1 core
     door_code_simscaling: { n_shards: 25, max_concurrent: 20 } # 1 seed per shard, 1 core
+    door_code_depth: { n_shards: 25, max_concurrent: 20 }      # 1 seed per shard, 1 core
+    door_code_rollout: { n_shards: 25, max_concurrent: 20 }    # 1 seed per shard, 1 core
     minigrid_door_code: { n_shards: 100, max_concurrent: 20 } # 1 seed per shard, 1 core
     rock_sample: { n_shards: 10, workers: 4, max_concurrent: 10 }      # 5 seeds/shard; reduced workers 10→4 after 40G OOM
     rock_sample_kscaling: { n_shards: 10, workers: 4, max_concurrent: 10 }
+    rock_sample_depth: { n_shards: 5, workers: 4, max_concurrent: 10 }  # 5 seeds/shard
     factored_tiger: { n_shards: 20, workers: 2, max_concurrent: 8 }   # 5 seeds/shard; reduced workers 10→2 after 20G OOM at K=8

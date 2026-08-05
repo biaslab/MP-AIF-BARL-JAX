@@ -44,6 +44,8 @@ stages:
         --bamcp-ucb-c ${planner.bamcp_ucb_c}
         --bamcp-gamma ${planner.bamcp_gamma}
         --ids-bamcp-n-simulations ${planner.ids_bamcp_n_simulations}
+        --ids-bamcp-depth ${planner.ids_bamcp_depth}
+        --ids-rollout-seed ${planner.ids_rollout_seed}
         --ids-epsilon-info ${planner.ids_epsilon_info}
         --learn-on-failure ${runner.learn_on_failure}
         --clip-horizon ${runner.clip_horizon}
@@ -116,6 +118,8 @@ stages:
       --bamcp-ucb-c ${planner.bamcp_ucb_c}
       --bamcp-gamma ${planner.bamcp_gamma}
       --ids-bamcp-n-simulations ${planner.ids_bamcp_n_simulations}
+      --ids-bamcp-depth ${planner.ids_bamcp_depth}
+      --ids-rollout-seed ${planner.ids_rollout_seed}
       --ids-epsilon-info ${planner.ids_epsilon_info}
       --learn-on-failure ${runner.learn_on_failure}
       --clip-horizon ${runner.clip_horizon}
@@ -224,6 +228,152 @@ stages:
     outs:
       - output/door_code_preference/figure.pdf
 
+  # MCTS depth-sensitivity ablation — sweep the tree-search family's
+  # TOTAL simulated lookahead (tree descent + leaf rollout, which is what
+  # `depth` bounds) from below up to the canonical H=8 that AIF-MP plans
+  # to. The sweep stops at H because `min(depth, max(horizon, 1))`
+  # saturates there, making above-H cells bit-identical no-ops; see the
+  # params.yaml door_code_depth block.
+  # BAMCP and IDS only: BOSS and POMCP take their action values from
+  # the same MCTS machinery, so they would trace the same curve (same
+  # convention as door_code_simscaling). IDS gets the swept depth through
+  # BOTH --bamcp-depth and --ids-bamcp-depth so the cell name means one
+  # thing for both planners. Output JSONs live at
+  # output/door_code_depth/depth<D>/<planner>.json.
+  door_code_depth:
+    matrix:
+      depth: ${door_code_depth.depth_sweep}
+      planner: [bamcp, ids]
+    cmd: >-
+      uv run python scripts/run_door_code.py
+      --planner ${item.planner}
+      --K ${env.K}
+      --lock-length ${env.lock_length}
+      --probe-noise ${env.probe_noise}
+      --n-seeds ${door_code_depth.n_seeds}
+      --n-episodes ${runner.n_episodes}
+      --max-steps ${runner.max_steps}
+      --horizon ${runner.horizon}
+      --seed ${runner.seed}
+      --planner-iterations ${planner.iterations}
+      --planner-damping ${planner.damping}
+      --bamcp-n-simulations ${planner.bamcp_n_simulations}
+      --bamcp-depth ${item.depth}
+      --bamcp-ucb-c ${planner.bamcp_ucb_c}
+      --bamcp-gamma ${planner.bamcp_gamma}
+      --ids-bamcp-n-simulations ${planner.ids_bamcp_n_simulations}
+      --ids-bamcp-depth ${item.depth}
+      --ids-rollout-seed ${planner.ids_rollout_seed}
+      --ids-epsilon-info ${planner.ids_epsilon_info}
+      --learn-on-failure ${runner.learn_on_failure}
+      --clip-horizon ${runner.clip_horizon}
+      --output output/door_code_depth/depth${item.depth}/${item.planner}.json
+    deps:
+      - scripts/run_door_code.py
+      - learningpomdp/
+    params:
+      - env
+      - runner
+      - planner
+      - door_code_depth
+    outs:
+      - output/door_code_depth/depth${item.depth}/${item.planner}.json
+
+  # Note: figure.pdf is a SIBLING of the per-depth subdirectories (same
+  # DVC overlapping deps/outs constraint as plot_door_code_simscaling).
+  # The depth<D> deps mirror door_code_depth.depth_sweep; extend both
+  # together.
+  plot_door_code_depth:
+    cmd: >-
+      uv run python scripts/plot_door_code_depth.py
+      --input-dir output/door_code_depth
+      --output output/door_code_depth/figure.pdf
+      --horizon ${runner.horizon}
+    deps:
+      - scripts/plot_door_code_depth.py
+      - dissertation_theme.py
+      - output/door_code_depth/depth2/bamcp.json
+      - output/door_code_depth/depth2/ids.json
+      - output/door_code_depth/depth4/bamcp.json
+      - output/door_code_depth/depth4/ids.json
+      - output/door_code_depth/depth6/bamcp.json
+      - output/door_code_depth/depth6/ids.json
+      - output/door_code_depth/depth8/bamcp.json
+      - output/door_code_depth/depth8/ids.json
+    params:
+      - door_code_depth.depth_sweep
+      - runner.horizon
+    outs:
+      - output/door_code_depth/figure.pdf
+
+  # Rollout-policy ablation — uniform (shipped default) vs epsilon-greedy
+  # in an off-policy-learned Q-hat (Guez et al. 2012). BAMCP and BOSS
+  # only: they are the two planners whose rollout policy this PR makes
+  # configurable. This is the decisive experiment for the paper's claim
+  # that the tree-search slate earns exactly 0.00 on door-code — if the
+  # flatline survives a competent rollout the claim stands, and if it
+  # does not the claim must be withdrawn. Output JSONs live at
+  # output/door_code_rollout/<policy>/<planner>.json.
+  door_code_rollout:
+    matrix:
+      policy: ${door_code_rollout.policies}
+      planner: [bamcp, boss]
+    cmd: >-
+      uv run python scripts/run_door_code.py
+      --planner ${item.planner}
+      --K ${env.K}
+      --lock-length ${env.lock_length}
+      --probe-noise ${env.probe_noise}
+      --n-seeds ${door_code_rollout.n_seeds}
+      --n-episodes ${runner.n_episodes}
+      --max-steps ${runner.max_steps}
+      --horizon ${runner.horizon}
+      --seed ${runner.seed}
+      --planner-iterations ${planner.iterations}
+      --planner-damping ${planner.damping}
+      --boss-n-samples ${planner.boss_n_samples}
+      --bamcp-n-simulations ${planner.bamcp_n_simulations}
+      --bamcp-depth ${planner.bamcp_depth}
+      --bamcp-ucb-c ${planner.bamcp_ucb_c}
+      --bamcp-gamma ${planner.bamcp_gamma}
+      --rollout-policy ${item.policy}
+      --rollout-epsilon ${door_code_rollout.epsilon}
+      --rollout-q-lr ${door_code_rollout.q_lr}
+      --learn-on-failure ${runner.learn_on_failure}
+      --clip-horizon ${runner.clip_horizon}
+      --output output/door_code_rollout/${item.policy}/${item.planner}.json
+    deps:
+      - scripts/run_door_code.py
+      - learningpomdp/
+    params:
+      - env
+      - runner
+      - planner
+      - door_code_rollout
+    outs:
+      - output/door_code_rollout/${item.policy}/${item.planner}.json
+
+  # Note: figure.pdf is a SIBLING of the per-policy subdirectories (same
+  # DVC overlapping deps/outs constraint as plot_door_code_simscaling).
+  # The per-policy deps mirror door_code_rollout.policies; extend both
+  # together.
+  plot_door_code_rollout:
+    cmd: >-
+      uv run python scripts/plot_door_code_rollout.py
+      --input-dir output/door_code_rollout
+      --output output/door_code_rollout/figure.pdf
+    deps:
+      - scripts/plot_door_code_rollout.py
+      - dissertation_theme.py
+      - output/door_code_rollout/uniform/bamcp.json
+      - output/door_code_rollout/uniform/boss.json
+      - output/door_code_rollout/eps_greedy_q/bamcp.json
+      - output/door_code_rollout/eps_greedy_q/boss.json
+    params:
+      - door_code_rollout
+    outs:
+      - output/door_code_rollout/figure.pdf
+
   # M2 — Farama-MiniGrid spatial sibling. Same planner slate as M1
   # (the planners are environment-agnostic; they consume T/B/goal),
   # one (K, grid_size) config; all env knobs come from params.yaml's
@@ -278,6 +428,8 @@ stages:
         --bamcp-ucb-c ${minigrid.planner.bamcp_ucb_c}
         --bamcp-gamma ${minigrid.planner.bamcp_gamma}
         --ids-bamcp-n-simulations ${minigrid.planner.ids_bamcp_n_simulations}
+        --ids-bamcp-depth ${minigrid.planner.ids_bamcp_depth}
+        --ids-rollout-seed ${minigrid.planner.ids_rollout_seed}
         --ids-epsilon-info ${minigrid.planner.ids_epsilon_info}
         --output output/minigrid_door_code/${item.planner}.json
         --video-dir output/minigrid_door_code/${item.planner}/videos
@@ -366,6 +518,8 @@ stages:
         --bamcp-gamma ${rock_sample.planner.bamcp_gamma}
         --boss-n-samples ${rock_sample.planner.boss_n_samples}
         --ids-bamcp-n-simulations ${rock_sample.planner.ids_bamcp_n_simulations}
+        --ids-bamcp-depth ${rock_sample.planner.ids_bamcp_depth}
+        --ids-rollout-seed ${rock_sample.planner.ids_rollout_seed}
         --ids-epsilon-info ${rock_sample.planner.ids_epsilon_info}
         --workers ${rock_sample.runner.workers}
         --output output/rock_sample/${item.planner}.json
@@ -468,6 +622,8 @@ stages:
       --bamcp-gamma ${rock_sample.planner.bamcp_gamma}
       --boss-n-samples ${rock_sample.planner.boss_n_samples}
       --ids-bamcp-n-simulations ${rock_sample.planner.ids_bamcp_n_simulations}
+      --ids-bamcp-depth ${rock_sample.planner.ids_bamcp_depth}
+      --ids-rollout-seed ${rock_sample.planner.ids_rollout_seed}
       --ids-epsilon-info ${rock_sample.planner.ids_epsilon_info}
       --workers ${rock_sample.runner.workers}
       --output output/rock_sample_kscaling/K${item.K}/${item.planner}.json
@@ -498,6 +654,143 @@ stages:
       - rock_sample.k_sweep
     outs:
       - output/rock_sample_kscaling/figure.pdf
+
+  # MCTS depth-sensitivity ablation on RockSample — same axis as
+  # door_code_depth, running from below up to the canonical H=15 (cells
+  # above H are unreachable no-ops; see the params.yaml block).
+  # RockSample is where the old unmatched depth was most severe (AIF-MP
+  # saw 15 steps of lookahead, every tree-search baseline 6), so this
+  # curve shows how much of the reported gap was lookahead rather than
+  # method. Output JSONs live at
+  # output/rock_sample_depth/depth<D>/<planner>.json.
+  #
+  # BAMCP takes the full sweep here; IDS is a SEPARATE stage below at the
+  # two endpoint depths only (a `matrix` is a cross product, so a ragged
+  # planner x depth design needs two stages — kept as two matrices rather
+  # than one enumerated `foreach` so each stage still reads like the other
+  # ablations in this file and both cell lists stay params-driven). The
+  # cost argument for the cut is in params.yaml's rock_sample_depth block.
+  rock_sample_depth:
+    matrix:
+      depth: ${rock_sample_depth.depth_sweep}
+      planner: [bamcp]
+    cmd: >-
+      uv run python scripts/run_rock_sample.py
+      --planner ${item.planner}
+      --K ${rock_sample.env.K}
+      --grid-size ${rock_sample.env.grid_size}
+      --sensor-noise-eta ${rock_sample.env.sensor_noise_eta}
+      --sample-reward ${rock_sample.env.sample_reward}
+      --good-logit ${rock_sample.env.good_logit}
+      --bad-logit ${rock_sample.env.bad_logit}
+      --layout-seed ${rock_sample.env.layout_seed}
+      --n-seeds ${rock_sample_depth.n_seeds}
+      --n-episodes ${rock_sample.runner.n_episodes}
+      --max-steps ${rock_sample.runner.max_steps}
+      --horizon ${rock_sample.runner.horizon}
+      --seed ${rock_sample.runner.seed}
+      --clip-horizon ${rock_sample.runner.clip_horizon}
+      --planner-iterations ${rock_sample.planner.iterations}
+      --planner-damping ${rock_sample.planner.damping}
+      --bamcp-n-simulations ${rock_sample.planner.bamcp_n_simulations}
+      --bamcp-depth ${item.depth}
+      --bamcp-ucb-c ${rock_sample.planner.bamcp_ucb_c}
+      --bamcp-gamma ${rock_sample.planner.bamcp_gamma}
+      --ids-bamcp-n-simulations ${rock_sample.planner.ids_bamcp_n_simulations}
+      --ids-bamcp-depth ${item.depth}
+      --ids-rollout-seed ${rock_sample.planner.ids_rollout_seed}
+      --ids-epsilon-info ${rock_sample.planner.ids_epsilon_info}
+      --workers ${rock_sample.runner.workers}
+      --output output/rock_sample_depth/depth${item.depth}/${item.planner}.json
+    deps:
+      - scripts/run_rock_sample.py
+      - learningpomdp/
+    params:
+      - rock_sample
+      - rock_sample_depth
+    outs:
+      - output/rock_sample_depth/depth${item.depth}/${item.planner}.json
+
+  # IDS at the endpoint depths only — same command, same n_seeds, same
+  # output layout, so the plot stage and job_aggregate.sh treat these
+  # cells exactly like the BAMCP ones. Cell list: rock_sample_depth.ids_depths.
+  #
+  # frozen: the stage is DEFERRED, not merely unwired from the cluster
+  # slate. Without this a plain `dvc repro` still executes it — ~3043 SBU,
+  # 46% of the remaining genoa budget, for two markers on a line already
+  # known to be flat. Freezing is what makes the deferral actually hold.
+  # To run it when budget appears: `dvc repro --force rock_sample_depth_ids`
+  # (a frozen stage is skipped even when named explicitly), or
+  # `dvc unfreeze rock_sample_depth_ids` first. Rationale in params.yaml's
+  # rock_sample_depth block.
+  rock_sample_depth_ids:
+    frozen: true
+    matrix:
+      depth: ${rock_sample_depth.ids_depths}
+      planner: [ids]
+    cmd: >-
+      uv run python scripts/run_rock_sample.py
+      --planner ${item.planner}
+      --K ${rock_sample.env.K}
+      --grid-size ${rock_sample.env.grid_size}
+      --sensor-noise-eta ${rock_sample.env.sensor_noise_eta}
+      --sample-reward ${rock_sample.env.sample_reward}
+      --good-logit ${rock_sample.env.good_logit}
+      --bad-logit ${rock_sample.env.bad_logit}
+      --layout-seed ${rock_sample.env.layout_seed}
+      --n-seeds ${rock_sample_depth.n_seeds}
+      --n-episodes ${rock_sample.runner.n_episodes}
+      --max-steps ${rock_sample.runner.max_steps}
+      --horizon ${rock_sample.runner.horizon}
+      --seed ${rock_sample.runner.seed}
+      --clip-horizon ${rock_sample.runner.clip_horizon}
+      --planner-iterations ${rock_sample.planner.iterations}
+      --planner-damping ${rock_sample.planner.damping}
+      --bamcp-n-simulations ${rock_sample.planner.bamcp_n_simulations}
+      --bamcp-depth ${item.depth}
+      --bamcp-ucb-c ${rock_sample.planner.bamcp_ucb_c}
+      --bamcp-gamma ${rock_sample.planner.bamcp_gamma}
+      --ids-bamcp-n-simulations ${rock_sample.planner.ids_bamcp_n_simulations}
+      --ids-bamcp-depth ${item.depth}
+      --ids-rollout-seed ${rock_sample.planner.ids_rollout_seed}
+      --ids-epsilon-info ${rock_sample.planner.ids_epsilon_info}
+      --workers ${rock_sample.runner.workers}
+      --output output/rock_sample_depth/depth${item.depth}/${item.planner}.json
+    deps:
+      - scripts/run_rock_sample.py
+      - learningpomdp/
+    params:
+      - rock_sample
+      - rock_sample_depth
+    outs:
+      - output/rock_sample_depth/depth${item.depth}/${item.planner}.json
+
+  # Note: figure.pdf is a SIBLING of the per-depth subdirectories, not
+  # nested inside any of them — DVC rejects overlapping deps/outs paths.
+  # The bamcp deps mirror rock_sample_depth.depth_sweep; extend the two
+  # together. IDS cells are deliberately NOT deps: rock_sample_depth_ids is
+  # defined but `frozen` and unwired from the cluster slate on cost grounds
+  # (see the params.yaml block), so requiring its JSONs here would make the
+  # figure unbuildable after a normal run. The plot script draws IDS if the
+  # cells happen to exist and names the omission on the figure if not.
+  plot_rock_sample_depth:
+    cmd: >-
+      uv run python scripts/plot_rock_sample_depth.py
+      --input-dir output/rock_sample_depth
+      --output output/rock_sample_depth/figure.pdf
+      --horizon ${rock_sample.runner.horizon}
+    deps:
+      - scripts/plot_rock_sample_depth.py
+      - dissertation_theme.py
+      - output/rock_sample_depth/depth3/bamcp.json
+      - output/rock_sample_depth/depth6/bamcp.json
+      - output/rock_sample_depth/depth10/bamcp.json
+      - output/rock_sample_depth/depth15/bamcp.json
+    params:
+      - rock_sample_depth.depth_sweep
+      - rock_sample.runner.horizon
+    outs:
+      - output/rock_sample_depth/figure.pdf
 
   # Factored Tiger — canonical-literature env (Katt et al. 2019, FBA-POMDP)
   # with purely persistent factored θ. Pairs with RockSample (persistent
@@ -548,6 +841,8 @@ stages:
         --bamcp-gamma ${factored_tiger.planner.bamcp_gamma}
         --boss-n-samples ${factored_tiger.planner.boss_n_samples}
         --ids-bamcp-n-simulations ${factored_tiger.planner.ids_bamcp_n_simulations}
+        --ids-bamcp-depth ${factored_tiger.planner.ids_bamcp_depth}
+        --ids-rollout-seed ${factored_tiger.planner.ids_rollout_seed}
         --ids-epsilon-info ${factored_tiger.planner.ids_epsilon_info}
         --workers ${factored_tiger.runner.workers}
         --output output/factored_tiger/${item.planner}.json
