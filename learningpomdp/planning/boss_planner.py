@@ -516,9 +516,14 @@ def _plan_numba_impl(
     else:
         reward_table = np.asarray(reward_table, dtype=np.float64)
 
-    terminal_table = np.zeros((n_states, n_actions, n_static), dtype=np.bool_)
+    # Full-size only when there is a terminal_fn to fill it; see the same
+    # branch in BAMCPPlanner._plan_numba for why (both factored runners
+    # pass None, so this was megabytes of zeros per decision).
     has_terminal = terminal_fn is not None
     if terminal_fn is not None:
+        terminal_table = np.zeros(
+            (n_states, n_actions, n_static), dtype=np.bool_,
+        )
         for theta_flat in range(n_static):
             theta_components = theta_spec.unravel(theta_flat)
             for s in range(n_states):
@@ -526,6 +531,8 @@ def _plan_numba_impl(
                     terminal_table[s, a, theta_flat] = bool(terminal_fn(
                         s, a, 0, theta_components,
                     ))
+    else:
+        terminal_table = np.zeros((1, 1, 1), dtype=np.bool_)
 
     max_depth = min(self.depth, max(horizon, 1))
     # reward_table carries the env's true reward scale (see BAMCP).

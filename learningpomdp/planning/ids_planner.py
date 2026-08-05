@@ -98,6 +98,13 @@ if TYPE_CHECKING:
 
 EPSILON = 1e-12
 
+# Predictive mass below which `_info_gain_per_action` drops a state from its
+# enumeration. Set above the ~3e-12 floor `bayesian_state_update`'s softmax
+# leaves on analytically-impossible states, and far below any real
+# transition probability, so what it discards is the filter's own numerical
+# tail rather than reachable dynamics. A heuristic, not an identity.
+_STATE_MASS_TOL = 1e-6
+
 
 def _align_full_components_np(
     arr: np.ndarray,
@@ -299,6 +306,50 @@ class IDSPlanner:
             # T (n_states_new, n_states_old, *t_theta, n_actions).
             predicted_x_theta_a = np.tensordot(T_np, q_state_np, axes=([1], [0]))
             # shape (n_states_new, *t_theta, n_actions)
+
+        # Restrict every state axis to the states carrying predictive mass.
+        #
+        # `unnorm` in the loop below is (*inner_cards, n_states, *θ), and so
+        # is `B_inner`: at RockSample K=4 that is 398 MB, rebuilt once per
+        # (action, outer obs) — 225 times per decision, and this term alone
+        # was 59% of the benchmark slate's planning time.
+        #
+        # Almost all of that is mass the *filter* invented. `T · q(x)` is
+        # one-hot to float precision under this suite's deterministic
+        # transitions (max q(x) = 1.000000), but not one-hot in *support*:
+        # `bayesian_state_update` ends in a softmax over
+        # `log(predicted_joint + EPSILON)`, so every analytically-impossible
+        # state comes back at ~3e-12 instead of 0. Measured on RockSample
+        # K=4, 1224-2400 of 2400 states are strictly positive while the
+        # whole tail holds 4e-9 to 1.2e-8 of the mass. An exact `> 0.0`
+        # gate therefore prunes nothing after an episode's first decision,
+        # which is why this is a tolerance and not an identity.
+        #
+        # The cut sits in a six-order-of-magnitude gap, which is what makes
+        # a flat threshold enough: the retained states carry O(1) mass and
+        # the discarded ones ~3e-12, so nothing real is anywhere near 1e-6.
+        # `tests/test_ids_planner.py` pins the result against a brute-force
+        # oracle that does no pruning at all.
+        if t_is_indep:
+            reachable = (predicted_x_a > _STATE_MASS_TOL).any(axis=1)
+        else:
+            reachable = (predicted_x_theta_a > _STATE_MASS_TOL).any(
+                axis=tuple(range(1, predicted_x_theta_a.ndim))
+            )
+        keep = np.nonzero(reachable)[0]
+        if keep.size == 0:
+            raise ValueError(
+                "no next state carries predictive mass under any action; "
+                "T's columns should be normalised over successors"
+            )
+        if t_is_indep:
+            predicted_x_a = predicted_x_a[keep]
+        else:
+            predicted_x_theta_a = predicted_x_theta_a[keep]
+        # Slice before lifting, so the lift and the `B_inner` product are
+        # paid on the retained set rather than the full state space.
+        channels = [(B_c[:, keep], is_indep) for B_c, is_indep in channels]
+        n_states = int(keep.size)
 
         # Lift each channel B to (card_c, n_states, *θ-tail), where the
         # θ tail has size-1 for components this channel doesn't see and
