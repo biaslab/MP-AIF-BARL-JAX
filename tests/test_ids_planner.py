@@ -3,6 +3,11 @@
 Covers:
 - plan() returns a normalised one-hot distribution.
 - Sharp q(θ) collapses I(a)=0 ⇒ IDS reduces to BAMCP argmax-Q.
+- The information ratio is a no-op on every *reachable* Δ, so IDS's
+  selection is its BAMCP's argmax-Q. This is a limitation the planner's
+  docstring states plainly, and pinning it here is what stops a future
+  edit from re-advertising a stochastic policy that cannot exist under
+  ``Δ(a) = max_a' Q(a') - Q(a)``.
 - Info gain is exactly zero on θ-independent channels (synthetic env).
 - Info gain is strictly positive under a diffuse prior on door-code
   (the probe channel must move q(θ) for the baseline to be defensible
@@ -209,3 +214,144 @@ def test_run_outer_loop_with_ids() -> None:
         show_progress=False,
     )
     assert result.success.shape == (2, 3)
+
+
+# --- The information ratio on reachable inputs --------------------------------
+#
+# `plan()` builds Δ as `q_values.max() - q_values`, so Δ ALWAYS contains an
+# exact 0.0 at the greedy action (float64 x - x). Δ²/(I+ε) is non-negative,
+# so that action attains the global minimum 0 and no information term can
+# outrank it. An earlier revision of this file exercised the ratio only on
+# hand-built deltas with no zero entry (e.g. [0.10, 1.00]) — inputs `plan()`
+# cannot produce — and concluded from them that IDS played a genuine
+# mixture. The two tests below use reachable deltas instead.
+
+
+def test_information_ratio_is_a_no_op_on_reachable_deltas() -> None:
+    """On a Δ built the way ``plan`` builds it, I(a) cannot move the action.
+
+    Reachable Δ means ``Δ = max(Q) - Q``, which contains an exact 0.0.
+    Randomised over Q and over information vectors including adversarial
+    ones (huge info on a non-greedy action, zero info on the greedy one):
+    the argmin of Δ²/(I+ε) is the lowest-index greedy action every time.
+    So the objective's only content is the tie-break, and the docstring's
+    claim that IDS's rule reduces to argmax-Q is exact, not approximate.
+    """
+    rng = np.random.default_rng(0)
+    for _ in range(500):
+        n = int(rng.integers(2, 9))
+        q_values = rng.normal(size=n)
+        delta = q_values.max() - q_values
+        assert (delta == 0.0).any(), "reachable Δ must contain an exact zero"
+
+        info = np.abs(rng.normal(size=n)) * 10.0 ** rng.integers(-3, 4)
+        info[int(rng.integers(0, n))] = 0.0
+        denom = info + 1e-6
+
+        ratio = (delta * delta) / denom
+        assert int(np.argmin(ratio)) == int(np.argmax(q_values)), (
+            f"the information term changed the selection: Q={q_values}, "
+            f"I={info}, ratio={ratio}"
+        )
+
+
+def test_plan_selects_its_own_bamcp_argmax_q() -> None:
+    """End-to-end: IDS's action is the argmax-Q of the tree it composed.
+
+    This is the honest statement of reviewer item 9's residue — IDS is a
+    different Monte-Carlo draw of BAMCP's estimator, not a different
+    decision rule — and it is the regression guard: if a future edit gives
+    IDS a Δ that can actually reach the mixture regime (per-θ root Q), this
+    test is the one that must be rewritten alongside the docstring.
+    """
+    env = DoorCodeEnv(K=3, probe_noise=0.2)
+    T, B_list, goal = _door_code_args(env)
+    q_state = jnp.zeros(env.n_states, dtype=jnp.float32).at[env._START].set(1.0)
+    q_static = jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static
+    common = dict(
+        n_simulations=256, depth=4, rollout_seed=7919,
+        resample_theta_per_sim=True,
+    )
+    plan_args = dict(
+        theta_mask=env.get_modality_registry().theta_dependent_mask,
+        theta_spec=env.theta_spec,
+        t_factor_spec=env.t_factor_spec,
+        b_factor_specs=env.b_factor_specs,
+    )
+
+    ids = IDSPlanner(BAMCPPlanner(**common), epsilon_info=1.0e-6)
+    dist = np.asarray(ids.plan(
+        q_state, q_static, T, B_list, goal, horizon=4, **plan_args,
+    ), dtype=np.float64)
+
+    # A freshly seeded twin reproduces the same tree, so its root Q is the
+    # Q that IDS just minimised the ratio over.
+    q_ref, _ = BAMCPPlanner(**common).plan(
+        q_state, q_static, T, B_list, goal, horizon=4,
+        return_q_values=True, **plan_args,
+    )
+    assert np.count_nonzero(dist) == 1, f"not a one-hot: {dist}"
+    assert int(dist.argmax()) == int(np.asarray(q_ref).argmax()), (
+        f"IDS picked {int(dist.argmax())} but its BAMCP's argmax-Q is "
+        f"{int(np.asarray(q_ref).argmax())} (Q={np.asarray(q_ref)})"
+    )
+
+
+def test_plan_returns_normalised_distribution_on_door_code() -> None:
+    """End-to-end shape/normalisation contract through the real planner."""
+    env = DoorCodeEnv(K=3, probe_noise=0.2)
+    T, B_list, goal = _door_code_args(env)
+    q_state = jnp.zeros(env.n_states, dtype=jnp.float32).at[env._START].set(1.0)
+    q_static = jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static
+    ids = _make_ids(n_simulations=64, depth=4)
+    dist = np.asarray(ids.plan(
+        q_state, q_static, T, B_list, goal, horizon=4,
+        theta_mask=env.get_modality_registry().theta_dependent_mask,
+        theta_spec=env.theta_spec,
+        t_factor_spec=env.t_factor_spec,
+        b_factor_specs=env.b_factor_specs,
+    ), dtype=np.float64)
+    assert dist.shape == (env.n_actions,)
+    assert np.all(dist >= -1e-6)
+    assert dist.sum() == pytest.approx(1.0, abs=1e-5)
+
+
+def test_independent_rollout_seed_decorrelates_ids_from_bamcp() -> None:
+    """IDS constructed with its own rollout_seed must not reproduce the
+    BAMCP arm's tree. Together with ``ids_bamcp_depth`` this is the ONLY
+    thing separating the two arms — the information ratio cannot (see
+    ``test_information_ratio_is_a_no_op_on_reachable_deltas``) — so it is
+    all that remains of reviewer item 9."""
+    env = DoorCodeEnv(K=3, probe_noise=0.2)
+    T, B_list, goal = _door_code_args(env)
+    q_state = jnp.zeros(env.n_states, dtype=jnp.float32).at[env._START].set(1.0)
+    q_static = jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static
+
+    shared = BAMCPPlanner(
+        n_simulations=256, depth=4, rollout_seed=0, resample_theta_per_sim=True,
+    )
+    independent = BAMCPPlanner(
+        n_simulations=256, depth=4, rollout_seed=7919,  # --ids-rollout-seed
+        resample_theta_per_sim=True,
+    )
+    q_shared, _ = shared.plan(
+        q_state, q_static, T, B_list, goal, horizon=4, return_q_values=True,
+    )
+    q_independent, _ = independent.plan(
+        q_state, q_static, T, B_list, goal, horizon=4, return_q_values=True,
+    )
+    assert not np.allclose(
+        np.asarray(q_shared), np.asarray(q_independent), atol=1e-6,
+    ), "distinct rollout_seed produced an identical Q estimate"
+
+
+def test_prepare_block_forwards_to_the_composed_bamcp() -> None:
+    """IDS must forward block boundaries, or its BAMCP's rollout Q-hat
+    would outlive the theta_true it was learned under."""
+    ids = _make_ids(n_simulations=16, depth=4)
+    ids._bamcp.rollout_policy = "eps_greedy_q"
+    ids._bamcp._q_rollout = np.zeros((3, 3), dtype=np.float64)
+    ids.prepare_block(
+        jnp.ones(6, dtype=jnp.float32) / 6, np.random.default_rng(0),
+    )
+    assert ids._bamcp._q_rollout is None
