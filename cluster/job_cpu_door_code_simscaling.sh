@@ -3,6 +3,9 @@
 #SBATCH --partition=genoa
 #SBATCH --cpus-per-task=2
 #SBATCH --mem=3G
+# Left at 02:30:00. Newly reachable from submit_all.sh, so re-checked:
+# worst cell (40000 sims) projects 0.99h -> 1.32h under depth 6 -> 8,
+# inside the existing limit. Planning time only, so a lower bound.
 #SBATCH --time=02:30:00
 #SBATCH --output=logs/cpu_dc_simscaling_%x_%A_%a.out
 #SBATCH --error=logs/cpu_dc_simscaling_%x_%A_%a.err

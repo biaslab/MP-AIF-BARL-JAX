@@ -35,6 +35,8 @@ uv run python scripts/run_door_code.py \
     --K "$(read_param "['env']['K']")" \
     --lock-length "$(read_param "['env']['lock_length']")" \
     --probe-noise "$(read_param "['env']['probe_noise']")" \
+    --success-logit "$(read_param "['env']['success_logit']")" \
+    --failure-logit "$(read_param "['env']['failure_logit']")" \
     --n-episodes "$(read_param "['runner']['n_episodes']")" \
     --max-steps "$(read_param "['runner']['max_steps']")" \
     --horizon "$(read_param "['runner']['horizon']")" \
