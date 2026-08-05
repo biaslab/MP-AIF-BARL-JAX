@@ -54,6 +54,11 @@ CLUSTER = REPO / "cluster"
 LOCAL_ONLY = {
     "rock_sample_viz",    # renders animations from an existing aif.json
     "plot_environments",  # static schematics, no run data
+    # Emits .tex from result JSONs that already exist — a seconds-long
+    # postprocess, and the only run-stage here that is not named plot_*.
+    # Unlike the figures, it is NOT chained on the cluster: run
+    # `dvc repro tables` after pulling the run outputs back.
+    "tables",
 }
 
 # The five canonical benchmarks. Each must exist as a dvc.yaml run-stage:

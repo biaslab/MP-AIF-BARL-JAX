@@ -1424,6 +1424,82 @@ stages:
     outs:
       - output/exact_reference/factored_tiger/reference.json
 
+
+  # Paper tables (scalars 1-4, timing, deferred baselines, sims budget,
+  # pairing) emitted as .tex from the canonical result JSONs, so no
+  # reported number is hand-transcribed. Note: output/tables is a SIBLING
+  # of the per-benchmark result directories, not nested inside any of them
+  # — DVC rejects overlapping deps/outs paths (same constraint as
+  # plot_rock_sample_kscaling). Deps are enumerated by hand and mirror
+  # make_tables.py's planner slate, including the two rock_sample-only
+  # persistent-oracle arms — the emitter warns and skips a missing arm
+  # rather than failing, so a dep left out here is an arm silently absent
+  # from a paper table.
+  tables:
+    cmd: >-
+      uv run python scripts/make_tables.py
+      --input-dir output
+      --output-dir output/tables
+    deps:
+      - scripts/make_tables.py
+      - learningpomdp/experiment/report.py
+      - learningpomdp/experiment/door_code_runner.py
+      - output/door_code/aif.json
+      - output/door_code/vbp.json
+      - output/door_code/psrl.json
+      - output/door_code/belief_q.json
+      - output/door_code/boss.json
+      - output/door_code/bamcp.json
+      - output/door_code/pomcp.json
+      - output/door_code/ids.json
+      - output/door_code/oracle.json
+      - output/door_code/random.json
+      - output/minigrid_door_code/aif.json
+      - output/minigrid_door_code/vbp.json
+      - output/minigrid_door_code/psrl.json
+      - output/minigrid_door_code/belief_q.json
+      - output/minigrid_door_code/boss.json
+      - output/minigrid_door_code/bamcp.json
+      - output/minigrid_door_code/pomcp.json
+      - output/minigrid_door_code/ids.json
+      - output/minigrid_door_code/oracle.json
+      - output/minigrid_door_code/random.json
+      - output/factored_tiger/aif.json
+      - output/factored_tiger/vbp.json
+      - output/factored_tiger/psrl.json
+      - output/factored_tiger/bamcp.json
+      - output/factored_tiger/boss.json
+      - output/factored_tiger/factored_bamcp.json
+      - output/factored_tiger/ids.json
+      - output/factored_tiger/oracle.json
+      - output/factored_tiger/random.json
+      - output/rock_sample/aif.json
+      - output/rock_sample/vbp.json
+      - output/rock_sample/psrl.json
+      - output/rock_sample/bamcp.json
+      - output/rock_sample/boss.json
+      - output/rock_sample/factored_bamcp.json
+      - output/rock_sample/ids.json
+      - output/rock_sample/oracle.json
+      - output/rock_sample/persistent_oracle.json
+      - output/rock_sample/persistent_oracle_vbp.json
+      - output/rock_sample/random.json
+      - output/door_code_simscaling/sims1000/bamcp.json
+      - output/door_code_simscaling/sims10000/bamcp.json
+      - output/door_code_simscaling/sims40000/bamcp.json
+    params:
+      # make_tables.py reads the early/final window sizes from here, so a
+      # protocol change must invalidate the tables.
+      - report.windows
+      # simscaling_table globs sims*/ rather than taking the budgets as
+      # arguments, so without this the sweep list could gain a value,
+      # rerun plot_door_code_simscaling (which does declare it) and leave
+      # simscaling.tex a row short with DVC calling `tables` up to date.
+      # Extend the sims<N> deps above alongside the sweep list, exactly as
+      # in plot_door_code_simscaling.
+      - door_code_simscaling.sims_sweep
+    outs:
+      - output/tables
   # Static benchmark-environment schematics (fig:environments-ch6). No run data:
   # depends only on the plot script and the environment modules it draws from.
   plot_environments:
