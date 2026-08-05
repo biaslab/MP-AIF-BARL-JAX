@@ -9,6 +9,8 @@
 # Required env: STAGE, PLANNER. For rock_sample_kscaling, also K.
 # For door_code_simscaling, also SIMS. For door_code_depth /
 # rock_sample_depth, also DEPTH. For door_code_rollout, also POLICY.
+# For the *_preference sweeps, also CELL (the good<G>_bad<B> /
+# succ<S>_fail<F> subdirectory name).
 #
 # Tiny postprocess job. One instance is submitted per (planner [, K])
 # combination by the submit scripts, with --dependency=afterok on the
@@ -44,6 +46,14 @@ elif [ "$STAGE" = "door_code_rollout" ]; then
     POLICY_VAL="${POLICY:?POLICY not set for door_code_rollout}"
     OUT_DIR="output/door_code_rollout/${POLICY_VAL}"
     LABEL="policy=${POLICY_VAL} ${PLANNER}"
+elif [ "$STAGE" = "door_code_preference" ] \
+    || [ "$STAGE" = "rock_sample_preference" ] \
+    || [ "$STAGE" = "factored_tiger_preference" ]; then
+    # The preference sweeps are 2-D, so the cell directory name is passed
+    # verbatim rather than reassembled from its two axes here.
+    CELL_VAL="${CELL:?CELL not set for ${STAGE}}"
+    OUT_DIR="output/${STAGE}/${CELL_VAL}"
+    LABEL="${CELL_VAL} ${PLANNER}"
 else
     OUT_DIR="output/${STAGE}"
     LABEL="${PLANNER}"
