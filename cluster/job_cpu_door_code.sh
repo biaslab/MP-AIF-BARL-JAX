@@ -3,7 +3,11 @@
 #SBATCH --partition=genoa
 #SBATCH --cpus-per-task=2
 #SBATCH --mem=3G
-#SBATCH --time=00:30:00
+# 00:45:00, raised from 00:30:00 for bamcp_depth 6 -> 8 (now matched to
+# runner.horizon in params.yaml): worst shard (BOSS) 0.27h -> 0.36h, which
+# fit the old limit but with only 28% margin. Projected at 1 seed/shard
+# from planning time only, so a lower bound.
+#SBATCH --time=00:45:00
 #SBATCH --output=logs/cpu_door_code_%x_%A_%a.out
 #SBATCH --error=logs/cpu_door_code_%x_%A_%a.err
 # Required env: PLANNER, N_SHARDS

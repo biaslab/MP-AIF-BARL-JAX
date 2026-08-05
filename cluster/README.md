@@ -26,7 +26,22 @@ on the login node before any `sbatch`.
 | rock_sample | `bash cluster/submit_rock_sample.sh` |
 | rock_sample K-sweep | `bash cluster/submit_rock_sample_kscaling.sh` |
 | factored_tiger | `bash cluster/submit_factored_tiger.sh` |
-| all five (GPU + CPU) | `bash cluster/submit_all.sh` |
+| everything (GPU + CPU + ablations) | `bash cluster/submit_all.sh` |
+
+`submit_all.sh` runs `cluster/preflight.py` first and aborts if any
+`dvc.yaml` run-stage has no submit script, or has one it never calls.
+That check exists because both failures had already happened silently:
+`door_code_simscaling` had a submit script that `submit_all.sh` never
+invoked, and `door_code_preference` had none at all — so "submit
+everything" did not. Run it standalone any time with
+`uv run python cluster/preflight.py`. Stages needing no cluster job go in
+its `LOCAL_ONLY` set; stages whose scripts are still being written go in
+`PENDING`, which downgrades every finding for that stage to a warning —
+an entry left there is a stage that will not run. Every key in those maps
+must name a real `dvc.yaml` stage, so a typo cannot hide as a dead
+exemption, and a planner name the gate cannot place on a partition is a
+hard failure rather than an empty requirement (an unplaceable name used
+to skip the checks and report the stage as fine).
 
 Goal-prior preference sweeps (AIF only, so GPU-only — there is no
 CPU-only planner in these stages and hence no `submit_cpu_*` sibling and
@@ -184,7 +199,8 @@ cluster/
   submit_cpu_rock_sample.sh
   submit_cpu_rock_sample_kscaling.sh
   submit_cpu_factored_tiger.sh
-  submit_all.sh                      # ten-in-one (all GPU + CPU stages)
+  submit_all.sh                      # everything (GPU + CPU + ablations)
+  preflight.py                       # stage-coverage gate for submit_all
   job_aggregate.sh                   # SBATCH wrapper, chained via afterany
   aggregate_all.sh                   # manual GPU aggregation fallback
   aggregate_cpu_all.sh               # manual CPU aggregation fallback

@@ -340,6 +340,10 @@ rock_sample_preference:
 factored_tiger_preference:
   good_logits: [1, 2, 4]
   bad_logits: [2, 4, 10]
+  # Matches every sibling sweep. Referenced by both the 3x3 grid and the
+  # listen_cost arm, so the arm is comparable to the canonical cell by
+  # construction rather than by coincidence.
+  n_seeds: 25
   # Katt 2019's canonical listen_cost, run by the factored_tiger_listen_cost
   # stage as ONE extra AIF cell at the canonical (2, 4) goal prior. Not a
   # third grid axis: it is not a goal-prior setting, it is the one reward

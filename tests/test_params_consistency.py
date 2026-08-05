@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import re
 from pathlib import Path
 
 import numpy as np
@@ -281,6 +282,51 @@ def test_rock_sample_ids_depths_are_endpoints_of_the_sweep() -> None:
     assert min(ids_depths) == min(sweep) and max(ids_depths) == max(sweep), (
         f"ids_depths {ids_depths} does not cover both ends of {sweep}, so "
         f"the reduced series no longer spans the depth axis"
+    )
+
+
+def test_every_dvc_interpolation_resolves() -> None:
+    """Every `${...}` in dvc.yaml must name a real params.yaml key.
+
+    A missing one is not a stale comment, it is a stage that cannot run:
+    `factored_tiger_preference.n_seeds` was referenced by two stages and
+    the cluster submit script while the key did not exist, so
+    `dvc repro factored_tiger_preference` died on a parse error and the
+    overnight submit would have crashed on a KeyError. Nothing else
+    notices until something tries to run.
+    """
+    params = _load()
+
+    def strings(node):
+        if isinstance(node, str):
+            yield node
+        elif isinstance(node, dict):
+            for key, value in node.items():
+                yield key
+                yield from strings(value)
+        elif isinstance(node, list):
+            for value in node:
+                yield from strings(value)
+
+    with (REPO_ROOT / "dvc.yaml").open() as f:
+        dvc = yaml.safe_load(f)
+
+    missing = set()
+    for text in strings(dvc):
+        for expr in re.findall(r"\$\{([^}]+)\}", text):
+            # `item.*` is matrix/foreach interpolation, not a params key.
+            if expr.startswith("item."):
+                continue
+            node = params
+            for key in expr.split("."):
+                if not isinstance(node, dict) or key not in node:
+                    missing.add(expr)
+                    break
+                node = node[key]
+
+    assert not missing, (
+        f"dvc.yaml interpolates params keys that do not exist: "
+        f"{sorted(missing)}"
     )
 
 
