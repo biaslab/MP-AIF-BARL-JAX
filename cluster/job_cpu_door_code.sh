@@ -3,7 +3,11 @@
 #SBATCH --partition=genoa
 #SBATCH --cpus-per-task=2
 #SBATCH --mem=3G
-#SBATCH --time=00:30:00
+# 00:45:00, raised from 00:30:00 for bamcp_depth 6 -> 8 (now matched to
+# runner.horizon in params.yaml): worst shard (BOSS) 0.27h -> 0.36h, which
+# fit the old limit but with only 28% margin. Projected at 1 seed/shard
+# from planning time only, so a lower bound.
+#SBATCH --time=00:45:00
 #SBATCH --output=logs/cpu_door_code_%x_%A_%a.out
 #SBATCH --error=logs/cpu_door_code_%x_%A_%a.err
 # Required env: PLANNER, N_SHARDS
@@ -19,6 +23,12 @@ mkdir -p logs output/door_code/shards
 
 source cluster/setup_env_cpu.sh
 export JAX_PLATFORMS=cpu
+# No thread-count overrides here, and none in job_cpu_aif_timing.sh
+# either: the two must declare an identical environment or the AIF timing
+# anchor is not comparable with these baselines. Adding a cap here would
+# only take effect on a rerun (DVC does not track env vars and the submit
+# script skips planners whose JSON already exists), which would leave the
+# anchor pinned against unpinned baselines.
 
 PLANNER="${PLANNER:?PLANNER not set}"
 N_SHARDS="${N_SHARDS:?N_SHARDS not set}"
@@ -38,6 +48,8 @@ uv run python scripts/run_door_code.py \
     --K "$(read_param "['env']['K']")" \
     --lock-length "$(read_param "['env']['lock_length']")" \
     --probe-noise "$(read_param "['env']['probe_noise']")" \
+    --success-logit "$(read_param "['env']['success_logit']")" \
+    --failure-logit "$(read_param "['env']['failure_logit']")" \
     --n-episodes "$(read_param "['runner']['n_episodes']")" \
     --max-steps "$(read_param "['runner']['max_steps']")" \
     --horizon "$(read_param "['runner']['horizon']")" \
