@@ -1431,10 +1431,10 @@ stages:
   # of the per-benchmark result directories, not nested inside any of them
   # — DVC rejects overlapping deps/outs paths (same constraint as
   # plot_rock_sample_kscaling). Deps are enumerated by hand and mirror
-  # make_tables.py's planner slate; the persistent-oracle arms are absent
-  # from output/ until that stage lands, and the emitter warns and skips
-  # rather than failing, so add
-  # output/rock_sample/persistent_oracle{,_aif}.json here once they exist.
+  # make_tables.py's planner slate, including the two rock_sample-only
+  # persistent-oracle arms — the emitter warns and skips a missing arm
+  # rather than failing, so a dep left out here is an arm silently absent
+  # from a paper table.
   tables:
     cmd: >-
       uv run python scripts/make_tables.py
@@ -1481,6 +1481,8 @@ stages:
       - output/rock_sample/factored_bamcp.json
       - output/rock_sample/ids.json
       - output/rock_sample/oracle.json
+      - output/rock_sample/persistent_oracle.json
+      - output/rock_sample/persistent_oracle_vbp.json
       - output/rock_sample/random.json
       - output/door_code_simscaling/sims1000/bamcp.json
       - output/door_code_simscaling/sims10000/bamcp.json

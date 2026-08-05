@@ -155,14 +155,16 @@ PLANNER_LABELS = {
     "vbp": "VBP",
     "belief_q": "Belief-Q",
     "pomcp": "POMCP",
-    # PR #12 ships two persistent-oracle arms and is renaming them so the
-    # unsuffixed name carries the AIF-inner variant, so the unsuffixed
-    # label names no inner solver -- hard-coding one here would print a
-    # false label after the rename. If that PR lands a third name, add it
-    # to PLANNER_LABELS, REFERENCE_SLATE and TIMING_ORDER together, or the
-    # arm is dropped without a warning.
+    # PR #12 landed the two persistent-oracle arms as `persistent_oracle`
+    # (AIF inner solve -- the reported reference arm, differing from `aif`
+    # in exactly one respect: theta_persistent is given) and
+    # `persistent_oracle_vbp` (VBP inner solve). The unsuffixed name
+    # therefore carries the AIF variant and names no inner solver in its
+    # label. Any further arm has to be added to PLANNER_LABELS,
+    # REFERENCE_SLATE and TIMING_ORDER together, or it is dropped without
+    # a warning.
     "persistent_oracle": "Persistent Oracle",
-    "persistent_oracle_aif": "Persistent Oracle (AIF)",
+    "persistent_oracle_vbp": "Persistent Oracle (VBP)",
     "oracle": "Oracle",
     "random": "Random",
 }
@@ -170,17 +172,20 @@ PLANNER_LABELS = {
 # Learning agents: the rows bold competes over.
 LEARNING_SLATE = ("aif", "psrl", "bamcp", "boss", "ids", "factored_bamcp")
 # Reference bounds, emitted but excluded from bold (reviewer item 5).
-# The two persistent-oracle arms land with PR #12 and are absent until
-# then; the loader warns and skips.
+# rock_sample-only, so the loader warns and skips them on the other three
+# benchmarks (which have no episodic theta, where they would equal
+# `oracle`). Note that `persistent_oracle_vbp` over-senses and never
+# scores above plain `vbp`, so it bounds nothing -- it is here to be
+# emitted, not because it is a bound.
 REFERENCE_SLATE = (
-    "persistent_oracle", "persistent_oracle_aif", "oracle", "random",
+    "persistent_oracle", "persistent_oracle_vbp", "oracle", "random",
 )
 # Ablation baselines the paper defers to its appendix.
 DEFERRED_SLATE = ("vbp", "belief_q", "pomcp")
 # Timing table row order (matches the paper's Table 7 ordering).
 TIMING_ORDER = (
     "aif", "vbp", "psrl", "oracle", "persistent_oracle",
-    "persistent_oracle_aif", "belief_q", "bamcp", "pomcp", "boss",
+    "persistent_oracle_vbp", "belief_q", "bamcp", "pomcp", "boss",
     "factored_bamcp", "ids", "random",
 )
 
