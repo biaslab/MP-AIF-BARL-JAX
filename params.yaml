@@ -594,11 +594,31 @@ cluster:
   # scratch incident. Set it >= n_shards on the long-running rock_sample stages
   # so their few-but-multi-hour shards still run fully in parallel.
   cpu:
-    door_code: { n_shards: 100, max_concurrent: 20 }          # 1 seed per shard, 1 core
-    door_code_simscaling: { n_shards: 25, max_concurrent: 20 } # 1 seed per shard, 1 core
-    door_code_depth: { n_shards: 25, max_concurrent: 20 }      # 1 seed per shard, 1 core
-    door_code_rollout: { n_shards: 25, max_concurrent: 20 }    # 1 seed per shard, 1 core
-    minigrid_door_code: { n_shards: 100, max_concurrent: 20 } # 1 seed per shard, 1 core
+    # `pack` = shard invocations run concurrently inside ONE array task, for
+    # the stages whose runner has no --workers. Genoa bills
+    # max(cpus-per-task, ceil(mem_MiB / 1792), 24) per job — 24 being the
+    # 1/8-node floor, since a 192-core node is shared by at most 8 jobs — so
+    # a 1-seed shard on 2 cores is billed for 24 it never uses. Packing runs
+    # `pack` of those unchanged invocations in one 24-core allocation, which
+    # cuts the job count (and the bill) by ~`pack`.
+    #
+    # Bit-identity is why this is `pack` and not `workers`: every per-seed
+    # stream is f(shard_seed, s) with shard_seed = seed + shard_index *
+    # 1_000_003, so changing n_shards changes every result. Packing leaves
+    # n_shards, shard_index and the commands untouched — the parallelism is
+    # between processes, so the JSONs are byte-identical to the unpacked run.
+    #
+    # `pack` is bounded by MEMORY, not cores: 24 billed cores buys
+    # 24 * 1792 MiB = 42 GiB, and exceeding it raises the bill above 24
+    # rather than being refused. Values below leave headroom on the
+    # per-shard --mem in each job script (3G here, 4G for minigrid) —
+    # rock_sample and factored_tiger below both had to cut workers after
+    # OOMs, so the headroom is not theoretical.
+    door_code: { n_shards: 100, pack: 10, max_concurrent: 20 }          # 1 seed/shard; 10 x 3G = 30G
+    door_code_simscaling: { n_shards: 25, pack: 9, max_concurrent: 20 }  # 3 blocks of 9/9/7
+    door_code_depth: { n_shards: 25, pack: 9, max_concurrent: 20 }       # 3 blocks of 9/9/7
+    door_code_rollout: { n_shards: 25, pack: 9, max_concurrent: 20 }     # 3 blocks of 9/9/7
+    minigrid_door_code: { n_shards: 100, pack: 10, max_concurrent: 20 } # 1 seed/shard; 10 x 4G = 40G
     rock_sample: { n_shards: 10, workers: 4, max_concurrent: 10 }      # 5 seeds/shard; reduced workers 10→4 after 40G OOM
     rock_sample_kscaling: { n_shards: 10, workers: 4, max_concurrent: 10 }
     rock_sample_depth: { n_shards: 5, workers: 4, max_concurrent: 10 }  # 5 seeds/shard

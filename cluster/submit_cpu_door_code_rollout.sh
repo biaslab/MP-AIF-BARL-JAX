@@ -15,6 +15,8 @@ POLICY_LIST=$(uv run python -c \
     "import yaml; print(' '.join(yaml.safe_load(open('params.yaml'))['door_code_rollout']['policies']))")
 N_SHARDS=$(uv run python -c \
     "import yaml; print(yaml.safe_load(open('params.yaml'))['cluster']['cpu']['door_code_rollout']['n_shards'])")
+PACK=$(uv run python -c \
+    "import yaml; print(yaml.safe_load(open('params.yaml'))['cluster']['cpu']['door_code_rollout']['pack'])")
 MAX_CONCURRENT=$(uv run python -c \
     "import yaml; print(yaml.safe_load(open('params.yaml'))['cluster']['cpu']['door_code_rollout']['max_concurrent'])")
 TOTAL_SEEDS=$(uv run python -c \
@@ -49,10 +51,16 @@ for POLICY in $POLICY_LIST; do
             echo "  policy=${POLICY} ${planner}: all shards present, aggregate ${AJID}"
             continue
         fi
+        # An array task is a BLOCK of PACK shards, so the array is indexed
+        # by block and the missing-shard list is passed through for the job
+        # to slice. Colon-separated: sbatch --export splits on commas.
+        IFS=',' read -ra MISSING_ARR <<< "$MISSING"
+        N_BLOCKS=$(( (${#MISSING_ARR[@]} + PACK - 1) / PACK ))
+        SHARD_LIST=$(IFS=':'; echo "${MISSING_ARR[*]}")
         JID=$(sbatch --parsable \
             --job-name="dcr-cpu-${POLICY}-${planner}" \
-            --export="ALL,PLANNER=${planner},POLICY=${POLICY},N_SHARDS=${N_SHARDS}" \
-            --array="${MISSING}%${MAX_CONCURRENT}" \
+            --export="ALL,PLANNER=${planner},POLICY=${POLICY},N_SHARDS=${N_SHARDS},SHARD_LIST=${SHARD_LIST},PACK=${PACK}" \
+            --array="0-$((N_BLOCKS - 1))%${MAX_CONCURRENT}" \
             cluster/job_cpu_door_code_rollout.sh)
         AJID=$(sbatch --parsable \
             --job-name="agg-cpu-dcr-${POLICY}-${planner}" \
@@ -60,7 +68,8 @@ for POLICY in $POLICY_LIST; do
             --kill-on-invalid-dep=yes \
             --export="ALL,STAGE=door_code_rollout,PLANNER=${planner},POLICY=${POLICY}" \
             cluster/job_aggregate.sh)
-        echo "  policy=${POLICY} ${planner}: array ${JID} (missing=${MISSING}), aggregate ${AJID}"
+        echo "  policy=${POLICY} ${planner}: array ${JID} (${#MISSING_ARR[@]} shards" \
+             "in ${N_BLOCKS} blocks of ${PACK}), aggregate ${AJID}"
     done
 done
 

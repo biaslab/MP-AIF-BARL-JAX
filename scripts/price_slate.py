@@ -40,8 +40,38 @@ import yaml
 REPO = Path(__file__).resolve().parent.parent
 
 SBU_PER_GPU_HOUR = 128.0
-SBU_PER_CORE_HOUR = 1.1
+SBU_PER_CORE_HOUR = 1.0
 STARTUP_H = 1.5 / 60          # uv start, imports, and the untimed part of a step
+
+# Both rates are MEASURED, from the calibration pilot's sacct AllocTRES:
+# gpu_a100 reported billing=128 for a quarter node (1 GPU + 18 cores), and
+# genoa reported billing=24 for a cpu=24,mem=3G job — so 1.0 SBU/core-h, not
+# the 1.1 this script first assumed.
+#
+# genoa bills max(cpus-per-task, ceil(mem_MiB / 1792), 24) per JOB. The 24 is
+# a 1/8-node floor: a 192-core node is shared by at most 8 jobs. Every CPU row
+# in the slate lands exactly on it — the biggest asks are rock_sample at 21
+# cores / 36G (ceil(36864/1792) = 21) and rock_sample_depth at 5 cores / 20G
+# (12) — so billed cores is a constant here and the only thing that moves the
+# CPU bill is the number of jobs. That is what `PACK` below is for.
+GENOA_BILLED_CORES = 24
+
+# Shards per SLURM job, for the stages whose job script runs a BLOCK of them
+# concurrently in one 24-core allocation (params.yaml cluster.cpu.<stage>.pack;
+# see cluster/job_cpu_door_code.sh). Packing leaves n_shards and every
+# shard_index untouched, so it is bit-identical to running them one per job —
+# it just stops paying the 24-core floor 1575 times. Stages absent here run
+# one shard per job, either because they already use --workers (rock_sample,
+# factored_tiger) or because isolation is the point (aif_timing).
+PACK = {
+    "door_code CPU": 10,
+    "minigrid CPU": 10,
+    "door_code_depth": 9,
+    "door_code_rollout": 9,
+    "simscaling 1k": 9,
+    "simscaling 10k": 9,
+    "simscaling 40k": 9,
+}
 
 # Speedup of the IDS information term from the 1e-6 state-mass tolerance,
 # MEASURED on the canonical RockSample cell (12.947 -> 0.262 s/decision) and
@@ -132,12 +162,19 @@ def find(roots: list[Path], subdir: str, benchmark: str, planner: str):
     pilot and falls back to the older run for the rest. Without that
     fallback the ~10 cells the pilot deliberately skips as immaterial would
     drop out of the total rather than being priced.
+
+    Specificity outranks root order: a `subdir` hit in a LATER root beats a
+    `benchmark` hit in an earlier one. Otherwise a pilot that measured only
+    the canonical cell would price the whole K-sweep at the canonical K —
+    `output/_pilot/rock_sample` shadowing `output/rock_sample_kscaling/K2`
+    made K2, K3 and K4 come out identical, which they are not.
     """
-    for root in roots:
-        for arm in (planner, PROXY.get(planner)):
-            if arm is None:
-                continue
-            for d in (root / subdir, root / benchmark):
+    for kind in (subdir, benchmark):
+        for root in roots:
+            for arm in (planner, PROXY.get(planner)):
+                if arm is None:
+                    continue
+                d = root / kind
                 for name in (f"{arm}.json", f"shards/{arm}.shard00.json"):
                     if (d / name).exists():
                         return d / name, arm, root
@@ -209,9 +246,15 @@ def main() -> int:
             if arm != planner:
                 basis += f", proxy {arm}"
             shard_h = hours * math.ceil(sps / workers) + fixed + STARTUP_H
+            # A packed job's shards run concurrently, so its elapsed is the
+            # worst shard's rather than their sum — which is why dividing the
+            # job count by `pack` is the whole saving. GPU rows are never
+            # packed (one process owns the device).
+            pack = 1 if part == "gpu" else PACK.get(label, 1)
+            n_jobs = cells * math.ceil(shards / pack)
             rate = (SBU_PER_GPU_HOUR if part == "gpu"
-                    else SBU_PER_CORE_HOUR * cores)
-            sbu = cells * shards * shard_h * rate
+                    else SBU_PER_CORE_HOUR * GENOA_BILLED_CORES)
+            sbu = n_jobs * shard_h * rate
             totals[part] += sbu
             by_label[label] = by_label.get(label, 0.0) + sbu
             by_basis[basis] = by_basis.get(basis, 0.0) + sbu
@@ -224,7 +267,9 @@ def main() -> int:
     for label, sbu in sorted(by_label.items(), key=lambda kv: -kv[1]):
         print(f"{label:22s} {sbu:8.0f}   {longest[label]:8.2f} h")
     print(f"\nGPU {totals['gpu']:8.0f} SBU  ({totals['gpu'] / SBU_PER_GPU_HOUR:5.0f} A100-h)")
-    print(f"CPU {totals['cpu']:8.0f} SBU  ({totals['cpu'] / SBU_PER_CORE_HOUR:5.0f} core-h)")
+    print(f"CPU {totals['cpu']:8.0f} SBU  "
+          f"({totals['cpu'] / SBU_PER_CORE_HOUR:5.0f} BILLED core-h, at "
+          f"{GENOA_BILLED_CORES} per job whatever the job asks for)")
     print(f"    {total:8.0f} SBU  SLATE")
     if len(by_root) > 1:
         print("\nSBU by source of the measurement:")
@@ -233,8 +278,12 @@ def main() -> int:
     print("\nbasis of the per-seed cost:")
     for basis, sbu in sorted(by_basis.items(), key=lambda kv: -kv[1]):
         print(f"  {basis:22s} {sbu:8.0f} SBU  ({100 * sbu / total:5.1f}%)")
-    print(f"\nassumed: {SBU_PER_GPU_HOUR:.0f} SBU/GPU-h, {SBU_PER_CORE_HOUR} "
-          f"SBU/core-h, {STARTUP_H * 60:.1f} min startup per shard")
+    print(f"\nmeasured rates (pilot sacct AllocTRES): {SBU_PER_GPU_HOUR:.0f} "
+          f"SBU/GPU-h, {SBU_PER_CORE_HOUR} SBU/core-h with a "
+          f"{GENOA_BILLED_CORES}-core floor per genoa job.")
+    print(f"assumed: {STARTUP_H * 60:.1f} min startup per shard.")
+    packed = ", ".join(f"{k}x{v}" for k, v in sorted(PACK.items()))
+    print(f"shards packed per job: {packed}")
     for line in sorted(set(missing)):
         print(f"  MISSING  {line}")
     return 0

@@ -109,6 +109,13 @@ for cell in "${CELLS[@]}"; do
     if [ -n "$WORKERS" ]; then
         EXPORTS+=",WORKERS=${WORKERS}"
     fi
+    # Same rule for the packed CPU templates: they take a BLOCK of shards
+    # rather than one, so they need the shard list and the pack factor. A
+    # pilot cell is a single shard, which is block 0 of a 1-shard list.
+    case "$TEMPLATE" in
+        job_cpu_door_code*.sh|job_cpu_minigrid_door_code.sh)
+            EXPORTS+=",SHARD_LIST=0,PACK=1" ;;
+    esac
     JID=$(sbatch --parsable \
         --job-name="pilot-${STAGE}-${PLANNER}" \
         --time="${PILOT_TIME}" \

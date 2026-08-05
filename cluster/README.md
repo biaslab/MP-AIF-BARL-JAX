@@ -181,10 +181,18 @@ one stage out: see `preflight.py`'s `DEFERRED` entry, and delete it once a
 consumer lands.
 
 Because that column only means anything against a matched baseline,
-`job_cpu_aif_timing.sh` takes what `job_cpu_door_code.sh` takes and
-nothing more: `--partition=genoa`, `--cpus-per-task=2`, and
-`JAX_PLATFORMS=cpu` as the single environment override. Neither script
-caps thread counts. Matching is what matters, and matching by *removal*
+`job_cpu_aif_timing.sh` takes what `job_cpu_door_code.sh` gives each
+*shard* and nothing more: `--partition=genoa`, `JAX_PLATFORMS=cpu` as the
+single environment override, and ~2 cores per process. What matches is now
+the per-shard core budget rather than a literal identical `--cpus-per-task`:
+the baselines run packed (`pack = 10` shards in one 24-core allocation, so
+2.4 cores per process — see *Why blocks, not workers*), the anchor runs
+unpacked on 2. The baselines are single-threaded NumPy and use one core of
+whatever they're given, so 2 against 2.4 does not move their
+seconds-per-decision. The residual is L3/memory-bandwidth contention
+between a block's shards, which can only make the *baselines* look slower
+and therefore cannot manufacture the conclusion the table wants. Neither
+script caps thread counts. Matching is what matters, and matching by *removal*
 is free: DVC does not track env vars and `submit_cpu_door_code.sh` skips
 planners whose JSON already exists, so a cap added to the baselines only
 takes effect on a rerun — which would leave AIF pinned to one thread
@@ -192,7 +200,7 @@ against unpinned baselines, biased against the method the table exists to
 defend. What remains is a method asymmetry, not a configuration one: AIF's
 timed region is XLA and may use both allocated cores while the tree-search
 baselines' is pure NumPy/Python and uses one. That is bounded by the
-shared 2-core allocation and it favours AIF, so it cannot manufacture the
+anchor's 2-core allocation and it favours AIF, so it cannot manufacture the
 conclusion the table wants. Every run records the regime it measured in
 `config.runtime` (backend, affinity-mask size, thread env vars, warm-up
 flag), so a reader can tell which regime produced a number. Change the two
@@ -227,10 +235,42 @@ bash cluster/aggregate_cpu_all.sh rock_sample_kscaling  # iterates over K
 
 Parallelism model (set in `params.yaml` → `cluster.cpu.<stage>`):
 
-- `door_code`, `minigrid_door_code`: 1 core per task, `n_shards = n_seeds`
-  (the runners don't accept `--workers`).
+- `door_code`, `minigrid_door_code`, `door_code_{depth,rollout,simscaling}`:
+  `n_shards = n_seeds`, and each SLURM array task runs a **block** of
+  `pack` shards concurrently as separate processes. The runners don't
+  accept `--workers`; see *Why blocks, not workers* below.
 - `rock_sample`, `rock_sample_kscaling`, `factored_tiger`: 1 shard,
   `--workers=N` spreading seeds across N cores in a single SLURM task.
+- `aif_timing`: 1 shard per task, unpacked, `max_concurrent` kept low —
+  the output is a timing, so isolation beats throughput.
+
+### Why blocks, not workers
+
+genoa bills `max(cpus-per-task, ceil(mem_MiB / 1792), 24)` per **job**. The
+24 is a 1/8-node floor: a 192-core node is shared by at most 8 jobs, and no
+flag gets under it. A single-seed shard asking for 2 cores was therefore
+billed for 24 it never touched, 1575 times across the door_code family —
+about 13,200 SBU to do roughly 1,100 core-hours of work.
+
+Filling those cores with `--workers` would mean cutting `n_shards`, and
+that changes results: every per-seed stream is `f(shard_seed, s)` with
+`shard_seed = seed + shard_index * 1_000_003`, so a different shard count
+gives every seed a different environment stream, a different MCTS stream
+and a different `theta_true` draw. Packing instead leaves `n_shards`,
+`shard_index` and every argument alone and runs `pack` of the *unchanged*
+invocations in one allocation. The shards are the same processes writing
+the same files, so their JSONs are byte-identical to the unpacked run —
+only `planning_time_s`, being wall-clock, can move. Verified by running a
+shard set one-at-a-time and packed and diffing.
+
+`pack` is bounded by **memory**, not cores: 24 billed cores buys
+24 × 1792 MiB = 42 GiB, and exceeding it raises the bill above 24 rather
+than being refused. The values in `params.yaml` leave headroom over each
+job script's per-shard `--mem` — `rock_sample` and `factored_tiger` both
+had to cut `workers` after OOMs, so that headroom is not theoretical. The
+job scripts also run each shard under `uv run --frozen --no-sync`, which
+skips project resolution: `pack` simultaneous resolutions would hit the
+project dir with exactly the metadata storm `setup_env_cpu.sh` warns about.
 
 CPU jobs write to the same `output/<stage>/shards/<planner>.shard*.json`
 path the GPU pipeline uses, so per-planner outputs end up at
