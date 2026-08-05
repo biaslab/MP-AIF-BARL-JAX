@@ -145,8 +145,9 @@ def test_window_rejects_a_length_past_the_end(side: str) -> None:
 def test_window_overlap_counts_shared_episodes() -> None:
     assert window_overlap(25, 5, 5) == 0     # door_code: disjoint
     assert window_overlap(10, 5, 3) == 0     # minigrid / rock_sample
+    assert window_overlap(5, 2, 2) == 0      # factored_tiger, corrected
     assert window_overlap(8, 5, 3) == 0      # exactly adjacent
-    assert window_overlap(5, 3, 3) == 1      # factored_tiger as published
+    assert window_overlap(5, 3, 3) == 1      # factored_tiger, before (3, 3)
     assert window_overlap(4, 4, 4) == 4      # windows fully coincide
 
 
@@ -375,15 +376,20 @@ def _write_synthetic_output(root: Path) -> None:
     for i, (dirname, metric, mass_key, n_episodes) in enumerate(specs):
         env_dir = root / dirname
         env_dir.mkdir(parents=True)
-        for j, planner in enumerate(["aif", "psrl", "bamcp", "oracle", "vbp"]):
+        for j, planner in enumerate(
+            ["aif", "psrl", "bamcp", "oracle", "random", "vbp"]
+        ):
             # VBP is deliberately absent from rock_sample, so the timing
             # table has a row mixing real cells with an absent-result cell.
             # Some factored_tiger blocks are undefined throughout, so the
             # per-column block counts diverge from the header count in both
-            # the main table (PSRL) and the deferred one (VBP).
+            # the main table (PSRL) and the deferred one (VBP). Oracle is
+            # given undefined blocks too: its identification cells are
+            # suppressed, so it is the row that must name fewer columns in
+            # the effective-n clause than every other row does.
             if (dirname, planner) == ("rock_sample", "vbp"):
                 continue
-            nan_blocks = {"psrl": 2, "vbp": 1}.get(planner, 0)
+            nan_blocks = {"psrl": 2, "vbp": 1, "oracle": 3}.get(planner, 0)
             run = _synthetic_run(
                 6, n_episodes, metric, mass_key, 0.1 * (i + 1) + 0.01 * j,
                 nan_blocks=nan_blocks if dirname == "factored_tiger" else 0,
@@ -438,18 +444,41 @@ def test_emitter_fails_loudly_on_an_empty_output_tree(tmp_path: Path) -> None:
         _run_emitter(tmp_path / "output", tmp_path / "tables")
 
 
-def test_caption_discloses_an_overlapping_window_pair(
+def test_no_caption_discloses_an_overlap_under_the_current_protocol(
     synthetic_tables: dict[str, str],
 ) -> None:
-    # factored_tiger runs 5 episodes with (n_early, n_final) = (3, 3), so
-    # episode 3 is in both windows and the before/after contrast is partly
-    # the same data. The emitter must say so rather than resize the
-    # published protocol behind the reader's back.
-    tiger = synthetic_tables["scalars_factored_tiger.tex"]
+    # `report.windows` is disjoint on all four benchmarks, factored_tiger
+    # included since its (3, 3) of 5 episodes became (2, 2). No caption
+    # may claim otherwise, and the emitter must not have warned.
+    for name, text in synthetic_tables.items():
+        assert "disjoint" not in text, name
+
+
+def test_caption_discloses_an_overlapping_window_pair(tmp_path: Path) -> None:
+    # The guard `_overlap_clause` exists for: an n_episodes cut that makes
+    # a configured window pair overlap again. Truncating factored_tiger to
+    # 3 episodes puts (2, 2) back in that state -- episode 2 lands in both
+    # windows -- and the emitter must say so rather than resize the
+    # configured protocol behind the reader's back. Written here rather
+    # than into the shared tree so that tree keeps every benchmark's real
+    # episode count.
+    root = tmp_path / "output"
+    _write_synthetic_output(root)
+    for path in (root / "factored_tiger").glob("*.json"):
+        run = json.loads(path.read_text())
+        run["n_episodes"] = 3
+        run["per_episode"] = {
+            key: [row[:3] for row in rows]
+            for key, rows in run["per_episode"].items()
+        }
+        path.write_text(json.dumps(run))
+    tables = _run_emitter(root, tmp_path / "tables")
+
+    tiger = tables["scalars_factored_tiger.tex"]
     assert r"\emph{not} disjoint" in tiger
-    assert "share 1 of the 5 episodes (episode 3" in tiger
-    # The disjoint benchmarks must not carry the disclosure.
-    assert "disjoint" not in synthetic_tables["scalars_door_code.tex"]
+    assert "share 1 of the 3 episodes (episode 2" in tiger
+    # ... and only there: the untouched benchmarks stay disjoint.
+    assert "disjoint" not in tables["scalars_door_code.tex"]
 
 
 def test_caption_reports_the_block_count_behind_each_interval(
@@ -457,20 +486,73 @@ def test_caption_reports_the_block_count_behind_each_interval(
 ) -> None:
     # Two of the six synthetic factored_tiger PSRL blocks are undefined
     # throughout, so its early and final intervals are over 4 blocks while
-    # its final-mass interval is over 6 -- three different n's under one
-    # caption, which is the bug this clause closes.
+    # its final-mass interval is over all 6 -- different n's under one
+    # caption, which is the bug this clause closes. The full-block column
+    # is not named: only the intervals that deviate are.
     tiger = synthetic_tables["scalars_factored_tiger.tex"]
-    assert "PSRL $4/4/6$ of 6" in tiger
+    assert "PSRL (early $4$, final $4$, of 6)" in tiger
     # ... and the clause must name only rows the table actually prints.
     assert "VBP" not in tiger.split(r"\caption")[1]
     # Every block is defined on door_code, so the clause stays out.
-    assert "average fewer blocks" not in (
+    assert "fewer blocks than the run holds" not in (
         synthetic_tables["scalars_door_code.tex"]
     )
     # VBP's own table is where its factored_tiger counts belong.
-    assert "Multi-Door Tiger VBP $5/5/6$ of 6" in synthetic_tables[
-        "deferred_baselines.tex"
-    ]
+    assert "Multi-Door Tiger VBP (early $5$, final $5$, of 6)" in (
+        synthetic_tables["deferred_baselines.tex"]
+    )
+    # Oracle reaches the clause too (three undefined blocks), and its
+    # suppressed final-mass cell must not get a block count claimed for it.
+    assert "Oracle (early $3$, final $3$, of 6)" in tiger
+
+
+def test_effective_n_clause_names_only_the_columns_the_row_prints() -> None:
+    row = {"early_n": 4, "final_n": 4, "mass_n": 3, "n_seeds": 6}
+    full = make_tables._effective_n_clause(
+        [("PSRL", row, ("early_n", "final_n", "mass_n"))]
+    )
+    assert "PSRL (early $4$, final $4$, final mass $3$, of 6)" in full
+    # An arm whose final-mass cell is suppressed must not carry a
+    # final-mass block count: that would name an interval the table does
+    # not print. Positional counts could not express the difference.
+    suppressed = make_tables._effective_n_clause(
+        [("Oracle", row, ("early_n", "final_n"))]
+    )
+    assert "Oracle (early $4$, final $4$, of 6)" in suppressed
+    assert "final mass" not in suppressed
+    # Nothing below the header count -> no clause at all.
+    assert make_tables._effective_n_clause([(
+        "AIF-MP", {"early_n": 6, "final_n": 6, "mass_n": 6, "n_seeds": 6},
+        ("early_n", "final_n", "mass_n"),
+    )]) == ""
+
+
+def test_oracle_identification_cells_are_omitted_and_explained(
+    synthetic_tables: dict[str, str],
+) -> None:
+    # 5e1605c dropped Oracle from the figures' identification panels
+    # (mass, Brier, episodes-to-identify) because it plans on a one-hot at
+    # theta-star. The table's three identification columns are those same
+    # quantities, so they go too -- otherwise a table and a figure
+    # disagree about whether the quantity applies to Oracle at all.
+    tiger = synthetic_tables["scalars_factored_tiger.tex"]
+    rows = {
+        line.split("&")[0].strip(): line
+        for line in tiger.splitlines() if "&" in line
+    }
+    assert rows["Oracle"].count(make_tables.NOT_APPLICABLE_CELL) == 3
+    # Both reward columns stay: Oracle is still the reward bound.
+    assert make_tables.NOT_APPLICABLE_CELL not in (
+        rows["Oracle"].split("&")[1] + rows["Oracle"].split("&")[2]
+    )
+    # Random keeps its identification cells (passive-identification floor).
+    assert make_tables.NOT_APPLICABLE_CELL not in rows["Random"]
+    assert make_tables.NOT_APPLICABLE_CELL not in rows["AIF-MP"]
+    # ... and the omission is explained where the reader meets it.
+    caption = tiger.split(r"\caption")[1]
+    assert "identification columns are omitted for Oracle" in caption
+    assert "not an identification baseline" in caption
+    assert "Random is kept in both" in caption
 
 
 def test_timing_separates_an_absent_result_from_a_non_finite_one(
@@ -512,24 +594,50 @@ def test_pairing_prose_reports_a_mixed_verdict(tmp_path: Path) -> None:
     assert "unpaired" in pairing.split(r"\begin{tabular}")[1]
 
 
-# Values as published in the paper's Tables 1-4 and 8, transcribed from
-# sections/{evaluation,appendix}.tex. Keyed by benchmark -> planner ->
-# (early, early CI, final, final CI, final mass, mass CI, crossing
-# fraction). The identification *median* is deliberately absent: this PR
-# replaces the conditional median with a right-censored one, so it is
-# expected to differ and the change is documented in the PR body.
+# The paper's Tables 1-4 and 8, keyed by benchmark -> planner -> (early,
+# early CI, final, final CI, final mass, mass CI, crossing fraction). The
+# identification *median* is deliberately absent: this PR replaces the
+# conditional median with a right-censored one, so it is expected to
+# differ and the change is documented in the PR body.
 #
-# PROVENANCE. Both tables below were transcribed by this repo's commit
-# c0d2b65 ("Add tests/test_report.py, including the drift detector") from
-# the paper as it stood then, against the `output/` tree recorded in
-# dvc.lock at that commit. That pin is what makes a red test here
-# readable: it says the paper's numbers and the current `output/` have
-# parted company, and the transcription commit tells you which side
-# moved. PR #13's per-outer-seed planner RNG fix reruns the tree-search
-# arms, so it is expected to turn these red -- the paper is then stale,
-# not the emitter, and the fix is to regenerate
-# tests/golden/slice_*.json, update these literals and the paper
-# together, and name the producing run in the commit message.
+# PROVENANCE. Every cell here was transcribed from the printed
+# sections/{evaluation,appendix}.tex by this repo's commit c0d2b65 ("Add
+# tests/test_report.py, including the drift detector"), against the
+# `output/` tree recorded in dvc.lock at that commit -- EXCEPT the
+# fourteen Multi-Door Tiger early/final cells (seven arms times two
+# columns), which this commit recomputed (see (a) below). That pin is
+# what makes a red test here
+# readable: it says the paper's numbers and the results have parted
+# company, and the transcription commit tells you which side moved.
+#
+# A cell can go stale for two unrelated reasons, and a red test has to be
+# read differently in each case:
+#
+#   (a) the REPORTING PROTOCOL was corrected, so the number the emitter
+#       computes is right and the paper's is wrong. The results on disk
+#       did not move. The only instance is Multi-Door Tiger's early and
+#       final columns, marked below: the windows were (3, 3) of 5
+#       episodes and so shared episode 3 between them, and this commit
+#       corrected them to a disjoint (2, 2) in params.yaml
+#       `report.windows`. Those numbers are therefore the recomputed
+#       ones and do not match the printed Table 3 until the paper is
+#       edited to match -- so this dict is deliberately AHEAD of the
+#       paper for those cells, and green here is not evidence that
+#       Table 3 is current. No rerun is involved; `dvc repro tables`
+#       re-emits from the same JSONs. Nothing else moved, Multi-Door
+#       Tiger's own mass and crossing-fraction cells included: the
+#       window change cannot reach a final-episode or whole-run
+#       quantity.
+#
+#   (b) the RESULTS moved, so the paper is stale against a rerun. PR
+#       #13's per-outer-seed planner RNG fix reruns the tree-search arms
+#       and is expected to turn several of these red that way. The fix
+#       is then to regenerate tests/golden/slice_*.json, update these
+#       literals and the paper together, and name the producing run in
+#       the commit message.
+#
+# Tell them apart by whether the run JSONs moved: (a) leaves
+# tests/golden/slice_*.json byte-identical, (b) does not.
 PUBLISHED_SCALARS = {
     "door_code": {
         "aif": (0.47, 0.09, 0.80, 0.12, 0.87, 0.06, 0.88),
@@ -551,14 +659,21 @@ PUBLISHED_SCALARS = {
         "belief_q": (-0.11, 0.03, -0.05, 0.03, 0.59, 0.06, 0.32),
         "pomcp": (0.00, 0.00, 0.00, 0.00, 0.50, 0.06, 0.22),
     },
+    # The early and final pairs here are case (a): recomputed under the
+    # corrected disjoint (2, 2) windows, ahead of the printed Table 3.
+    # The (3, 3) values they replace, for the paper diff, were
+    # aif (0.72, 0.17, 1.00, 0.01), psrl (-3.83, 0.89, -0.06, 0.35),
+    # bamcp/ids (0.21, 0.28, 0.97, 0.04), boss (-3.73, 0.82, 0.91, 0.07),
+    # factored_bamcp (0.21, 0.19, 0.98, 0.02), vbp (-0.02, 0.23, 0.34,
+    # 0.08). The mass and crossing-fraction cells are unchanged.
     "factored_tiger": {
-        "aif": (0.72, 0.17, 1.00, 0.01, 0.97, 0.02, 0.99),
-        "psrl": (-3.83, 0.89, -0.06, 0.35, 0.94, 0.03, 0.88),
-        "bamcp": (0.21, 0.28, 0.97, 0.04, 0.99, 0.01, 0.99),
-        "boss": (-3.73, 0.82, 0.91, 0.07, 1.00, 0.00, 1.00),
-        "ids": (0.21, 0.28, 0.97, 0.04, 0.99, 0.01, 0.99),
-        "factored_bamcp": (0.21, 0.19, 0.98, 0.02, 1.00, 0.00, 1.00),
-        "vbp": (-0.02, 0.23, 0.34, 0.08, 0.20, 0.06, 0.10),
+        "aif": (0.59, 0.26, 1.00, 0.01, 0.97, 0.02, 0.99),
+        "psrl": (-5.42, 1.25, 0.24, 0.33, 0.94, 0.03, 0.88),
+        "bamcp": (-0.16, 0.42, 0.98, 0.03, 0.99, 0.01, 0.99),
+        "boss": (-6.10, 1.23, 0.87, 0.11, 1.00, 0.00, 1.00),
+        "ids": (-0.16, 0.42, 0.98, 0.03, 0.99, 0.01, 0.99),
+        "factored_bamcp": (-0.16, 0.29, 1.00, 0.00, 1.00, 0.00, 1.00),
+        "vbp": (-0.21, 0.34, 0.33, 0.10, 0.20, 0.06, 0.10),
     },
     "rock_sample": {
         "aif": (0.55, 0.08, 0.63, 0.10, 1.00, 0.00, 1.00),
@@ -577,7 +692,10 @@ PUBLISHED_SCALARS = {
 _DISPLAY_TOL = 6e-3
 
 # Table 7, seconds per decision. Same provenance and same staleness
-# reading as PUBLISHED_SCALARS above.
+# reading as PUBLISHED_SCALARS above, except that case (a) cannot reach
+# these: a per-decision time sums over every decision of the run, so no
+# early/final window enters it. Every cell here is still the transcribed
+# published value, so a red test in this table is case (b).
 PUBLISHED_TIMING = {
     "door_code": {
         "aif": 0.04, "vbp": 0.05, "psrl": 0.06, "oracle": 0.06,

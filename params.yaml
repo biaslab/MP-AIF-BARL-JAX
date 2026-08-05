@@ -14,17 +14,26 @@ plot:
 # DVC stage declares `report.windows`) instead of a literal that can
 # drift from the paper with nothing able to detect it.
 #
-# n_early + n_final > runner.n_episodes means the two windows overlap,
-# so the early/final contrast is partly the same episodes. factored_tiger
-# is in that state (3 + 3 > 5, one shared episode) and it is the protocol
-# the paper published: make_tables.py warns on stderr and discloses the
-# overlap in the caption rather than silently rescoping the windows.
+# n_early + n_final > runner.n_episodes means the two windows overlap, so
+# the contrast is partly computed on the same episodes instead of being a
+# before/after-learning contrast. Every pair below is disjoint, and
+# make_tables.py warns on stderr and discloses the overlap in the caption
+# should a future n_episodes change make one of them overlap.
+#
+# factored_tiger was (3, 3) of 5 episodes, which shared episode 3 between
+# the windows -- a third of each. Corrected to (2, 2), leaving episode 3
+# as a gap, which the other three benchmarks already have. Measured from
+# the same runs, the overlap understated the early-to-final improvement
+# for every arm (AIF-MP +0.27 -> +0.41, PSRL +3.77 -> +5.66, BOSS
+# +4.64 -> +6.97) without changing the method ordering. This moved the
+# published early/final cells of Table 3; see PUBLISHED_SCALARS in
+# tests/test_report.py.
 report:
   windows:
-    door_code:          { n_early: 5, n_final: 5 }  # of runner.n_episodes 25
-    minigrid_door_code: { n_early: 5, n_final: 3 }  # of 10
-    factored_tiger:     { n_early: 3, n_final: 3 }  # of 5 -- 1 episode shared
-    rock_sample:        { n_early: 5, n_final: 3 }  # of 10
+    door_code:          { n_early: 5, n_final: 5 }  # of runner.n_episodes 25, gap 15
+    minigrid_door_code: { n_early: 5, n_final: 3 }  # of 10, gap 2
+    factored_tiger:     { n_early: 2, n_final: 2 }  # of 5, gap 1
+    rock_sample:        { n_early: 5, n_final: 3 }  # of 10, gap 2
 
 env:
   K: 6              # number of doors / symbols  [reduced 8→6 after K=8 OOM'd CPU and exceeded GPU wallclock]
