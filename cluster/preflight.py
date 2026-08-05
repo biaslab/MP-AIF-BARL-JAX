@@ -105,6 +105,20 @@ DEFERRED: dict[str, str] = {
         "from profiling (8.07 h -> 8.18 h) instead. Runnable by hand via "
         "`dvc repro rock_sample_depth_ids` if budget frees up."
     ),
+    # The other direction from rock_sample_depth_ids: too cheap to be worth a
+    # template, not too expensive to run. Both stages are ~11 min single-core
+    # combined at the shipped n_seeds=25 (measured: ~21 s/seed door_code,
+    # ~5 s/seed factored_tiger, all four arms), i.e. ~0.5 SBU if a genoa
+    # template existed. Raising n_seeds to 800 — what the episode-0 value
+    # slice needs for 2 sigma — is ~5.8 h local / ~15 SBU, still small enough
+    # that a template only buys wall-clock. Run both with
+    # `dvc repro exact_reference_door_code exact_reference_factored_tiger`.
+    "exact_reference_door_code": (
+        "~0.5 SBU; local-only by design. See the shared note above."
+    ),
+    "exact_reference_factored_tiger": (
+        "~0.5 SBU; local-only by design. See the shared note above."
+    ),
 }
 
 # Keys in the maps above must name a real dvc.yaml stage, or a typo
