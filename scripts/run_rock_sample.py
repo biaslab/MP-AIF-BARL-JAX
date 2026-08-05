@@ -7,8 +7,9 @@ Per-episode metric arrays plus mean / 5th / 95th percentile curves are
 written as JSON.
 
 Wired planners: AIF, VBP, PSRL, BAMCP, BOSS, Factored BA-POMCP, Oracle,
-Random. BeliefQ is deferred (its belief feature is door-code-specific
-and needs a separate env-agnostic redesign).
+Persistent-Oracle (AIF inner solve, plus a `_vbp` diagnostic), Random.
+BeliefQ is deferred (its belief feature is door-code-specific and needs a
+separate env-agnostic redesign).
 
 Example:
 
@@ -33,6 +34,7 @@ from learningpomdp.planning.bamcp_planner import BAMCPPlanner
 from learningpomdp.planning.boss_planner import BOSSPlanner
 from learningpomdp.planning.ids_planner import IDSPlanner
 from learningpomdp.planning.oracle_planner import OraclePlanner
+from learningpomdp.planning.persistent_oracle_planner import PersistentOraclePlanner
 from learningpomdp.planning.psrl_planner import PSRLPlanner
 from learningpomdp.planning.random_planner import RandomPlanner
 from learningpomdp.planning.vbp_planner import VBPPlanner
@@ -68,6 +70,18 @@ def _make_vbp(iterations, damping, seed_index):
 
 def _make_oracle(iterations, damping, seed_index):
     return OraclePlanner(VBPPlanner(n_iterations=iterations, damping=damping))
+
+
+def _make_persistent_oracle(iterations, damping, seed_index):
+    return PersistentOraclePlanner(
+        AIFPlanner(n_iterations=iterations, damping=damping)
+    )
+
+
+def _make_persistent_oracle_vbp(iterations, damping, seed_index):
+    return PersistentOraclePlanner(
+        VBPPlanner(n_iterations=iterations, damping=damping)
+    )
 
 
 def _make_random(seed_index):
@@ -151,6 +165,16 @@ def _build_planner_factory(args):
         return partial(_make_vbp, args.planner_iterations, args.planner_damping)
     if args.planner == "oracle":
         return partial(_make_oracle, args.planner_iterations, args.planner_damping)
+    if args.planner == "persistent_oracle":
+        return partial(
+            _make_persistent_oracle,
+            args.planner_iterations, args.planner_damping,
+        )
+    if args.planner == "persistent_oracle_vbp":
+        return partial(
+            _make_persistent_oracle_vbp,
+            args.planner_iterations, args.planner_damping,
+        )
     if args.planner == "random":
         return _make_random
     if args.planner == "psrl":
@@ -195,7 +219,8 @@ def main() -> None:
         "--planner",
         choices=[
             "aif", "vbp", "psrl", "bamcp", "boss", "factored_bamcp",
-            "ids", "oracle", "random",
+            "ids", "oracle", "persistent_oracle", "persistent_oracle_vbp",
+            "random",
         ],
         required=True,
     )
