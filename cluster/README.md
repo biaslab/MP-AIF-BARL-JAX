@@ -98,6 +98,33 @@ The `rock_sample_kscaling` script adds an outer loop over
 `rock_sample.k_sweep`, so it submits `len(k_sweep) × len(planners)`
 arrays into `output/rock_sample_kscaling/K<K>/shards/`.
 
+## Calibration pilot (price the slate before running it)
+
+```bash
+bash cluster/submit_pilot.sh                       # ~140 SBU, 17 jobs
+uv run python scripts/price_slate.py \
+    --results-dir output/_pilot --results-dir output
+```
+
+One reduced-scale shard per (benchmark, planner) cell, submitted through the
+real job templates so the timings are in the right units, then
+`scripts/price_slate.py` turns them into a slate total in SBU. Cells the
+pilot skips as immaterial fall back to the older run — hence the second
+`--results-dir`; without it they would drop out of the total rather than be
+priced.
+
+It reduces SEEDS, never EPISODES, and writes to `output/_pilot/` rather than
+`output/<stage>/`, via the `OUT_DIR` / `SEEDS_OVERRIDE` optional env pair the
+eight canonical job templates now honour. `submit_pilot.sh` documents why
+both of those matter, and queues no aggregate jobs on purpose: an aggregated
+JSON under `output/<stage>/` is what every `submit_*.sh` checks to decide a
+planner is already done.
+
+`sacct -j <ids> --format=JobName%30,Elapsed,AllocCPUS,State` gives the
+billed elapsed time. Comparing it against the summed `planning_time_s` in
+the pilot JSONs is what replaces the model's one remaining guess, its
+per-shard startup allowance.
+
 ## Aggregate
 
 Aggregation is normally chained automatically via SLURM dependencies
@@ -256,6 +283,7 @@ cluster/
   job_cpu_aif_timing.sh              # matched-hardware AIF timing anchor
   submit_cpu_aif_timing.sh
   submit_all.sh                      # everything (GPU + CPU + ablations)
+  submit_pilot.sh                    # calibration pilot -> scripts/price_slate.py
   preflight.py                       # stage-coverage gate for submit_all
   job_aggregate.sh                   # SBATCH wrapper, chained via afterany
   aggregate_all.sh                   # manual GPU aggregation fallback
