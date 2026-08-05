@@ -298,6 +298,14 @@ def run_block(
     else:
         q_static = jnp.asarray(initial_q_static, dtype=jnp.float32)
 
+    # Block-level planner setup, called once before the episode loop —
+    # distinct from prepare_episode, which fires per episode. BAMCP/BOSS
+    # reset their rollout Q-hat here: it is learned across the episodes of
+    # one block (theta_true pinned) and must not survive into the next
+    # block (theta_true redrawn). Planners without the hook are untouched.
+    if hasattr(planner, "prepare_block"):
+        planner.prepare_block(q_static, rng)
+
     episodes: list[EpisodeResult] = []
     for ep_idx in range(n_episodes):
         video_path = (
