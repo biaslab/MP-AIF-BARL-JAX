@@ -3,7 +3,7 @@
 #SBATCH --partition=genoa
 #SBATCH --cpus-per-task=21
 #SBATCH --mem=36G
-# 14h, mirroring job_cpu_rock_sample.sh. Pre-sized for the depth change.
+# 14h, mirroring job_cpu_rock_sample.sh, for the matched-depth change.
 # Worst cell is K=4 IDS at ~8.2h (from
 # output/rock_sample_kscaling/K4/ids.json); K=2 and K=3 are under 0.3h.
 # Planning time only, so a lower bound.

@@ -3,7 +3,7 @@
 #SBATCH --partition=genoa
 #SBATCH --cpus-per-task=21
 #SBATCH --mem=36G
-# 14h. Pre-sized for the tree-search PR's depth change. Worst shard is
+# 14h, for the matched-depth change now in params.yaml. Worst shard is
 # IDS at ~8.2h (from output/rock_sample/ids.json per-seed
 # planning_time_s, 5 seeds/shard over workers=4); the old 10h left only
 # 18% margin and IDS is the one arm with no slack. IDS is dominated by

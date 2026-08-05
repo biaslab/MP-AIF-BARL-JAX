@@ -14,7 +14,9 @@ than from a hand-maintained list:
 2. Each partition that slate needs has a submit script. The GPU/CPU
    split is structural — `submit_<stage>.sh` covers the JAX planners and
    `submit_cpu_<stage>.sh` the BA-RL slate — so a stage running both
-   needs *both*. Accepting either one lets a whole slate go unrun.
+   needs *both*. Accepting either one lets a whole slate go unrun. The
+   exception is a stage submitted as a rider inside a sibling stage's
+   script (see COVERED_BY), which is verified against that script.
 3. `submit_all.sh` actually calls each of those scripts, checked against
    the file with comments stripped so a commented-out call cannot
    satisfy it.
@@ -26,8 +28,9 @@ Every check fails closed. A slate naming a planner this file does not
 know is a hard problem, not an empty requirement set: unknown names used
 to skip checks 2-4 entirely and report a genuinely unwired stage as ok.
 For the same reason the run-stage list is floored at the canonical
-benchmarks, and every LOCAL_ONLY / PENDING / DEFERRED key must name a
-real stage — a typo there silently exempts the stage it meant to name.
+benchmarks, and every LOCAL_ONLY / COVERED_BY / PENDING / DEFERRED key
+must name a real stage — a typo there silently exempts the stage it
+meant to name.
 
 Run standalone, or let `submit_all.sh` call it before it submits
 anything:
@@ -65,19 +68,31 @@ CANONICAL_STAGES = frozenset({
     "factored_tiger",
 })
 
+# Stages submitted as a rider inside a *sibling* stage's submit script,
+# mapped to that script. The `submit_<stage>.sh` naming convention is how
+# rules 2-3 locate a stage's script, so a stage submitted under another
+# name reads as MISSING even though it does run.
+#
+# Declaring it here does not exempt it — the coverage is verified: the
+# named script must exist, must export `STAGE=<stage>` (so it genuinely
+# submits this stage rather than merely mentioning it in a comment), and
+# must itself be called by submit_all.sh.
+COVERED_BY: dict[str, str] = {
+    # One extra AIF cell at Katt-2019's listen_cost, submitted at the end
+    # of the preference sweep's script into its own output directory. Its
+    # figure is the preference one (--listen-cost-json), not its own.
+    "factored_tiger_listen_cost": "submit_factored_tiger_preference.sh",
+}
+
 # Gaps that are known and already owned, reported as warnings rather than
 # hard failures so an overnight submit is not blocked by in-flight work.
 # This covers *every* finding for the stage, not just "no scripts at all":
 # the moment an owner lands one of a required pair, a per-stage check
 # would otherwise flip from warning to blocker mid-flight.
 # Delete an entry the moment its owner lands — a stage left here is a
-# stage submit_all will not run.
-PENDING: dict[str, str] = {
-    # Removable during the final wiring pass: the item-3 sweeps PR lands
-    # the door_code_preference submit scripts, but this branch merges
-    # last, so those files are not visible from here yet.
-    "door_code_preference": "submit scripts land in the item-3 sweeps PR",
-}
+# stage submit_all will not run. Empty is the steady state; the sole
+# entry (door_code_preference) was cleared when the sweeps PR landed.
+PENDING: dict[str, str] = {}
 
 # Stages deliberately excluded from the cluster slate on cost grounds, with
 # the reason. Distinct from PENDING: these are NOT waiting on anyone, and
@@ -92,25 +107,20 @@ DEFERRED: dict[str, str] = {
     ),
 }
 
-# Keys in the three maps above must name a real dvc.yaml stage, or a typo
-# silently exempts the stage it meant to name. The exception is a stage
-# whose dvc.yaml entry lands in another in-flight PR: this branch merges
-# last, so such a name is a legitimate forward reference here and resolves
-# at merge time. Every entry states which PR resolves it, and this map
-# empties during the final wiring pass.
-FORWARD_REFS: dict[str, str] = {
-    "rock_sample_depth_ids": (
-        "dvc.yaml stage lands in the rock_sample matched-depth PR; "
-        "deferred on cost the moment it exists"
-    ),
-}
+# Keys in the maps above must name a real dvc.yaml stage, or a typo
+# silently exempts the stage it meant to name. The one escape hatch is a
+# stage whose dvc.yaml entry lands in another in-flight PR: such a name is
+# a legitimate forward reference until that PR merges. Every entry states
+# which PR resolves it, and empty is the steady state — the sole entry
+# (rock_sample_depth_ids) was cleared when the matched-depth PR landed.
+FORWARD_REFS: dict[str, str] = {}
 
 # Which partition each planner runs on. `submit_*.sh` iterates the JAX
 # planners on gpu_a100; `submit_cpu_*.sh` iterates the NumPy/Numba slate
 # on genoa. See cluster/README.md.
 GPU_PLANNERS = {
     "aif", "vbp", "psrl", "oracle",
-    "persistent_oracle", "persistent_oracle_aif",
+    "persistent_oracle", "persistent_oracle_vbp",
 }
 CPU_PLANNERS = {
     "belief_q", "boss", "bamcp", "pomcp", "ids", "factored_bamcp",
@@ -168,7 +178,7 @@ def planner_slate(body: dict) -> set[str]:
 
 
 def map_key_problems(stages: dict) -> tuple[list[str], list[str]]:
-    """Validate LOCAL_ONLY / PENDING / DEFERRED keys against dvc.yaml.
+    """Validate the exemption-map keys against dvc.yaml.
 
     Returns (problems, forward-reference notes). A key that names no
     stage is a typo, and a typo is worse than useless: the misspelled
@@ -180,6 +190,7 @@ def map_key_problems(stages: dict) -> tuple[list[str], list[str]]:
     forwards: list[str] = []
     for label, keys in (
         ("LOCAL_ONLY", LOCAL_ONLY),
+        ("COVERED_BY", COVERED_BY),
         ("PENDING", PENDING),
         ("DEFERRED", DEFERRED),
     ):
@@ -226,6 +237,48 @@ def required_partitions(slate: set[str]) -> set[str]:
     return need
 
 
+def plot_findings(stage: str, submit_all: str) -> list[str]:
+    """Rule 4: an enabled stage with a plot script must get a plot job, or
+    it produces shards and an aggregate but no figure."""
+    if not (REPO / "scripts" / f"plot_{stage}.py").exists():
+        return []
+    if re.search(rf"\b{re.escape(stage)}\b", submit_all):
+        return []
+    return [
+        f"NOPLOT   {stage}  — scripts/plot_{stage}.py exists but "
+        f"submit_all.sh submits no plot job for it"
+    ]
+
+
+def covered_findings(stage: str, submit_all: str) -> list[str]:
+    """Verify a COVERED_BY declaration instead of trusting it.
+
+    A declaration that is merely believed is the same fail-open hole as an
+    unclassified planner: the stage skips rules 2-3 and reports ok. So the
+    covering script has to exist, has to export this stage's name to
+    job_aggregate.sh, and has to be reachable from submit_all.sh.
+    """
+    name = COVERED_BY[stage]
+    script = CLUSTER / name
+    if not script.exists():
+        return [
+            f"MISSING  {stage}  — declared covered by {name}, which does "
+            f"not exist"
+        ]
+    body = _strip_comments(script.read_text())
+    if not re.search(rf"STAGE={re.escape(stage)}\b", body):
+        return [
+            f"UNCOVERED {stage}  — {name} never exports STAGE={stage}, so "
+            f"it does not submit this stage (comments do not count)"
+        ]
+    if not re.search(rf"\b{re.escape(name)}\b", submit_all):
+        return [
+            f"UNWIRED  {stage}  — covered by {name}, but submit_all.sh "
+            f"never calls it"
+        ]
+    return []
+
+
 def main() -> int:
     stages = load_stages()
     submit_all_raw = (CLUSTER / "submit_all.sh").read_text()
@@ -251,6 +304,20 @@ def main() -> int:
         if stage in DEFERRED:
             deferred.append(stage)
             continue
+
+        if stage in COVERED_BY:
+            findings = (
+                covered_findings(stage, submit_all)
+                + plot_findings(stage, submit_all)
+            )
+            if not findings:
+                ok.append(f"ok       {stage}  (via {COVERED_BY[stage]})")
+            elif stage in PENDING:
+                pending.extend((stage, f) for f in findings)
+            else:
+                problems.extend(findings)
+            continue
+
         slate = planner_slate(stages[stage])
         scripts = {
             "gpu": CLUSTER / f"submit_{stage}.sh",
@@ -289,13 +356,7 @@ def main() -> int:
                         f"submit_all.sh never calls it"
                     )
 
-            # Rule 4: an enabled stage with a plot script must get a plot job.
-            if (REPO / "scripts" / f"plot_{stage}.py").exists():
-                if not re.search(rf"\b{re.escape(stage)}\b", submit_all):
-                    findings.append(
-                        f"NOPLOT   {stage}  — scripts/plot_{stage}.py exists but "
-                        f"submit_all.sh submits no plot job for it"
-                    )
+            findings.extend(plot_findings(stage, submit_all))
 
         # Findings are per-stage, so no substring scan over other stages'
         # problems: `stage in problem_text` matched any stage whose name is

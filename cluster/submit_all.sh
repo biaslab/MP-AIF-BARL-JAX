@@ -18,12 +18,26 @@ uv run python cluster/preflight.py
 
 ENVS=(door_code minigrid_door_code rock_sample rock_sample_kscaling factored_tiger)
 
-# Ablation stages: no GPU/CPU pairing and no plot fan-in, so they are
-# submitted standalone. Each entry is "<stage> <submit script>"; skipped
-# with a warning if the script is absent, since preflight already
-# distinguishes a declared-pending gap from a real one.
+# Ablation stages: one partition each, so no GPU/CPU pairing. Entries are
+# "<stage> <submit script> [reference env]"; skipped with a warning if the
+# script is absent, since preflight already distinguishes a declared-pending
+# gap from a real one.
+#
+# The third field names a canonical env whose aggregates the ablation's
+# *figure* also needs. The preference plots draw the canonical baselines as
+# reference levels and hard-fail on a missing output/<env>/<planner>.json,
+# so on a from-scratch run their plot job has to wait for that env's
+# aggregates as well as its own — chaining on the ablation alone would fire
+# the plot before the reference exists. The depth/rollout/simscaling
+# figures read only their own directory and need no reference.
 ABLATIONS=(
-    "door_code_simscaling cluster/submit_cpu_door_code_simscaling.sh"
+    "door_code_simscaling      cluster/submit_cpu_door_code_simscaling.sh"
+    "door_code_depth           cluster/submit_cpu_door_code_depth.sh"
+    "door_code_rollout         cluster/submit_cpu_door_code_rollout.sh"
+    "rock_sample_depth         cluster/submit_cpu_rock_sample_depth.sh"
+    "door_code_preference      cluster/submit_door_code_preference.sh       door_code"
+    "rock_sample_preference    cluster/submit_rock_sample_preference.sh     rock_sample"
+    "factored_tiger_preference cluster/submit_factored_tiger_preference.sh  factored_tiger"
 )
 
 JID_DIR="$(mktemp -d)"
@@ -84,7 +98,7 @@ done
 echo ""
 echo "=== Submitting ablation stages ==="
 for entry in "${ABLATIONS[@]}"; do
-    read -r stage script <<<"$entry"
+    read -r stage script refenv <<<"$entry"
     if [ ! -f "$script" ]; then
         echo "  SKIP ${stage}: ${script} not present" >&2
         continue
@@ -104,6 +118,14 @@ for entry in "${ABLATIONS[@]}"; do
     # reason collect() carries it.
     ajids="$(grep -oE "aggregate [0-9]+" "$tmp" | awk '{print $2}' | paste -sd, - || true)"
     rm -f "$tmp"
+    # Fold in the reference env's aggregates for the figures that read it.
+    if [ -n "${refenv:-}" ]; then
+        rjids="$(paste -sd, "$JID_DIR/${refenv}.jids" 2>/dev/null || true)"
+        if [ -n "$rjids" ]; then
+            ajids="${ajids:+${ajids},}${rjids}"
+            echo "  ${stage}: + ${refenv} aggregates ${rjids} (reference levels)"
+        fi
+    fi
     # Chain the ablation's own figure, so an enabled sweep does not
     # produce shards and an aggregate but never a plot.
     if [ -f "scripts/plot_${stage}.py" ]; then

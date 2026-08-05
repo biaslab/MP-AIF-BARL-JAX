@@ -49,6 +49,7 @@ def _synthetic_tree(tmp_path, monkeypatch, *, stages, scripts, submit_all) -> No
     monkeypatch.setattr(pf, "load_stages", lambda: stages)
     monkeypatch.setattr(pf, "CANONICAL_STAGES", frozenset())
     monkeypatch.setattr(pf, "LOCAL_ONLY", set())
+    monkeypatch.setattr(pf, "COVERED_BY", {})
     monkeypatch.setattr(pf, "PENDING", {})
     monkeypatch.setattr(pf, "DEFERRED", {})
 
@@ -134,6 +135,11 @@ def test_deferred_is_not_pending(monkeypatch, capsys) -> None:
     """
     assert not set(pf.DEFERRED) & set(pf.PENDING), (
         "a stage cannot be both awaiting wiring and deliberately unwired"
+    )
+    # DEFERRED is checked first, so a stage in both would silently take the
+    # deferral path and its coverage claim would never be verified.
+    assert not set(pf.DEFERRED) & set(pf.COVERED_BY), (
+        "a stage cannot be both deliberately unwired and covered by a sibling"
     )
     # Every deferral states its cost, so the decision can be revisited
     # with numbers rather than re-derived from scratch.
@@ -229,7 +235,10 @@ def test_forward_refs_are_narrow_and_loud(capsys) -> None:
     """The one escape hatch from the key check: a stage whose dvc.yaml
     entry lands in another in-flight PR. Each entry must be in use, must
     still be unresolved, and must be printed."""
-    used = set(pf.LOCAL_ONLY) | set(pf.PENDING) | set(pf.DEFERRED)
+    used = (
+        set(pf.LOCAL_ONLY) | set(pf.COVERED_BY)
+        | set(pf.PENDING) | set(pf.DEFERRED)
+    )
     assert set(pf.FORWARD_REFS) <= used, "forward ref exempts nothing"
 
     landed = set(pf.FORWARD_REFS) & set(pf.load_stages())
@@ -242,6 +251,65 @@ def test_forward_refs_are_narrow_and_loud(capsys) -> None:
     out = capsys.readouterr().out
     for key in pf.FORWARD_REFS:
         assert f"FORWARD  {key}" in out
+
+
+@pytest.mark.parametrize(
+    "cover_body, cover_name, expected",
+    [
+        # The declared script is not there at all.
+        (None, "submit_sibling.sh", "MISSING  ghost"),
+        # Present and called, but it does not submit this stage — the
+        # failure a declaration-only exemption would wave through.
+        ("sbatch --export=ALL,STAGE=other cluster/job_aggregate.sh\n",
+         "submit_sibling.sh", "UNCOVERED ghost"),
+        # Names the stage in a comment only.
+        ("# STAGE=ghost is submitted here one day\n",
+         "submit_sibling.sh", "UNCOVERED ghost"),
+        # Submits the stage, but submit_all.sh never runs it.
+        ("sbatch --export=ALL,STAGE=ghost cluster/job_aggregate.sh\n",
+         "submit_orphan.sh", "UNWIRED  ghost"),
+    ],
+)
+def test_covered_by_is_verified_not_trusted(
+    tmp_path, monkeypatch, capsys, cover_body, cover_name, expected,
+) -> None:
+    """COVERED_BY exempts a stage from the `submit_<stage>.sh` naming
+    convention, so it is the one place a stage can claim coverage it does
+    not have. Each way that claim can be false must fail the gate — an
+    exemption taken on trust is the same fail-open hole as an unclassified
+    planner, and here it hides a stage that never gets submitted."""
+    _synthetic_tree(
+        tmp_path, monkeypatch,
+        stages={"ghost": {"cmd": "uv run python s.py --planner aif"}},
+        scripts=[],
+        submit_all="bash cluster/submit_sibling.sh\n",
+    )
+    if cover_body is not None:
+        (tmp_path / "cluster" / cover_name).write_text(cover_body)
+    monkeypatch.setattr(pf, "COVERED_BY", {"ghost": cover_name})
+
+    assert pf.main() == 1
+    out = capsys.readouterr().out
+    assert expected in out
+    assert "ok       ghost" not in out
+
+
+def test_covered_by_accepts_a_real_rider(tmp_path, monkeypatch, capsys) -> None:
+    """The positive path: a stage genuinely submitted by a sibling's script
+    passes, and says which script covers it."""
+    _synthetic_tree(
+        tmp_path, monkeypatch,
+        stages={"ghost": {"cmd": "uv run python s.py --planner aif"}},
+        scripts=[],
+        submit_all="bash cluster/submit_sibling.sh\n",
+    )
+    (tmp_path / "cluster" / "submit_sibling.sh").write_text(
+        "sbatch --export=ALL,STAGE=ghost cluster/job_aggregate.sh\n"
+    )
+    monkeypatch.setattr(pf, "COVERED_BY", {"ghost": "submit_sibling.sh"})
+
+    assert pf.main() == 0
+    assert "ok       ghost  (via submit_sibling.sh)" in capsys.readouterr().out
 
 
 def test_pending_softens_a_partially_landed_script_pair(

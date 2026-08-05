@@ -3,9 +3,8 @@
 #SBATCH --partition=genoa
 #SBATCH --cpus-per-task=3
 #SBATCH --mem=4G
-# 01:30:00, raised from 00:45:00. Pre-sized for bamcp_depth =
-# runner.horizon (15 -> 25, x1.67), which lands in the tree-search PR;
-# until that merges these limits are simply generous. Projected worst
+# 01:30:00, raised from 00:45:00 for bamcp_depth = runner.horizon
+# (15 -> 25, x1.67), now matched in params.yaml. Projected worst
 # shard 0.50h -> 0.84h, crossing the old 0.75h limit for BAMCP, BOSS and
 # IDS (POMCP sat at 0.73h). Projected from output/minigrid_door_code/
 # *.json per-seed planning_time_s at 1 seed/shard; planning time only, so
