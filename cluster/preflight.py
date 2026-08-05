@@ -119,6 +119,19 @@ DEFERRED: dict[str, str] = {
     "exact_reference_factored_tiger": (
         "~0.5 SBU; local-only by design. See the shared note above."
     ),
+    # Deferred on consumer grounds, not cost: <=44 SBU worst case (10 genoa
+    # tasks x 2 cores x the 2 h cap), and probably far less. Nothing in the
+    # repo reads output/aif_cpu_timing/aif.json — no stage deps on it, and
+    # the only seconds-per-decision conversion is in plot_door_code.py,
+    # which reads output/door_code/. The table emitter that was meant to
+    # consume it does not, so submitting this buys a file no figure or table
+    # opens. Wire it (submit_cpu_aif_timing.sh is written and works) the
+    # moment a consumer lands; until then `dvc repro aif_cpu_timing` covers
+    # anyone who wants the number by hand.
+    "aif_cpu_timing": (
+        "<=44 SBU, but nothing reads output/aif_cpu_timing/aif.json yet. "
+        "See the note above; flip this the moment a consumer lands."
+    ),
 }
 
 # Keys in the maps above must name a real dvc.yaml stage, or a typo

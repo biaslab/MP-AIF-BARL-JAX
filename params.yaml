@@ -269,6 +269,53 @@ door_code_preference:
   failure_logits: [-1, -2, -4, -8]
   n_seeds: 25
 
+# AIF-MP convergence sensitivity report on door_code — AIF only (the
+# axis is the message-passing fixed-point iteration, which the
+# sample-based baselines do not have). Sweeps the two knobs of the damped
+# channel iteration, planner.iterations x planner.damping, which the
+# canonical config pins at (70, 0.9) with no stopping criterion.
+#
+# This is a SENSITIVITY REPORT, not a hyperparameter search. No cell is
+# selected from it and the canonical (70, 0.9) cell is reproduced inside
+# the grid at reduced seed count, same convention as
+# door_code_simscaling; the appendix's "no per-environment
+# hyperparameter search was performed" still holds. The point is to show
+# what does and does not move when the iteration count and damping move,
+# because the fixed 70 iterations are not justified by a convergence
+# criterion anywhere.
+#
+# iterations_sweep brackets the canonical 70 on both sides (10 -> 140).
+# damping_sweep brackets the canonical 0.9. Note the direction: the update
+# is damped = (1-alpha)*log_old + alpha*log_new, so alpha is the weight on
+# the NEW channel — 0.5 is the heaviest damping in the sweep (an equal
+# geometric blend of old and new) and 0.99 is the lightest (nearly
+# undamped, alpha=1 being no damping at all).
+aif_convergence:
+  iterations_sweep: [10, 20, 40, 70, 140]
+  damping_sweep: [0.5, 0.7, 0.9, 0.99]
+  n_seeds: 25
+
+# Matched-hardware timing anchor. The compute table runs the
+# message-passing planners on an A100 and the sample-based ones on EPYC
+# cores, so its wall-clock numbers are not comparable. This stage runs
+# canonical-config AIF on the CPU partition through .venv-cpu, giving the
+# table an AIF column measured on the same hardware family as the
+# tree-search baselines.
+#
+# Seeds and episodes are reduced on purpose: the stage measures SECONDS
+# PER DECISION (per_episode.planning_time_s / n_steps, median), which is
+# shape-determined and independent of how many blocks are run. Its
+# returns are NOT a result — do not read them as one; the canonical
+# door_code stage owns returns.
+#
+# NOTHING READS THIS STAGE'S JSON YET. The seconds-per-decision division
+# above is a description of what a consumer must do, not of code that
+# exists: no stage deps on output/aif_cpu_timing/aif.json and the only
+# `/ n_steps` conversion in the repo is in plot_door_code.py, which reads
+# output/door_code/. Land the consumer before paying for the run.
+aif_cpu_timing:
+  n_seeds: 10
+  n_episodes: 5
 # Goal-prior preference ablation on RockSample — AIF only, same reason as
 # door_code_preference: BAMCP/Factored-BAMCP/BOSS/IDS/Random ignore C and
 # plan on the env reward table, while PSRL and Oracle do read C (both
@@ -494,6 +541,7 @@ cluster:
   rock_sample: { n_shards: 2 }           # 50 seeds / 25 per shard (+ workers=4)
   rock_sample_kscaling: { n_shards: 2 }  # 25 seeds/shard × 3 K per planner; K=4 AIF needed split to fit 16h GPU wallclock
   factored_tiger: { n_shards: 1 }        # 100 seeds, workers=4 handles parallelism
+  aif_convergence: { n_shards: 5 }       # 25 seeds / 5 per shard, per (iterations, damping) cell
 
   # Goal-prior preference sweeps. AIF is the only planner in these
   # stages and AIF is GPU-eligible, so they are GPU-only — there is no
@@ -527,3 +575,17 @@ cluster:
     rock_sample_kscaling: { n_shards: 10, workers: 4, max_concurrent: 10 }
     rock_sample_depth: { n_shards: 5, workers: 4, max_concurrent: 10 }  # 5 seeds/shard
     factored_tiger: { n_shards: 20, workers: 2, max_concurrent: 8 }   # 5 seeds/shard; reduced workers 10→2 after 20G OOM at K=8
+    # Matched-hardware AIF timing anchor. One seed per shard, on the same
+    # partition and per-task core budget as the door_code CPU baselines
+    # (genoa, cpus-per-task=2) with the same single environment override
+    # (JAX_PLATFORMS=cpu) and no thread caps on either side, so the
+    # seconds-per-decision it produces goes in the same table as theirs.
+    # max_concurrent is kept low so shards don't contend over one node —
+    # the number this stage exists to produce is a timing, so isolation
+    # matters more than throughput.
+    #
+    # One seed per shard is isolation, not free parallelism: each process
+    # pays its own XLA compiles (up to one per distinct clipped horizon),
+    # which is why the stage runs with --warmup-planner. See
+    # cluster/README.md.
+    aif_timing: { n_shards: 10, max_concurrent: 4 }

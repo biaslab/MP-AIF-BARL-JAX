@@ -17,11 +17,13 @@ outer-loop seed.
 
 from __future__ import annotations
 
+import os
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 from tqdm import tqdm
@@ -85,6 +87,100 @@ def _select_action(
         return int(p.argmax())
     p = p / p.sum()
     return int(rng.choice(len(p), p=p))
+
+
+def _effective_horizons(
+    horizon: int, max_steps: int, clip_horizon: bool,
+) -> list[int]:
+    """Every distinct horizon `run_episode` will hand `plan()`.
+
+    Mirrors the `effective_horizon` expression in `run_episode`; keep the
+    two in sync.
+    """
+    if not clip_horizon:
+        return [horizon]
+    return sorted({min(horizon, max_steps - step) for step in range(max_steps)})
+
+
+def _warmup_planner(
+    env: Any,
+    planner: Planner,
+    horizon: int,
+    max_steps: int,
+    clip_horizon: bool,
+) -> None:
+    """Pay every XLA compile the episode loop would otherwise pay inside
+    the timed region.
+
+    `AIFPlanner` / `VBPPlanner` jit on `horizon`, so under `clip_horizon`
+    a single process compiles once per distinct `effective_horizon` the
+    step loop reaches — up to `min(horizon, max_steps)` separate compiles.
+    Every one of them lands inside `run_episode`'s `perf_counter` window
+    and is charged to `planning_time_s`, which is what makes an un-warmed
+    `planning_time_s` partly a compile measurement. One discarded
+    `plan()` per distinct horizon here moves all of them outside every
+    timed region.
+
+    Only correct for planners whose `plan()` is a pure function of its
+    arguments (AIF, VBP, Oracle, PSRL). The sample-based planners
+    (BAMCP / BOSS / IDS / POMCP / BeliefQ / Random) draw from an internal
+    RNG inside `plan()`, so a discarded warm-up call would shift their
+    stream and change their results. Hence opt-in and off by default:
+    only the timing stage, which runs AIF, asks for it.
+    """
+    T = jnp.asarray(env.get_transition_tensor(), dtype=jnp.float32)
+    B_list = [
+        jnp.asarray(B_c, dtype=jnp.float32)
+        for B_c in env.get_observation_tensors()
+    ]
+    goal = jnp.asarray(env.get_goal(), dtype=jnp.float32)
+    q_state = _start_q_state_for(env)
+    q_static = jnp.ones(env.n_static, dtype=jnp.float32) / env.n_static
+    for h in _effective_horizons(horizon, max_steps, clip_horizon):
+        action_dist = planner.plan(
+            q_state, q_static, T, B_list, goal, h,
+            theta_mask=env.get_modality_registry().theta_dependent_mask,
+            theta_spec=env.theta_spec,
+            t_factor_spec=env.t_factor_spec,
+            b_factor_specs=env.b_factor_specs,
+        )
+        if hasattr(action_dist, "block_until_ready"):
+            action_dist.block_until_ready()
+
+
+# Environment variables that decide how much parallelism the process may
+# use. Recorded, never set: a `planning_time_s` measured in a 2-core SLURM
+# cgroup and one measured on a many-core workstation are different numbers
+# for the same code, and the compute table has no other way to say which
+# regime it is quoting.
+_THREAD_ENV_VARS = (
+    "JAX_PLATFORMS",
+    "OMP_NUM_THREADS",
+    "XLA_FLAGS",
+    "MKL_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "SLURM_CPUS_PER_TASK",
+)
+
+
+def _runtime_record(warmup_planner: bool) -> dict[str, Any]:
+    """The timing regime of this process, for `config["runtime"]`.
+
+    `schedulable_cpus` is the affinity-mask size, not the node's core
+    count: it is what XLA's host thread pool and OpenMP actually size
+    themselves from under a SLURM cgroup, so it — not `--cpus-per-task`
+    alone — is the number that determines the regime.
+    """
+    if hasattr(os, "sched_getaffinity"):
+        schedulable_cpus = len(os.sched_getaffinity(0))
+    else:
+        schedulable_cpus = os.cpu_count()
+    return {
+        "jax_backend": jax.default_backend(),
+        "schedulable_cpus": schedulable_cpus,
+        "thread_env": {n: os.environ.get(n) for n in _THREAD_ENV_VARS},
+        "warmup_planner": bool(warmup_planner),
+    }
 
 
 def run_episode(
@@ -529,6 +625,7 @@ def run_outer_loop(
     env_factory: Callable[[dict[str, Any]], Any] | None = None,
     video_path_for: Callable[[int, int], Path | None] | None = None,
     video_fps: int = 4,
+    warmup_planner: bool = False,
 ) -> OuterLoopResult:
     """Run m = n_seeds blocks, each with a sampled theta_true and a
     fresh env (independent obs RNG per seed).
@@ -548,6 +645,11 @@ def run_outer_loop(
             instance. Defaults to DoorCodeEnv(**kwargs); pass a different
             factory (e.g. lambda kw: MiniGridDoorCodeEnv(**kw)) to run
             the same protocol against a different env.
+        warmup_planner: if True, run one discarded `plan()` per distinct
+            planning horizon before the first timed decision, so XLA
+            compiles are not charged to `planning_time_s`. Default False;
+            see `_warmup_planner` for why it is not safe to turn on for
+            the sample-based planners.
 
     Returns:
         OuterLoopResult with stacked per-episode metrics.
@@ -569,6 +671,11 @@ def run_outer_loop(
         kwargs = dict(env_kwargs)
         kwargs["obs_seed"] = seed * 10_000 + s
         env = env_factory(kwargs)
+        if warmup_planner and s == 0:
+            # Once per process is enough: the AIF/VBP jit cache is
+            # module-level and keyed on shapes and horizon, both of which
+            # are fixed across seeds.
+            _warmup_planner(env, planner, horizon, max_steps, clip_horizon)
         if theta_seeds is not None:
             if len(theta_seeds) != n_seeds:
                 raise ValueError(
@@ -612,6 +719,7 @@ def run_outer_loop(
         "seed": seed,
         "learn_on_failure": learn_on_failure,
         "clip_horizon": clip_horizon,
+        "runtime": _runtime_record(warmup_planner),
     }
     return OuterLoopResult(
         config=config,

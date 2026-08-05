@@ -26,7 +26,14 @@ on the login node before any `sbatch`.
 | rock_sample | `bash cluster/submit_rock_sample.sh` |
 | rock_sample K-sweep | `bash cluster/submit_rock_sample_kscaling.sh` |
 | factored_tiger | `bash cluster/submit_factored_tiger.sh` |
+| AIF convergence sweep | `bash cluster/submit_aif_convergence.sh` |
 | everything (GPU + CPU + ablations) | `bash cluster/submit_all.sh` |
+
+`submit_aif_convergence.sh` double-loops
+`aif_convergence.iterations_sweep` × `aif_convergence.damping_sweep`,
+submitting one array per cell into
+`output/aif_convergence/iter<N>_damp<D>/shards/`. AIF only — the
+sample-based baselines have no message-passing fixed point to sweep.
 
 `submit_all.sh` runs `cluster/preflight.py` first and aborts if any
 `dvc.yaml` run-stage has no submit script, or has one it never calls.
@@ -61,8 +68,9 @@ Each loops its cells from `params.yaml` — the full `(good, bad)` /
 `(succ, fail)` grid for factored_tiger / door_code, the enumerated 6-cell
 cross in `rock_sample_preference.cells` for RockSample — and sbatches one
 array per cell into
-`output/<stage>/<cell>/shards/aif.shard*.json`. `submit_all.sh` does not
-call them yet (wiring pending) — run each by hand until it does.
+`output/<stage>/<cell>/shards/aif.shard*.json`. `submit_all.sh` calls all
+three, and holds each one's plot job until the canonical baselines it
+draws as reference levels have aggregated.
 
 Each submit script:
 - Reads `cluster.<stage>.n_shards` from `params.yaml`
@@ -132,9 +140,53 @@ Submit / aggregate:
 | rock_sample | `bash cluster/submit_cpu_rock_sample.sh` | bamcp, boss, factored_bamcp, ids, random |
 | rock_sample K-sweep | `bash cluster/submit_cpu_rock_sample_kscaling.sh` | bamcp, boss, factored_bamcp, ids, random |
 | factored_tiger | `bash cluster/submit_cpu_factored_tiger.sh` | bamcp, boss, factored_bamcp, ids, random |
+| AIF timing anchor | `bash cluster/submit_cpu_aif_timing.sh` | aif |
 
-(For "submit everything in one go", use `bash cluster/submit_all.sh` —
-it covers both the GPU and CPU stages.)
+The AIF timing anchor is the one CPU stage that runs a *GPU-eligible*
+planner. It exists so the compute table has an AIF seconds-per-decision
+column measured on the same hardware family as the CPU-run tree-search
+baselines — the table otherwise compares an A100 against EPYC cores. It
+runs at reduced seeds/episodes: the output is a *timing*, and its returns
+are not a result. **Nothing in this repo reads its JSON yet** — the table
+emitter is the intended consumer and does not read it, so the file is
+currently written and not read. That is why `submit_all.sh` leaves this
+one stage out: see `preflight.py`'s `DEFERRED` entry, and delete it once a
+consumer lands.
+
+Because that column only means anything against a matched baseline,
+`job_cpu_aif_timing.sh` takes what `job_cpu_door_code.sh` takes and
+nothing more: `--partition=genoa`, `--cpus-per-task=2`, and
+`JAX_PLATFORMS=cpu` as the single environment override. Neither script
+caps thread counts. Matching is what matters, and matching by *removal*
+is free: DVC does not track env vars and `submit_cpu_door_code.sh` skips
+planners whose JSON already exists, so a cap added to the baselines only
+takes effect on a rerun — which would leave AIF pinned to one thread
+against unpinned baselines, biased against the method the table exists to
+defend. What remains is a method asymmetry, not a configuration one: AIF's
+timed region is XLA and may use both allocated cores while the tree-search
+baselines' is pure NumPy/Python and uses one. That is bounded by the
+shared 2-core allocation and it favours AIF, so it cannot manufacture the
+conclusion the table wants. Every run records the regime it measured in
+`config.runtime` (backend, affinity-mask size, thread env vars, warm-up
+flag), so a reader can tell which regime produced a number. Change the two
+scripts together or the table stops being comparable.
+
+One seed per shard (`cluster.cpu.aif_timing.n_shards` = 10 against
+`aif_cpu_timing.n_seeds` = 10) is for measurement isolation, not
+throughput: it is **not** free. Each process pays its own XLA compiles,
+and under `clip_horizon` the planner jits once per distinct effective
+horizon — up to 8 at the canonical `max_steps=16, horizon=8`. That is why
+the stage passes `--warmup-planner`: it runs one discarded `plan()` per
+distinct horizon before the first timed decision, so the compiles land
+outside `planning_time_s` in both the sharded cluster path and the
+single-process `dvc repro` path. Without it the two paths measure
+materially different things (10 compiles against one seed of work each,
+versus one compile amortized over 10 seeds).
+
+(For "submit everything in one go", use `bash cluster/submit_all.sh` — it
+covers the five experiment stages on both partitions plus every ablation,
+including `aif_convergence`. The AIF timing anchor is the one exception,
+for the consumer reason above; submit it with its own script.)
 
 CPU submit scripts use the same self-chained aggregator (a CPU-kind
 `job_aggregate.sh` queued behind the array JIDs), so no manual
@@ -178,6 +230,7 @@ cluster/
   job_rock_sample.sh
   job_rock_sample_kscaling.sh
   job_factored_tiger.sh
+  job_aif_convergence.sh             # GPU, one task per (iters, damping) shard
   job_door_code_preference.sh        # goal-prior sweeps (GPU, aif only)
   job_rock_sample_preference.sh
   job_factored_tiger_preference.sh
@@ -191,6 +244,7 @@ cluster/
   submit_rock_sample.sh
   submit_rock_sample_kscaling.sh     # double-loops K × planner
   submit_factored_tiger.sh
+  submit_aif_convergence.sh          # double-loops iterations × damping
   submit_door_code_preference.sh     # double-loops the 2-D logit grid
   submit_rock_sample_preference.sh
   submit_factored_tiger_preference.sh
@@ -199,6 +253,8 @@ cluster/
   submit_cpu_rock_sample.sh
   submit_cpu_rock_sample_kscaling.sh
   submit_cpu_factored_tiger.sh
+  job_cpu_aif_timing.sh              # matched-hardware AIF timing anchor
+  submit_cpu_aif_timing.sh
   submit_all.sh                      # everything (GPU + CPU + ablations)
   preflight.py                       # stage-coverage gate for submit_all
   job_aggregate.sh                   # SBATCH wrapper, chained via afterany

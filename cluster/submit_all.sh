@@ -35,6 +35,7 @@ ABLATIONS=(
     "door_code_depth           cluster/submit_cpu_door_code_depth.sh"
     "door_code_rollout         cluster/submit_cpu_door_code_rollout.sh"
     "rock_sample_depth         cluster/submit_cpu_rock_sample_depth.sh"
+    "aif_convergence           cluster/submit_aif_convergence.sh"
     "door_code_preference      cluster/submit_door_code_preference.sh       door_code"
     "rock_sample_preference    cluster/submit_rock_sample_preference.sh     rock_sample"
     "factored_tiger_preference cluster/submit_factored_tiger_preference.sh  factored_tiger"
