@@ -39,9 +39,7 @@ BLOCK_INDEX="${SLURM_ARRAY_TASK_ID:-0}"
 
 mkdir -p logs "output/door_code_depth/depth${DEPTH}/shards"
 
-read_param() {
-    uv run --frozen --no-sync python -c "import yaml; p=yaml.safe_load(open('params.yaml')); v=p$1; print(str(v).lower() if isinstance(v, bool) else v)"
-}
+source cluster/_read_params.sh
 
 TOTAL_SEEDS=$(read_param "['door_code_depth']['n_seeds']")
 
@@ -57,7 +55,7 @@ fi
 
 echo "host=$(hostname) date=$(date -Is) planner=${PLANNER} depth=${DEPTH}" \
      "block=${BLOCK_INDEX} pack=${PACK} shards=${SHARDS[*]}"
-uv run --frozen --no-sync python -c "import jax; print(f'JAX devices: {jax.devices()}')"
+# No `import jax` banner here; see job_cpu_door_code.sh for why.
 
 # Resolved once and shared by every shard in the block; see
 # job_cpu_door_code.sh for why.
@@ -85,6 +83,7 @@ COMMON_ARGS=(
     --total-seeds "$TOTAL_SEEDS"
     --n-shards "$N_SHARDS"
 )
+require_all_set "${COMMON_ARGS[@]}"
 
 # One process per shard, all launched at once — PACK is sized in
 # params.yaml to fit the cores and memory this job is billed for.

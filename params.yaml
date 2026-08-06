@@ -614,11 +614,31 @@ cluster:
     # per-shard --mem in each job script (3G here, 4G for minigrid) —
     # rock_sample and factored_tiger below both had to cut workers after
     # OOMs, so the headroom is not theoretical.
-    door_code: { n_shards: 100, pack: 10, max_concurrent: 20 }          # 1 seed/shard; 10 x 3G = 30G
-    door_code_simscaling: { n_shards: 25, pack: 9, max_concurrent: 20 }  # 3 blocks of 9/9/7
-    door_code_depth: { n_shards: 25, pack: 9, max_concurrent: 20 }       # 3 blocks of 9/9/7
-    door_code_rollout: { n_shards: 25, pack: 9, max_concurrent: 20 }     # 3 blocks of 9/9/7
-    minigrid_door_code: { n_shards: 100, pack: 10, max_concurrent: 20 } # 1 seed/shard; 10 x 4G = 40G
+    # max_concurrent throttles the SLURM array, and for a packed stage an
+    # array element is a BLOCK, so what runs at once is max_concurrent *
+    # pack processes, not max_concurrent. Packing dropped the block count
+    # below the old value and the throttle silently stopped binding:
+    # door_code went from 100 shards at %20 (20 processes per planner) to
+    # 10 blocks at %20, which is no limit at all — so all 10 blocks ran,
+    # 100 processes per planner, six planners at once. Each process imports
+    # the whole jax/numpy/numba stack out of .venv-cpu, and genoa compute
+    # nodes are diskless (/scratch-local is GPFS, not local disk), so that
+    # is ~600 simultaneous walks of a 15k-file venv against one shared
+    # metadata server. That is the storm setup_env_cpu.sh warns about, and
+    # it is what got every wave after the first killed on allocation.
+    #
+    # 2 restores the pre-packing regime exactly: 2 blocks * 10 = 20
+    # processes per planner, which is what 100 shards at %20 used to give.
+    # Drop to 1 if jobs are still killed — the burst is spikier than the
+    # old one at equal process count, because a block launches all `pack`
+    # shards in the same instant while separate jobs were staggered by the
+    # scheduler. Costs wall-clock only: genoa bills elapsed per job, and
+    # throttling changes neither the job count nor any job's elapsed.
+    door_code: { n_shards: 100, pack: 10, max_concurrent: 2 }           # 1 seed/shard; 10 x 3G = 30G
+    door_code_simscaling: { n_shards: 25, pack: 9, max_concurrent: 2 }   # 3 blocks of 9/9/7
+    door_code_depth: { n_shards: 25, pack: 9, max_concurrent: 2 }        # 3 blocks of 9/9/7
+    door_code_rollout: { n_shards: 25, pack: 9, max_concurrent: 2 }      # 3 blocks of 9/9/7
+    minigrid_door_code: { n_shards: 100, pack: 10, max_concurrent: 2 }  # 1 seed/shard; 10 x 4G = 40G
     rock_sample: { n_shards: 10, workers: 4, max_concurrent: 10 }      # 5 seeds/shard; reduced workers 10→4 after 40G OOM
     rock_sample_kscaling: { n_shards: 10, workers: 4, max_concurrent: 10 }
     rock_sample_depth: { n_shards: 5, workers: 4, max_concurrent: 10 }  # 5 seeds/shard

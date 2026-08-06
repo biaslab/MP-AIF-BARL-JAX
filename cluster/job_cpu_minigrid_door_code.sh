@@ -39,9 +39,7 @@ SHARD_LIST="${SHARD_LIST:?SHARD_LIST not set}"
 PACK="${PACK:?PACK not set}"
 BLOCK_INDEX="${SLURM_ARRAY_TASK_ID:-0}"
 
-read_param() {
-    uv run --frozen --no-sync python -c "import yaml; p=yaml.safe_load(open('params.yaml')); v=p$1; print(str(v).lower() if isinstance(v, bool) else v)"
-}
+source cluster/_read_params.sh
 
 TOTAL_SEEDS="${SEEDS_OVERRIDE:-$(read_param "['minigrid']['runner']['n_seeds']")}"
 
@@ -57,11 +55,12 @@ fi
 
 echo "host=$(hostname) date=$(date -Is) planner=${PLANNER} out=${OUT_DIR}" \
      "block=${BLOCK_INDEX} pack=${PACK} shards=${SHARDS[*]}"
-uv run --frozen --no-sync python -c "import jax; print(f'JAX devices: {jax.devices()}')"
+# No `import jax` banner here; see job_cpu_door_code.sh for why.
 
 # Resolved once and shared by every shard in the block; see
-# job_cpu_door_code.sh for why (per-shard read_param would multiply startup
-# metadata I/O by PACK, and --frozen --no-sync skips project resolution).
+# job_cpu_door_code.sh for why (read_param is now a lookup into the single
+# params.yaml read cluster/_read_params.sh does, and --frozen --no-sync
+# skips project resolution).
 COMMON_ARGS=(
     --planner "$PLANNER"
     --K "$(read_param "['minigrid']['env']['K']")"
@@ -93,6 +92,7 @@ COMMON_ARGS=(
     --total-seeds "$TOTAL_SEEDS"
     --n-shards "$N_SHARDS"
 )
+require_all_set "${COMMON_ARGS[@]}"
 
 # One process per shard, all launched at once — PACK is sized in
 # params.yaml to fit the cores and memory this job is billed for.

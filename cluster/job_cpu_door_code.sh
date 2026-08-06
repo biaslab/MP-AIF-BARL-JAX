@@ -53,9 +53,7 @@ SHARD_LIST="${SHARD_LIST:?SHARD_LIST not set}"
 PACK="${PACK:?PACK not set}"
 BLOCK_INDEX="${SLURM_ARRAY_TASK_ID:-0}"
 
-read_param() {
-    uv run --frozen --no-sync python -c "import yaml; p=yaml.safe_load(open('params.yaml')); v=p$1; print(str(v).lower() if isinstance(v, bool) else v)"
-}
+source cluster/_read_params.sh
 
 TOTAL_SEEDS="${SEEDS_OVERRIDE:-$(read_param "['runner']['n_seeds']")}"
 
@@ -72,13 +70,17 @@ fi
 
 echo "host=$(hostname) date=$(date -Is) planner=${PLANNER} out=${OUT_DIR}" \
      "block=${BLOCK_INDEX} pack=${PACK} shards=${SHARDS[*]}"
-uv run --frozen --no-sync python -c "import jax; print(f'JAX devices: {jax.devices()}')"
+# No `import jax` banner here. It cost a 631-module import of the whole JAX
+# stack per block to print one line, and every shard already records its
+# backend in the JSON's config.runtime, so the information was redundant
+# with something the artifact keeps.
 
-# Resolved once and shared by every shard in the block. Each read_param is
-# its own interpreter, so reading them per shard would multiply startup
-# metadata I/O by PACK against the same project dir setup_env_cpu.sh warns
-# about. --frozen --no-sync for the same reason: it skips project
-# resolution, which PACK concurrent `uv run`s would otherwise all do at
+# Resolved once and shared by every shard in the block, from the single
+# params.yaml read that cluster/_read_params.sh does — read_param is now a
+# lookup in that text, not its own interpreter. Reading them per shard would
+# multiply startup metadata I/O by PACK against the project dir
+# setup_env_cpu.sh warns about. --frozen --no-sync for the same reason: it
+# skips project resolution, which PACK concurrent `uv run`s would all do at
 # once.
 COMMON_ARGS=(
     --planner "$PLANNER"
@@ -108,6 +110,7 @@ COMMON_ARGS=(
     --total-seeds "$TOTAL_SEEDS"
     --n-shards "$N_SHARDS"
 )
+require_all_set "${COMMON_ARGS[@]}"
 
 # One process per shard, all launched at once — PACK is sized in
 # params.yaml to fit the cores and memory this job is billed for. Per-shard

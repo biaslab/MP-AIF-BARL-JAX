@@ -244,6 +244,26 @@ Parallelism model (set in `params.yaml` → `cluster.cpu.<stage>`):
 - `aif_timing`: 1 shard per task, unpacked, `max_concurrent` kept low —
   the output is a timing, so isolation beats throughput.
 
+`max_concurrent` throttles the SLURM array, so for a packed stage it counts
+**blocks**: what runs at once is `max_concurrent × pack` processes. Packing
+dropped the block count below the old value and the throttle stopped
+binding — `door_code` went from 100 shards at `%20` (20 processes per
+planner) to 10 blocks at `%20`, which is no limit at all, so all six
+planners ran 100 processes each. Every process imports the whole
+jax/numpy/numba stack out of `.venv-cpu`, and genoa compute nodes are
+diskless (`/scratch-local` resolves to GPFS, not local disk), so that was
+~600 simultaneous walks of a 15k-file venv against one shared metadata
+server: the storm `setup_env_cpu.sh` warns about, which got every wave
+after the first killed on allocation. The values are now `2`, restoring the
+pre-packing 20 processes per planner. Drop to `1` if jobs are still killed;
+it costs wall-clock only, since genoa bills elapsed per job and throttling
+changes neither the job count nor any job's elapsed.
+
+Relatedly, the packed job scripts read `params.yaml` through
+`cluster/_read_params.sh`, which loads it once per SLURM task instead of
+running one `uv run python -c` per CLI flag — that was ~24 venv walks per
+block before a single shard started.
+
 ### Why blocks, not workers
 
 genoa bills `max(cpus-per-task, ceil(mem_MiB / 1792), 24)` per **job**. The
