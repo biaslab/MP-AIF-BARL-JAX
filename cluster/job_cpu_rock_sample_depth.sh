@@ -3,7 +3,12 @@
 #SBATCH --partition=genoa
 #SBATCH --cpus-per-task=5
 #SBATCH --mem=20G
-#SBATCH --time=12:00:00
+# 1h — see the reservation note in job_cpu_rock_sample.sh for why the 12h
+# this replaces was root-cancelled at start. Only bamcp runs here (the IDS
+# cells are deferred), and rock_sample.planner.bamcp_depth is now 15, the
+# TOP of depth_sweep, so scripts/price_slate.py's 0.18h prices the most
+# expensive cell in the sweep, not the canonical one. ~5x margin.
+#SBATCH --time=01:00:00
 #SBATCH --output=logs/cpu_rs_depth_%x_%A_%a.out
 #SBATCH --error=logs/cpu_rs_depth_%x_%A_%a.err
 # Required env: PLANNER, DEPTH, N_SHARDS, WORKERS

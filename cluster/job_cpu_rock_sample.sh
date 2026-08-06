@@ -3,15 +3,20 @@
 #SBATCH --partition=genoa
 #SBATCH --cpus-per-task=21
 #SBATCH --mem=36G
-# 14h, for the matched-depth change now in params.yaml. Worst shard is
-# IDS at ~8.2h (from output/rock_sample/ids.json per-seed
-# planning_time_s, 5 seeds/shard over workers=4); the old 10h left only
-# 18% margin and IDS is the one arm with no slack. IDS is dominated by
-# joint-observation enumeration, NOT tree depth, so matching bamcp_depth
-# to the horizon barely moves it (8.07h -> 8.18h) — it was already this
-# tight beforehand. Planning time only, so a lower bound: JAX compile
-# and `uv run` startup are on top.
-#SBATCH --time=14:00:00
+# 2h. The 14h this replaces sized the array on IDS at ~8.2h, measured
+# BEFORE b4b8985/d731c92 pruned info-gain enumeration to states carrying
+# predictive mass (12.947 -> 0.262 s/decision, 49.4x). IDS was "the one
+# arm with no slack", so that one stale number set the whole reservation.
+# scripts/price_slate.py projects the post-prune worst shard — still IDS,
+# 5 seeds/shard over workers=4 — at 0.41h, so 2h is ~5x margin.
+# The reservation, not the spend, is the binding constraint: genoa bills
+# 24 cores per job whatever it asks for, so 14h reserved 10*24*14 = 3360
+# SBU per array against a 5612 SBU balance, and `excess usage allowed: no`
+# root-cancels at start anything the budget cannot cover. That is what
+# killed the 2026-08-06 wave one second into each job.
+# Planning time only, so a lower bound: JAX compile and `uv run` startup
+# are on top of the 0.41h.
+#SBATCH --time=02:00:00
 #SBATCH --output=logs/cpu_rock_sample_%x_%A_%a.out
 #SBATCH --error=logs/cpu_rock_sample_%x_%A_%a.err
 # Required env: PLANNER, N_SHARDS, WORKERS

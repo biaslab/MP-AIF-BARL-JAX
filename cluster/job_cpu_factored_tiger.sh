@@ -3,7 +3,12 @@
 #SBATCH --partition=genoa
 #SBATCH --cpus-per-task=7
 #SBATCH --mem=12G
-#SBATCH --time=16:00:00
+# 1h. The 16h this replaces predated the info-gain prune (b4b8985/d731c92)
+# and was the worst offender in the slate at ~84x the real cost — see the
+# reservation note in job_cpu_rock_sample.sh. scripts/price_slate.py
+# projects the worst shard (IDS, 5 seeds/shard over workers=2) at 0.19h,
+# so 1h is ~5x margin. Planning time only, so a lower bound.
+#SBATCH --time=01:00:00
 #SBATCH --output=logs/cpu_factored_tiger_%x_%A_%a.out
 #SBATCH --error=logs/cpu_factored_tiger_%x_%A_%a.err
 # Required env: PLANNER, N_SHARDS, WORKERS

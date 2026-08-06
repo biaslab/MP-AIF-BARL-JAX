@@ -3,7 +3,11 @@
 #SBATCH --partition=genoa
 #SBATCH --cpus-per-task=24
 #SBATCH --mem=27G
-#SBATCH --time=04:00:00
+# 1h. A task is a BLOCK of PACK shards run concurrently, so elapsed is the
+# worst shard's, not their sum: scripts/price_slate.py puts that at 0.35h
+# (boss). ~3x margin, tighter than the sibling stages because the packed
+# shards contend for the same 24 cores.
+#SBATCH --time=01:00:00
 #SBATCH --output=logs/cpu_dc_rollout_%x_%A_%a.out
 #SBATCH --error=logs/cpu_dc_rollout_%x_%A_%a.err
 # Required env: PLANNER, POLICY, N_SHARDS, SHARD_LIST, PACK
