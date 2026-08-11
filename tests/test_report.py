@@ -481,6 +481,108 @@ def test_caption_discloses_an_overlapping_window_pair(tmp_path: Path) -> None:
     assert "disjoint" not in tables["scalars_door_code.tex"]
 
 
+# ------------------------------------------------- exact Bayes-adaptive reference
+
+
+def _write_exact_reference(
+    root: Path,
+    dirname: str,
+    *,
+    sweep_rates: tuple[float, float, float],
+    mean_regret: float,
+) -> None:
+    """One reference.json, in the schema run_exact_reference.py emits."""
+    tie_breaks = ["exact_lowest_index", "exact_highest_index"]
+    payload = {
+        "config": {
+            "env_kwargs": {"K": 3},
+            "n_seeds": 25,
+            "n_episodes": 25,
+            "max_steps": 6,
+            "exact_tie_breaks": tie_breaks,
+        },
+        "action_agreement": {
+            "n_decisions": 1386,
+            "optimal_set_rate": sweep_rates[0],
+            "lowest_index_match_rate": 0.55,
+            "mean_optimal_set_size": 2.34,
+            "mean_value_regret": mean_regret,
+            "max_value_regret": 11.474998,
+            "tie_tolerance_sweep": {
+                tol: {"optimal_set_rate": rate}
+                for tol, rate in zip(
+                    ("1e-06", "1e-07", "1e-08"), sweep_rates
+                )
+            },
+        },
+        "block": {
+            # Highest-index first, so the band cannot pass by taking the
+            # arms in the order they happen to appear.
+            "normalised_return": {
+                "exact_highest_index": 0.9456, "exact_lowest_index": 0.96,
+                "aif": 0.888, "bamcp": 0.6112,
+            },
+            "normalised_return_sem": {
+                "exact_highest_index": 0.0115, "exact_lowest_index": 0.0083,
+                "aif": 0.0794, "bamcp": 0.1428,
+            },
+        },
+    }
+    path = root / "exact_reference" / dirname / "reference.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload))
+
+
+def test_exact_reference_tables_are_skipped_when_the_stages_have_not_run(
+    synthetic_tables: dict[str, str],
+) -> None:
+    # Both stages are deferred from the cluster slate, so an output/ tree
+    # without them is normal: the tables must be absent, not empty.
+    assert "exact_agreement.tex" not in synthetic_tables
+    assert "exact_block.tex" not in synthetic_tables
+
+
+def test_exact_reference_tables_report_the_reference_numbers(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "output"
+    _write_synthetic_output(root)
+    # Door-Code's rate is flat across the sweep; Multi-Door Tiger's is not.
+    _write_exact_reference(
+        root, "door_code", sweep_rates=(0.9618, 0.9618, 0.9589),
+        mean_regret=0.0030452,
+    )
+    _write_exact_reference(
+        root, "factored_tiger", sweep_rates=(0.9427, 0.9427, 0.884),
+        mean_regret=0.2382673,
+    )
+    tables = _run_emitter(root, tmp_path / "tables")
+
+    agreement = tables["exact_agreement.tex"]
+    assert r"Door-Code & $1386$ & $0.96$ & $0.55$ & $2.34$" in agreement
+    # Two decimals would print Door-Code's mean regret as an exact 0.00.
+    assert "$0.00305$" in agreement
+    assert "$0.238$" in agreement
+    # Three significant figures, not three decimals.
+    assert "$11.5$" in agreement
+    # A flat sweep collapses to one value; a moving one keeps its range.
+    assert "Door-Code $0.96$;" in agreement
+    assert "Multi-Door Tiger $0.88$--$0.96$" not in agreement
+    assert "Multi-Door Tiger $0.88$--$0.94$" in agreement
+    # The reduced instance is disclosed, since the row label is the
+    # headline benchmark's name.
+    assert r"25$\times$25 blocks$\times$episodes" in agreement
+
+    block = tables["exact_block.tex"]
+    # Band = what the two tie-breaks bracket, lowest value first whatever
+    # order the arms appear in; AIF-MP at 1.96*SEM = 0.0794*1.96 = 0.156.
+    assert r"$[0.95, 0.96]$ & $0.89 \pm 0.16$ & $0.61 \pm 0.28$" in block
+    # The band must not be read as an optimality ratio.
+    assert "not an optimality ratio" in block
+    # Episode-0 is the underpowered slice and must not be quietly printed.
+    assert "Episode-0 return" in block and "standard errors exceed" in block
+
+
 def test_caption_reports_the_block_count_behind_each_interval(
     synthetic_tables: dict[str, str],
 ) -> None:

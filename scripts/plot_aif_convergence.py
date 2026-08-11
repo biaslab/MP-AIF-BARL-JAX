@@ -88,9 +88,18 @@ for _p in [Path(__file__).resolve(), *Path(__file__).resolve().parents]:
         break
 import dissertation_theme as theme  # noqa: E402
 
+from _cards import save_panel_cards  # noqa: E402
+
 # The canonical message-passing cell (params.yaml planner.{iterations,
 # damping}). Outlined in the figure as a reference point, not a selection.
 CANONICAL_CELL = (70, 0.9)
+
+# This slate's card geometry: the 16 x 9 report lays its panels out wider
+# and squatter than the benchmark dashboards' 5.0 x 4.5 cells, so the
+# shared CARD_SIZE_IN would break width instead of equalising it.
+# Measured across the 6 panels the tight boxes land at 5.28 x 3.29 in,
+# which this rounds just past (same re-measure rule as _cards.py).
+_CARD_SIZE_IN = (5.3, 3.35)
 
 _CELL_RE = re.compile(r"^iter(\d+)_damp([0-9.]+)$")
 
@@ -215,6 +224,10 @@ def main() -> None:
         "--input-dir", type=Path, default=Path("output/aif_convergence"),
     )
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--cards-dir", type=Path, default=None,
+        help="if set, also write each panel as its own PDF card here",
+    )
     args = parser.parse_args()
 
     if not args.input_dir.is_dir():
@@ -382,8 +395,24 @@ def main() -> None:
     plt.tight_layout(rect=(0, 0.10, 1, 0.94))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(args.output, dpi=150, bbox_inches="tight")
-    plt.close(fig)
     print(f"figure saved to {args.output}", flush=True)
+
+    if args.cards_dir is not None:
+        named_axes = [
+            ("return_vs_iterations", ax_ret_it),
+            ("return_vs_damping", ax_ret_dp),
+            ("return_vs_cost", ax_ret_cost),
+            ("residual_trace", ax_trace),
+            ("residual_vs_iterations", ax_res_it),
+            ("residual_vs_damping", ax_res_dp),
+        ]
+        save_panel_cards(
+            fig, named_axes, args.cards_dir, "aif_convergence",
+            size=_CARD_SIZE_IN,
+        )
+        print(f"cards saved to {args.cards_dir}", flush=True)
+
+    plt.close(fig)
 
     # The headline numbers, printed so they land in the DVC stage log
     # rather than only in the figure.

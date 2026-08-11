@@ -66,6 +66,7 @@ for _p in [Path(__file__).resolve(), *Path(__file__).resolve().parents]:
 import dissertation_theme as theme  # noqa: E402
 
 import _preference as pref  # noqa: E402
+from _cards import save_legend_card, save_panel_cards  # noqa: E402
 
 # Float-tolerant: DVC formats each cell directory from the params value, so
 # a `2.0` in params.yaml yields `good2.0_bad4.0`. An `\d+`-only pattern
@@ -125,6 +126,10 @@ def main() -> None:
     parser.add_argument(
         "--early-window", type=int, default=3,
         help="number of leading episodes in the early-window means",
+    )
+    parser.add_argument(
+        "--cards-dir", type=Path, default=None,
+        help="if set, also write each panel as its own PDF card here",
     )
     args = parser.parse_args()
     theme.apply_rcparams()
@@ -210,6 +215,10 @@ def main() -> None:
     fig.suptitle(title, fontsize=11)
 
     ink = theme.PALETTE["ink"]
+    # Card names carry the swept axis: row 0 sweeps bad_logit, row 1
+    # good_logit (the `arms` order above).
+    card_axes = []
+    arm_keys = ("bad_arm", "good_arm")
     for row, (x_label, arm, canonical_x) in enumerate(arms):
         x_values = [x for x, _ in arm]
         # The swept logit is an ordered axis, so it wears the theme's
@@ -219,6 +228,7 @@ def main() -> None:
         positions = np.arange(len(arm))
         for col, (name, panel_title) in enumerate(panels):
             ax = axes[row, col]
+            card_axes.append((f"{arm_keys[row]}_{name}", ax))
             values = np.array([metrics[cell][name] for _, cell in arm])
             pref.draw_level_lines(ax, references, name)
             ax.plot(positions, values, color=ink, alpha=0.35, lw=1.5, zorder=1)
@@ -268,8 +278,24 @@ def main() -> None:
     plt.tight_layout(rect=(0, 0.075, 1, 0.94))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(args.output, dpi=150, bbox_inches="tight")
-    plt.close(fig)
     print(f"figure saved to {args.output}", flush=True)
+
+    if args.cards_dir is not None:
+        # The shared legend is figure-level here (save_panel_cards hides it
+        # during the crop), so it gets its own card like the dashboards'.
+        save_panel_cards(
+            fig, card_axes, args.cards_dir, "rock_sample_preference",
+        )
+        handles = [ring, *pref.legend_handles(references)]
+        # ncol=2: these labels are sentences, not planner names — one row
+        # would emit a ~14 in strip that shrinks to nothing at text width.
+        save_legend_card(
+            handles, [h.get_label() for h in handles],
+            args.cards_dir / "rock_sample_preference_legend.pdf", ncol=2,
+        )
+        print(f"cards saved to {args.cards_dir}", flush=True)
+
+    plt.close(fig)
 
 
 if __name__ == "__main__":

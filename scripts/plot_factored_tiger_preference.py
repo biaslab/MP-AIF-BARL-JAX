@@ -68,6 +68,7 @@ for _p in [Path(__file__).resolve(), *Path(__file__).resolve().parents]:
 import dissertation_theme as theme  # noqa: E402
 
 import _preference as pref  # noqa: E402
+from _cards import HEATMAP_CARD_SIZE_IN, save_panel_cards  # noqa: E402
 
 # Float-tolerant: DVC formats each cell directory from the params value, so
 # a `2.0` in params.yaml yields `good2.0_bad4.0`. An `\d+`-only pattern
@@ -172,6 +173,10 @@ def main() -> None:
         "--early-window", type=int, default=2,
         help="number of leading episodes in the early-window means",
     )
+    parser.add_argument(
+        "--cards-dir", type=Path, default=None,
+        help="if set, also write each heatmap as its own PDF card here",
+    )
     args = parser.parse_args()
     theme.apply_rcparams()
     metrics_fn = partial(_cell_metrics, early_window=args.early_window)
@@ -269,6 +274,7 @@ def main() -> None:
     fractions = pref.append_reference_columns(
         grids["identify_fraction"], references, "identify_fraction",
     )
+    card_axes = []
     for ax, (name, panel_title, cmap, fmt, better) in zip(axes, panels):
         grid = pref.append_reference_columns(grids[name], references, name)
         vmin, vmax = pref.value_limits(grids[name])
@@ -306,7 +312,8 @@ def main() -> None:
         ax.set_xlabel("good logit")
         ax.set_ylabel("bad logit")
         ax.set_title(panel_title, fontsize=10)
-        fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+        cbar = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+        card_axes.append((name, (ax, cbar.ax)))
 
     notes = [
         "Right of the gap: canonical baselines as reference levels. They plan "
@@ -331,8 +338,16 @@ def main() -> None:
     plt.tight_layout(rect=(0, 0.11, 1, 0.94))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(args.output, dpi=150, bbox_inches="tight")
-    plt.close(fig)
     print(f"figure saved to {args.output}", flush=True)
+
+    if args.cards_dir is not None:
+        save_panel_cards(
+            fig, card_axes, args.cards_dir, "factored_tiger_preference",
+            size=HEATMAP_CARD_SIZE_IN,
+        )
+        print(f"cards saved to {args.cards_dir}", flush=True)
+
+    plt.close(fig)
 
 
 if __name__ == "__main__":

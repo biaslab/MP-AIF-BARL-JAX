@@ -4,7 +4,9 @@ Every number in the paper's Tables 1-4 (per-benchmark scalar summaries),
 7 (planning time per decision), 8 (deferred ablation baselines) and 9
 (BAMCP simulation-budget sweep) used to be a hand-typed LaTeX literal,
 audited once by hand. This script computes them all from the canonical
-`output/` JSONs so they cannot drift silently.
+`output/` JSONs so they cannot drift silently. It also emits the two
+appendix tables of the exact Bayes-adaptive reference (per-decision
+agreement, and block return against the tie-break band).
 
 Conventions, all documented at their source:
 
@@ -715,6 +717,192 @@ def simscaling_table(input_dir: Path) -> str | None:
 
 
 # --------------------------------------------------------------------------
+# exact Bayes-adaptive reference
+
+
+# The reduced instances `scripts/run_exact_reference.py` solves exactly,
+# in table order. These are not the headline configurations, so the row
+# label alone would read as the main slate's K -- the reduction is stated
+# per row in the caption by `_instance_clause` instead.
+_EXACT_INSTANCES = (
+    ("door_code", "Door-Code"),
+    ("factored_tiger", "Multi-Door Tiger"),
+)
+
+# Arms the block table reports against the exact band, in column order.
+_EXACT_COMPARED = ("aif", "bamcp")
+
+
+def load_exact_reference(input_dir: Path) -> list[tuple[str, dict]]:
+    """Load each reduced instance's reference.json, warning about absent ones.
+
+    Returns [(label, payload)] in `_EXACT_INSTANCES` order. Empty when the
+    stages have not been run, which both tables treat as "skip", not as
+    "emit an empty table" -- these two stages are deferred from the
+    cluster slate (see `cluster/preflight.py`), so an `output/` tree
+    without them is a normal state rather than an error.
+    """
+    cells: list[tuple[str, dict]] = []
+    for dirname, label in _EXACT_INSTANCES:
+        path = input_dir / "exact_reference" / dirname / "reference.json"
+        if not path.exists():
+            print(
+                f"warning: no {path} — skipping '{label}' in the exact "
+                f"Bayes-adaptive reference tables",
+                file=sys.stderr,
+            )
+            continue
+        with path.open() as f:
+            cells.append((label, json.load(f)))
+    return cells
+
+
+def _fmt_sig3(value: float) -> str:
+    """Three significant figures.
+
+    Value regret spans two reward scales across the instances -- Door-Code
+    terminal reward is order 1, Multi-Door Tiger's tiger penalty is 100 --
+    so the two-decimal convention of the scalar tables would print
+    Door-Code's mean regret as `0.00` and assert an exactness the run does
+    not show.
+    """
+    if not np.isfinite(value):
+        return "--"
+    return f"${float(f'{value:.3g}'):g}$"
+
+
+def _instance_clause(payload: dict) -> str:
+    """Caption clause naming the reduced instance a row was solved on."""
+    config = payload["config"]
+    return (
+        f"$K={config['env_kwargs']['K']}$, "
+        f"{config['n_seeds']}$\\times${config['n_episodes']} blocks"
+        f"$\\times$episodes at $\\text{{max\\_steps}}={config['max_steps']}$"
+    )
+
+
+def _tolerance_clause(cells: list[tuple[str, dict]]) -> str:
+    """Caption clause reporting the optimal-set rate across tie tolerances.
+
+    The headline rate is scored at one relative tolerance, and whether it
+    survives the others is exactly the objection the sweep exists to
+    answer -- so the range goes in the caption rather than being left in
+    the JSON for a reader who will not open it. It is stated per instance
+    because the two do not move together: Door-Code is flat across the
+    sweep and Multi-Door Tiger is not.
+    """
+    parts = []
+    for label, payload in cells:
+        rates = [
+            cell["optimal_set_rate"]
+            for cell in payload["action_agreement"]
+            ["tie_tolerance_sweep"].values()
+        ]
+        low, high = _two_dp(min(rates)), _two_dp(max(rates))
+        # A range whose ends agree at display precision is the flat case,
+        # and printing it as `0.96--0.96` reads as a formatting fault
+        # rather than as the stability it reports.
+        parts.append(
+            f"{label} ${low}$" if low == high
+            else f"{label} ${low}$--${high}$"
+        )
+    return (
+        " Re-scoring every decision at relative tie tolerances "
+        "$10^{-6}$/$10^{-7}$/$10^{-8}$ moves the optimal-set rate over "
+        + "; ".join(parts) + "."
+    )
+
+
+def exact_agreement_table(cells: list[tuple[str, dict]]) -> str:
+    """Per-decision agreement between AIF-MP and the exact optimal set."""
+    body = [
+        r"Instance & Decisions & In optimal set & Lowest-index match & "
+        r"$|A^\star|$ & Mean regret & Max regret \\",
+        r"\midrule",
+    ]
+    for label, payload in cells:
+        agree = payload["action_agreement"]
+        body.append(" & ".join([
+            label,
+            f"${agree['n_decisions']}$",
+            fmt_frac(agree["optimal_set_rate"]),
+            fmt_frac(agree["lowest_index_match_rate"]),
+            fmt_frac(agree["mean_optimal_set_size"]),
+            _fmt_sig3(agree["mean_value_regret"]),
+            _fmt_sig3(agree["max_value_regret"]),
+        ]) + r" \\")
+    instances = "; ".join(
+        f"{label} ({_instance_clause(payload)})" for label, payload in cells
+    )
+    caption = (
+        "Agreement between AIF-MP and the exact Bayes-adaptive optimum on "
+        "reduced instances the optimum is enumerable on (" + instances +
+        "). Every quantity is per decision and scored against the exact "
+        "action values \\emph{at the belief AIF-MP itself holds}, so none "
+        "of it depends on the trajectory an exact arm would have taken or "
+        "on how that arm breaks ties. \\emph{In optimal set} is the "
+        "fraction of decisions whose AIF-MP action is exactly optimal; "
+        "\\emph{lowest-index match} is the fraction matching one "
+        "arbitrary member of that set, and the gap between the two "
+        "columns is why membership, not equality, is the reported "
+        "statistic. $|A^\\star|$ is the mean size of the optimal set. "
+        "Regret is exact action value forgone, in that instance's reward "
+        "units, and is tolerance-free by construction."
+        + _tolerance_clause(cells) +
+        f" Generated by {GENERATED_BY}."
+    )
+    return _table(body, "lcccccc", caption, "tab:appx-exact-agreement")
+
+
+def exact_block_table(cells: list[tuple[str, dict]]) -> str:
+    """Block return against the band the two exact tie-breaks bracket."""
+    body = [
+        r"Instance & Exact (band) & " +
+        " & ".join(PLANNER_LABELS[name] for name in _EXACT_COMPARED) +
+        r" \\",
+        r"\midrule",
+    ]
+    for label, payload in cells:
+        block = payload["block"]
+        returns, sems = block["normalised_return"], block["normalised_return_sem"]
+        exact = [
+            returns[name] for name in payload["config"]["exact_tie_breaks"]
+        ]
+        row = [label, f"$[{_two_dp(min(exact))}, {_two_dp(max(exact))}]$"]
+        row += [
+            fmt_pm(returns[name], 1.96 * sems[name])
+            if name in returns else NO_RESULT_CELL
+            for name in _EXACT_COMPARED
+        ]
+        body.append(" & ".join(row) + r" \\")
+    caption = (
+        "Block return on the reduced instances of "
+        "Table~\\ref{tab:appx-exact-agreement}, as mean $\\pm 1.96$SEM "
+        "across blocks. The exact column is a band, not a number: optimal "
+        "actions tie structurally on both instances (every probe station "
+        "on Door-Code, both listen actions under a symmetric prior on "
+        "Multi-Door Tiger), and while every tied action is equally optimal "
+        "\\emph{for the episode} the choice decides which bit of $\\theta$ "
+        "is learned and so carries into the next episode's prior. The band "
+        "is what the lowest- and highest-index tie-breaks bracket. "
+        "\\textbf{This is a descriptive comparison of belief "
+        "trajectories, not an optimality ratio}: an episode-scoped optimum "
+        "never buys information that repays only in a later episode, so "
+        "the true block optimum lies above both ends of the band and the "
+        "AIF-MP gap read off this table is an underestimate. Multi-Door "
+        "Tiger's normalization denominator varies by block. Episode-0 "
+        "return, the one slice where a value gap against the optimum is "
+        "well posed, is not reported here: at these block counts its "
+        "standard errors exceed the gap. "
+        f"Generated by {GENERATED_BY}."
+    )
+    return _table(
+        body, "lc" + "c" * len(_EXACT_COMPARED),
+        caption, "tab:appx-exact-block",
+    )
+
+
+# --------------------------------------------------------------------------
 # pairing (reviewer item 8)
 
 
@@ -898,6 +1086,10 @@ def main() -> None:
     sims = simscaling_table(args.input_dir)
     if sims is not None:
         write("simscaling.tex", sims)
+    exact_cells = load_exact_reference(args.input_dir)
+    if exact_cells:
+        write("exact_agreement.tex", exact_agreement_table(exact_cells))
+        write("exact_block.tex", exact_block_table(exact_cells))
     write("pairing.tex", pairing_block(all_runs))
 
     for path in written:

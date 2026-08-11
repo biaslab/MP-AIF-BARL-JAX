@@ -212,8 +212,10 @@ stages:
       --input-dir output/door_code_preference
       --reference-dir output/door_code
       --output output/door_code_preference/figure.pdf
+      --cards-dir output/door_code_preference/cards
     deps:
       - scripts/plot_door_code_preference.py
+      - scripts/_cards.py
       - scripts/_preference.py
       - dissertation_theme.py
       - output/door_code/bamcp.json
@@ -242,6 +244,7 @@ stages:
       - env.failure_logit
     outs:
       - output/door_code_preference/figure.pdf
+      - output/door_code_preference/cards
 
   # MCTS depth-sensitivity ablation — sweep the tree-search family's
   # TOTAL simulated lookahead (tree descent + leaf rollout, which is what
@@ -456,8 +459,10 @@ stages:
       uv run python scripts/plot_aif_convergence.py
       --input-dir output/aif_convergence
       --output output/aif_convergence/figure.pdf
+      --cards-dir output/aif_convergence/cards
     deps:
       - scripts/plot_aif_convergence.py
+      - scripts/_cards.py
       - dissertation_theme.py
       - learningpomdp/
       - output/aif_convergence/iter10_damp0.5/aif.json
@@ -488,6 +493,7 @@ stages:
       - aif_convergence.damping_sweep
     outs:
       - output/aif_convergence/figure.pdf
+      - output/aif_convergence/cards
 
   # Matched-hardware timing anchor for the compute table: canonical-config
   # AIF forced onto CPU, so its seconds-per-decision is comparable with
@@ -936,8 +942,10 @@ stages:
       --input-dir output/rock_sample_preference
       --reference-dir output/rock_sample
       --output output/rock_sample_preference/figure.pdf
+      --cards-dir output/rock_sample_preference/cards
     deps:
       - scripts/plot_rock_sample_preference.py
+      - scripts/_cards.py
       - scripts/_preference.py
       - dissertation_theme.py
       - output/rock_sample_preference/good2_bad1/aif.json
@@ -960,6 +968,7 @@ stages:
       - rock_sample.env.bad_logit
     outs:
       - output/rock_sample_preference/figure.pdf
+      - output/rock_sample_preference/cards
   # MCTS depth-sensitivity ablation on RockSample — same axis as
   # door_code_depth, running from below up to the canonical H=15 (cells
   # above H are unreachable no-ops; see the params.yaml block).
@@ -1322,8 +1331,10 @@ stages:
       --reference-dir output/factored_tiger
       --listen-cost-json output/factored_tiger_listen_cost/aif.json
       --output output/factored_tiger_preference/figure.pdf
+      --cards-dir output/factored_tiger_preference/cards
     deps:
       - scripts/plot_factored_tiger_preference.py
+      - scripts/_cards.py
       - scripts/_preference.py
       - dissertation_theme.py
       - output/factored_tiger/bamcp.json
@@ -1351,6 +1362,7 @@ stages:
       - factored_tiger.env.bad_logit
     outs:
       - output/factored_tiger_preference/figure.pdf
+      - output/factored_tiger_preference/cards
 
   # Exact Bayes-adaptive reference on reduced door_code / Factored Tiger.
   # One stage per benchmark rather than a `matrix` cell: the two reduced
@@ -1487,6 +1499,12 @@ stages:
       - output/door_code_simscaling/sims1000/bamcp.json
       - output/door_code_simscaling/sims10000/bamcp.json
       - output/door_code_simscaling/sims40000/bamcp.json
+      # The exact Bayes-adaptive appendix tables. Both stages are deferred
+      # from the cluster slate (cluster/preflight.py) and run locally, so
+      # these deps are also what makes `dvc repro tables` refuse to emit a
+      # stale agreement number after a re-solve.
+      - output/exact_reference/door_code/reference.json
+      - output/exact_reference/factored_tiger/reference.json
     params:
       # make_tables.py reads the early/final window sizes from here, so a
       # protocol change must invalidate the tables.
@@ -1498,6 +1516,11 @@ stages:
       # Extend the sims<N> deps above alongside the sweep list, exactly as
       # in plot_door_code_simscaling.
       - door_code_simscaling.sims_sweep
+      # The appendix captions state the reduced instances (K, blocks,
+      # episodes, max_steps) the exact solver ran on, so a change there
+      # must invalidate the tables even though the JSONs are re-emitted by
+      # the run stages anyway.
+      - exact_reference
     outs:
       - output/tables
   # Static benchmark-environment schematics (fig:environments-ch6). No run data:
