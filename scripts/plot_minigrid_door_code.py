@@ -28,7 +28,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-# Repo-root dissertation theme (single source of truth for figure colors).
+# Repo-root figure theme (single source of truth for figure colors).
 for _p in [Path(__file__).resolve(), *Path(__file__).resolve().parents]:
     if (_p / "theme.py").exists():
         sys.path.insert(0, str(_p))
@@ -60,7 +60,7 @@ PLANNER_ORDER = (
     "oracle", "random",
 )
 
-# Ablation-only planners kept out of the thesis baseline slate (their tables
+# Ablation-only planners kept out of the paper baseline slate (their tables
 # live in the source publication's appendix); dropped when --paper-slate is set.
 PAPER_SLATE_EXCLUDE = ("vbp", "belief_q", "pomcp")
 
@@ -177,7 +177,7 @@ def main() -> None:
     parser.add_argument(
         "--paper-slate", default="true",
         help="if true, drop VBP/Belief-Q/POMCP so figure and cards carry "
-             "only the thesis baseline slate",
+             "only the paper baseline slate",
     )
     args = parser.parse_args()
     theme.apply_rcparams()

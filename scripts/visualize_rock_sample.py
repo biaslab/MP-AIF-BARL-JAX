@@ -16,7 +16,7 @@ import matplotlib.patches as mpatches
 import matplotlib.pyplot as plt
 import numpy as np
 
-# Repo-root dissertation theme: colors only. Do NOT apply_rcparams() here --
+# Repo-root figure theme: colors only. Do NOT apply_rcparams() here --
 # frames are read from the canvas buffer as RGB, so a transparent figure
 # background would come out black in the GIF/MP4.
 for _p in [Path(__file__).resolve(), *Path(__file__).resolve().parents]:

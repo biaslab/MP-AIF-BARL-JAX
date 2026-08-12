@@ -12,7 +12,7 @@ subfigures:
 
 Panels carry no titles; environment names go in LaTeX subcaptions.
 Only the paper's baseline slate is plotted (no VBP / Belief-Q).
-Colors come from the repo-root dissertation theme (thesis cover palette):
+Colors come from the repo-root figure theme:
 one hue per planner entity; BAMCP variants (POMCP, Factored BA-POMCP)
 share BAMCP's plum and are told apart by linestyle.
 
@@ -35,7 +35,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.lines import Line2D
 
-# Repo-root dissertation theme (single source of truth for figure colors).
+# Repo-root figure theme (single source of truth for figure colors).
 for _p in [Path(__file__).resolve(), *Path(__file__).resolve().parents]:
     if (_p / "theme.py").exists():
         sys.path.insert(0, str(_p))

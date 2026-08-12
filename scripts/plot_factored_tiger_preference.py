@@ -60,7 +60,7 @@ import matplotlib.patches as mpatches
 import matplotlib.pyplot as plt
 import numpy as np
 
-# Repo-root dissertation theme (single source of truth for figure colors).
+# Repo-root figure theme (single source of truth for figure colors).
 for _p in [Path(__file__).resolve(), *Path(__file__).resolve().parents]:
     if (_p / "theme.py").exists():
         sys.path.insert(0, str(_p))

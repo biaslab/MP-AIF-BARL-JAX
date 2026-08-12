@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Benchmark environment schematics for Chapter 6 (``fig:environments-ch6``).
+"""Benchmark environment schematics for the paper.
 
 Emits one file per benchmark (so each becomes a captioned subfigure):
     env_door_code        — combination-lock system-ID: probe (P) vs commit (C)
@@ -9,7 +9,7 @@ Emits one file per benchmark (so each becomes a captioned subfigure):
                             (episodic quality + persistent sensor reliability)
 
 Static schematics — no run data. Figures carry no explanatory prose, titles, or
-legends: the dissertation captions carry that. Only intrinsic labels remain
+legends: the paper captions carry that. Only intrinsic labels remain
 (button letters, reward values, rock/exit labels). Colors come from the shared
 repo-root ``theme.py``, imported at runtime.
 
@@ -28,7 +28,7 @@ from matplotlib.patches import (  # noqa: E402
     Rectangle, FancyArrowPatch, Circle, FancyBboxPatch, Arc,
 )
 
-# Repo-root dissertation theme (lives above the chapter's DVC root).
+# Repo-root figure theme (single source of truth for figure colors).
 for _p in [Path(__file__).resolve(), *Path(__file__).resolve().parents]:
     if (_p / "theme.py").exists():
         sys.path.insert(0, str(_p))
@@ -40,7 +40,7 @@ from learningpomdp.environments.minigrid_door_code import (  # noqa: E402
     MiniGridDoorCodeEnv,
 )
 
-# Semantic colors (current dissertation grid semantics: green good / coral bad).
+# Semantic colors (current grid semantics: green good / coral bad).
 GOOD = theme.PALETTE["goal"]
 BAD = theme.PALETTE["penalty"]
 INFO = theme.PALETTE["sense"]         # probe / listen buttons (cyan, info action)
@@ -288,7 +288,7 @@ PANELS = [
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Chapter-6 environment schematics")
+    parser = argparse.ArgumentParser(description="Benchmark environment schematics")
     parser.add_argument("--output-dir", type=Path, default=Path("output/environments"),
                         help="directory for the per-panel PDF/PNG files")
     args = parser.parse_args()
