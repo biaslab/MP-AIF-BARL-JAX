@@ -101,8 +101,6 @@ learningpomdp/
 scripts/          run_*.py CLIs, plot_*.py figures, make_tables.py,
                   aggregate_shards.py (SLURM array stitching)
 tests/            uv run pytest
-cluster/          optional SLURM array driver (site-specific; not
-                  needed for the local `dvc repro` path)
 dvc.yaml          canonical pipeline
 params.yaml       hyperparameters
 output/           per-benchmark JSONs, figures, tables
