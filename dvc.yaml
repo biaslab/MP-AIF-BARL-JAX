@@ -499,11 +499,11 @@ stages:
   # AIF forced onto CPU, so its seconds-per-decision is comparable with
   # the tree-search baselines' CPU numbers instead of being an A100
   # measurement compared against EPYC cores. JAX_PLATFORMS=cpu pins the
-  # backend locally; on Snellius this runs on the genoa partition through
-  # .venv-cpu (cluster/{job,submit}_cpu_aif_timing.sh).
+  # backend locally; on the cluster this runs on a CPU partition through
+  # a CPU-only venv.
   #
   # `JAX_PLATFORMS=cpu` is the *only* environment override here, and
-  # cluster/job_cpu_aif_timing.sh sets exactly the same one and nothing
+  # the cluster job script sets exactly the same one and nothing
   # else, so the local and cluster paths run the same configuration.
   # Neither caps thread counts: XLA and OpenMP size their pools from the
   # process affinity mask, which is the SLURM allocation on the cluster
@@ -866,7 +866,7 @@ stages:
   # the canonical (good=2, bad=4) cell over the two free parameters of
   # rock_sample.create_goal, not the full 3x4 grid: AIF on RockSample is
   # the most expensive planner x benchmark pair in the suite, so the grid
-  # priced at 11295 SBU and the cross saves ~5650 of them (see the
+  # priced at 11295 core-hours and the cross saves ~5650 of them (see the
   # params.yaml note for the cell-by-cell rationale). `foreach:` over
   # enumerated cells rather than `matrix:`, because a matrix is a cross
   # product and would regenerate all 12.
@@ -1030,8 +1030,8 @@ stages:
   # cells exactly like the BAMCP ones. Cell list: rock_sample_depth.ids_depths.
   #
   # frozen: the stage is DEFERRED, not merely unwired from the cluster
-  # slate. Without this a plain `dvc repro` still executes it — ~3043 SBU,
-  # 46% of the remaining genoa budget, for two markers on a line already
+  # slate. Without this a plain `dvc repro` still executes it — ~3043 core-h,
+  # 46% of the remaining CPU budget, for two markers on a line already
   # known to be flat. Freezing is what makes the deferral actually hold.
   # To run it when budget appears: `dvc repro --force rock_sample_depth_ids`
   # (a frozen stage is skipped even when named explicitly), or

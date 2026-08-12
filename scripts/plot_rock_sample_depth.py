@@ -22,7 +22,7 @@ lookahead".
 
 BAMCP carries the curve and runs every depth in the sweep. IDS is optional
 here: `rock_sample_depth_ids` is defined but not submitted with the cluster
-slate, because at ~3043 SBU its two endpoint cells were 46% of the genoa
+slate, because at ~3043 core-hours its two endpoint cells were 46% of the CPU
 budget remaining and would only confirm a flat line — its depth-invariance
 is reported from profiling instead (8.07 h -> 8.18 h across this sweep).
 

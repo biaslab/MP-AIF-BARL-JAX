@@ -509,7 +509,7 @@ stages:
       --output output/door_code/figure.pdf --cards-dir output/door_code/cards 
       --paper-slate true
     deps:
-    - path: dissertation_theme.py
+    - path: theme.py
       hash: md5
       md5: 54d7e4e91b33878a48bf6c284caf5914
       size: 14909
@@ -1169,7 +1169,7 @@ stages:
       output/minigrid_door_code --output output/minigrid_door_code/figure.pdf 
       --cards-dir output/minigrid_door_code/cards --paper-slate true
     deps:
-    - path: dissertation_theme.py
+    - path: theme.py
       hash: md5
       md5: 54d7e4e91b33878a48bf6c284caf5914
       size: 14909
@@ -1727,7 +1727,7 @@ stages:
       output/rock_sample --output output/rock_sample/figure.pdf --cards-dir 
       output/rock_sample/cards --paper-slate true
     deps:
-    - path: dissertation_theme.py
+    - path: theme.py
       hash: md5
       md5: 54d7e4e91b33878a48bf6c284caf5914
       size: 14909
@@ -2834,7 +2834,7 @@ stages:
       output/door_code_preference/figure.pdf --cards-dir 
       output/door_code_preference/cards
     deps:
-    - path: dissertation_theme.py
+    - path: theme.py
       hash: md5
       md5: 54d7e4e91b33878a48bf6c284caf5914
       size: 14909
@@ -3199,7 +3199,7 @@ stages:
       output/door_code_simscaling --output 
       output/door_code_simscaling/figure.pdf
     deps:
-    - path: dissertation_theme.py
+    - path: theme.py
       hash: md5
       md5: 54d7e4e91b33878a48bf6c284caf5914
       size: 14909
@@ -3723,7 +3723,7 @@ stages:
       output/door_code_depth --output output/door_code_depth/figure.pdf 
       --horizon 8
     deps:
-    - path: dissertation_theme.py
+    - path: theme.py
       hash: md5
       md5: 54d7e4e91b33878a48bf6c284caf5914
       size: 14909
@@ -4026,7 +4026,7 @@ stages:
     cmd: uv run python scripts/plot_door_code_rollout.py --input-dir 
       output/door_code_rollout --output output/door_code_rollout/figure.pdf
     deps:
-    - path: dissertation_theme.py
+    - path: theme.py
       hash: md5
       md5: 54d7e4e91b33878a48bf6c284caf5914
       size: 14909
@@ -4729,7 +4729,7 @@ stages:
       output/aif_convergence --output output/aif_convergence/figure.pdf 
       --cards-dir output/aif_convergence/cards
     deps:
-    - path: dissertation_theme.py
+    - path: theme.py
       hash: md5
       md5: 54d7e4e91b33878a48bf6c284caf5914
       size: 14909
@@ -6749,7 +6749,7 @@ stages:
       output/rock_sample_kscaling --output 
       output/rock_sample_kscaling/figure.pdf
     deps:
-    - path: dissertation_theme.py
+    - path: theme.py
       hash: md5
       md5: 54d7e4e91b33878a48bf6c284caf5914
       size: 14909
@@ -7017,7 +7017,7 @@ stages:
       output/rock_sample_preference/figure.pdf --cards-dir 
       output/rock_sample_preference/cards
     deps:
-    - path: dissertation_theme.py
+    - path: theme.py
       hash: md5
       md5: 54d7e4e91b33878a48bf6c284caf5914
       size: 14909
@@ -7392,7 +7392,7 @@ stages:
       output/rock_sample_depth --output output/rock_sample_depth/figure.pdf 
       --horizon 15
     deps:
-    - path: dissertation_theme.py
+    - path: theme.py
       hash: md5
       md5: 54d7e4e91b33878a48bf6c284caf5914
       size: 14909
@@ -7938,7 +7938,7 @@ stages:
       output/factored_tiger --output output/factored_tiger/figure.pdf 
       --cards-dir output/factored_tiger/cards --paper-slate true
     deps:
-    - path: dissertation_theme.py
+    - path: theme.py
       hash: md5
       md5: 54d7e4e91b33878a48bf6c284caf5914
       size: 14909
@@ -8388,7 +8388,7 @@ stages:
       output/factored_tiger_preference/figure.pdf --cards-dir 
       output/factored_tiger_preference/cards
     deps:
-    - path: dissertation_theme.py
+    - path: theme.py
       hash: md5
       md5: 54d7e4e91b33878a48bf6c284caf5914
       size: 14909
@@ -8885,7 +8885,7 @@ stages:
       output/rock_sample --output-dir output/rock_sample/viz --planners aif 
       bamcp psrl oracle random --seed-idx 0 --fps 4
     deps:
-    - path: dissertation_theme.py
+    - path: theme.py
       hash: md5
       md5: 54d7e4e91b33878a48bf6c284caf5914
       size: 14909
