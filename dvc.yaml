@@ -74,7 +74,7 @@ stages:
     deps:
       - scripts/plot_door_code.py
       - scripts/_cards.py
-      - dissertation_theme.py
+      - theme.py
       - output/door_code/aif.json
       - output/door_code/vbp.json
       - output/door_code/psrl.json
@@ -148,7 +148,7 @@ stages:
       --output output/door_code_simscaling/figure.pdf
     deps:
       - scripts/plot_door_code_simscaling.py
-      - dissertation_theme.py
+      - theme.py
       - output/door_code_simscaling/sims1000/bamcp.json
       - output/door_code_simscaling/sims10000/bamcp.json
       - output/door_code_simscaling/sims40000/bamcp.json
@@ -217,7 +217,7 @@ stages:
       - scripts/plot_door_code_preference.py
       - scripts/_cards.py
       - scripts/_preference.py
-      - dissertation_theme.py
+      - theme.py
       - output/door_code/bamcp.json
       - output/door_code/boss.json
       - output/door_code/ids.json
@@ -309,7 +309,7 @@ stages:
       --horizon ${runner.horizon}
     deps:
       - scripts/plot_door_code_depth.py
-      - dissertation_theme.py
+      - theme.py
       - output/door_code_depth/depth2/bamcp.json
       - output/door_code_depth/depth2/ids.json
       - output/door_code_depth/depth4/bamcp.json
@@ -382,7 +382,7 @@ stages:
       --output output/door_code_rollout/figure.pdf
     deps:
       - scripts/plot_door_code_rollout.py
-      - dissertation_theme.py
+      - theme.py
       - output/door_code_rollout/uniform/bamcp.json
       - output/door_code_rollout/uniform/boss.json
       - output/door_code_rollout/eps_greedy_q/bamcp.json
@@ -463,7 +463,7 @@ stages:
     deps:
       - scripts/plot_aif_convergence.py
       - scripts/_cards.py
-      - dissertation_theme.py
+      - theme.py
       - learningpomdp/
       - output/aif_convergence/iter10_damp0.5/aif.json
       - output/aif_convergence/iter10_damp0.7/aif.json
@@ -645,7 +645,7 @@ stages:
     deps:
       - scripts/plot_minigrid_door_code.py
       - scripts/_cards.py
-      - dissertation_theme.py
+      - theme.py
       - output/minigrid_door_code/aif.json
       - output/minigrid_door_code/vbp.json
       - output/minigrid_door_code/psrl.json
@@ -750,7 +750,7 @@ stages:
     deps:
       - scripts/plot_rock_sample.py
       - scripts/_cards.py
-      - dissertation_theme.py
+      - theme.py
       - output/rock_sample/aif.json
       - output/rock_sample/vbp.json
       - output/rock_sample/psrl.json
@@ -774,7 +774,7 @@ stages:
       --fps 4
     deps:
       - scripts/visualize_rock_sample.py
-      - dissertation_theme.py
+      - theme.py
       - output/rock_sample/aif.json
       - output/rock_sample/bamcp.json
       - output/rock_sample/psrl.json
@@ -853,7 +853,7 @@ stages:
       --output output/rock_sample_kscaling/figure.pdf
     deps:
       - scripts/plot_rock_sample_kscaling.py
-      - dissertation_theme.py
+      - theme.py
       - output/rock_sample_kscaling/K2
       - output/rock_sample_kscaling/K3
       - output/rock_sample_kscaling/K4
@@ -947,7 +947,7 @@ stages:
       - scripts/plot_rock_sample_preference.py
       - scripts/_cards.py
       - scripts/_preference.py
-      - dissertation_theme.py
+      - theme.py
       - output/rock_sample_preference/good2_bad1/aif.json
       - output/rock_sample_preference/good2_bad2/aif.json
       - output/rock_sample_preference/good2_bad4/aif.json
@@ -1095,7 +1095,7 @@ stages:
       --horizon ${rock_sample.runner.horizon}
     deps:
       - scripts/plot_rock_sample_depth.py
-      - dissertation_theme.py
+      - theme.py
       - output/rock_sample_depth/depth3/bamcp.json
       - output/rock_sample_depth/depth6/bamcp.json
       - output/rock_sample_depth/depth10/bamcp.json
@@ -1180,7 +1180,7 @@ stages:
     deps:
       - scripts/plot_factored_tiger.py
       - scripts/_cards.py
-      - dissertation_theme.py
+      - theme.py
       - output/factored_tiger/aif.json
       - output/factored_tiger/vbp.json
       - output/factored_tiger/psrl.json
@@ -1336,7 +1336,7 @@ stages:
       - scripts/plot_factored_tiger_preference.py
       - scripts/_cards.py
       - scripts/_preference.py
-      - dissertation_theme.py
+      - theme.py
       - output/factored_tiger/bamcp.json
       - output/factored_tiger/factored_bamcp.json
       - output/factored_tiger/boss.json
@@ -1531,7 +1531,7 @@ stages:
       --output-dir output/environments
     deps:
       - scripts/plot_environments.py
-      - dissertation_theme.py
+      - theme.py
       - learningpomdp/environments/rock_sample.py
       - learningpomdp/environments/minigrid_door_code.py
       - learningpomdp/environments/door_code.py

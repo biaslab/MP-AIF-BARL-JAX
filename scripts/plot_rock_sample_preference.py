@@ -60,10 +60,10 @@ import numpy as np
 
 # Repo-root dissertation theme (single source of truth for figure colors).
 for _p in [Path(__file__).resolve(), *Path(__file__).resolve().parents]:
-    if (_p / "dissertation_theme.py").exists():
+    if (_p / "theme.py").exists():
         sys.path.insert(0, str(_p))
         break
-import dissertation_theme as theme  # noqa: E402
+import theme as theme  # noqa: E402
 
 import _preference as pref  # noqa: E402
 from _cards import save_legend_card, save_panel_cards  # noqa: E402

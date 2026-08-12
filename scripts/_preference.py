@@ -35,12 +35,12 @@ import numpy as np
 
 # Repo-root dissertation theme (single source of truth for figure colors).
 for _p in [Path(__file__).resolve(), *Path(__file__).resolve().parents]:
-    if (_p / "dissertation_theme.py").exists():
+    if (_p / "theme.py").exists():
         if str(_p) not in sys.path:
             sys.path.insert(0, str(_p))
         REPO_ROOT = _p
         break
-import dissertation_theme as theme  # noqa: E402
+import theme as theme  # noqa: E402
 
 # Planners whose action selection never reads the goal prior C, so one
 # canonical value is a valid level across a whole preference sweep.

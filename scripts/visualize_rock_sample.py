@@ -20,10 +20,10 @@ import numpy as np
 # frames are read from the canvas buffer as RGB, so a transparent figure
 # background would come out black in the GIF/MP4.
 for _p in [Path(__file__).resolve(), *Path(__file__).resolve().parents]:
-    if (_p / "dissertation_theme.py").exists():
+    if (_p / "theme.py").exists():
         sys.path.insert(0, str(_p))
         break
-import dissertation_theme as theme  # noqa: E402
+import theme as theme  # noqa: E402
 
 from learningpomdp.environments.rock_sample import decode_state, sample_layout  # noqa: E402
 

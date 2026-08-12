@@ -11,7 +11,7 @@ Emits one file per benchmark (so each becomes a captioned subfigure):
 Static schematics — no run data. Figures carry no explanatory prose, titles, or
 legends: the dissertation captions carry that. Only intrinsic labels remain
 (button letters, reward values, rock/exit labels). Colors come from the shared
-repo-root ``dissertation_theme.py``, imported at runtime.
+repo-root ``theme.py``, imported at runtime.
 
 Usage:
     uv run python scripts/plot_environments.py --output-dir output/environments
@@ -30,10 +30,10 @@ from matplotlib.patches import (  # noqa: E402
 
 # Repo-root dissertation theme (lives above the chapter's DVC root).
 for _p in [Path(__file__).resolve(), *Path(__file__).resolve().parents]:
-    if (_p / "dissertation_theme.py").exists():
+    if (_p / "theme.py").exists():
         sys.path.insert(0, str(_p))
         break
-import dissertation_theme as theme  # noqa: E402
+import theme as theme  # noqa: E402
 
 from learningpomdp.environments.rock_sample import sample_layout  # noqa: E402
 from learningpomdp.environments.minigrid_door_code import (  # noqa: E402

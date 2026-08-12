@@ -27,9 +27,9 @@ Usage from a chapter script::
     import sys
     from pathlib import Path
     for _p in [Path(__file__).resolve(), *Path(__file__).resolve().parents]:
-        if (_p / "dissertation_theme.py").exists():
+        if (_p / "theme.py").exists():
             sys.path.insert(0, str(_p)); break
-    import dissertation_theme as theme
+    import theme as theme
     theme.apply_rcparams()
     goal_color = theme.PALETTE["goal"]
 """
@@ -139,44 +139,7 @@ CYCLE = [
 CELL_LABEL_SIZE = 10   # primary in-cell letter/number (goal, pit, terrain, agent)
 CELL_BADGE_SIZE = 8    # small corner / step-number badges
 
-# Chapter-5 planning-method slugs -> entity color (used by the sweep plots).
-METHOD_COLORS = {
-    "active-inference":     PALETTE["aif_mp"],
-    "loopy":                PALETTE["bp"],
-    "nuijten":              PALETTE["direct_prior_mp"],
-    "vbp-channel":          PALETTE["vbp"],
-    "dyn-channel":          PALETTE["rm_mp"],
-    "region-extended":      PALETTE["region_extended"],
-    "precise-info-seeking": PALETTE["muted"],
-    "loopy-vbp":            PALETTE["muted"],
-}
-
-
-# Per-method line markers: secondary (non-color) encoding so methods stay
-# distinguishable for CVD readers and in greyscale print.
-METHOD_MARKERS = {
-    "active-inference":     "o",
-    "loopy":                "s",
-    "nuijten":              "^",
-    "vbp-channel":          "D",
-    "dyn-channel":          "v",
-    "region-extended":      "P",
-    "precise-info-seeking": "X",
-    "loopy-vbp":            "*",
-}
-
-
-def method_color(method):
-    """Entity color for a chapter-5 planning-method slug (muted fallback)."""
-    return METHOD_COLORS.get(method, PALETTE["muted"])
-
-
-def method_marker(method):
-    """Line marker for a chapter-5 planning-method slug ('' fallback)."""
-    return METHOD_MARKERS.get(method, "")
-
-
-# Chapter-6 planner slugs -> entity color (BA-POMDP bake-off plots). Unlike the
+# Planner slugs -> entity color (BA-POMDP bake-off plots). Unlike the
 # method chapters (which own the cool range), ch6 is its OWN full-spectrum world:
 # AIF-MP and VBP keep their method-family colors (teal, azure) since they recur
 # in ch5; the ch6-specific BA-RL baselines spread across the wheel so up to 7
@@ -311,6 +274,6 @@ def find_repo_root(start):
     """Walk up from `start` to the directory containing this theme module."""
     p = Path(start).resolve()
     for parent in [p, *p.parents]:
-        if (parent / "dissertation_theme.py").exists():
+        if (parent / "theme.py").exists():
             return parent
     return None
