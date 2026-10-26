@@ -162,21 +162,14 @@ def main() -> None:
 
     fig, axes = plt.subplots(1, 3, figsize=(15, 5))
     ax_reward, ax_sense, ax_entropy = axes
-    fig.suptitle(
-        f"RockSample MCTS depth sensitivity — K={cfg['env']['K']}, "
-        f"grid={cfg['env']['grid_size']}, "
-        f"blocks={cfg['n_seeds']}, n_episodes={cfg['n_episodes']} "
-        f"(depth bounds tree + rollout lookahead)",
-        fontsize=11,
-    )
 
     panels = (
         (ax_reward, "reward_normalised", False,
-         "block-mean reward / max_possible", "Normalised reward"),
+         "normalized reward", "Normalized reward"),
         (ax_sense, "n_senses", False,
-         "SENSE actions / episode", "Sensing effort"),
+         "sense actions per episode", "Sensing effort"),
         (ax_entropy, "posterior_entropy_persistent", True,
-         "H(q(θ_sensor)) at final episode", "Terminal persistent entropy"),
+         "persistent entropy, final episode", "Terminal persistent entropy"),
     )
 
     for ax, metric, terminal, ylabel, title in panels:
@@ -261,17 +254,12 @@ def main() -> None:
             f"invariance is reported from that timing, not measured here"
         )
     if notes:
-        # State the reduced sampling on the figure itself, not only in the
-        # legend entry — a reader skimming panels must not read two markers
-        # as a sampled curve, nor a missing planner as an untested one.
-        fig.text(
-            0.5, 0.005,
-            f"Reduced sampling: {'; '.join(notes)}. "
-            f"See params.yaml rock_sample_depth.",
-            ha="center", fontsize=8, color=theme.PALETTE["ink"],
-        )
+        # Printed, not drawn: the note documents the sweep for the reader
+        # of the log, and the paper's caption carries what the figure needs.
+        print(f"Reduced sampling: {'; '.join(notes)}. "
+              f"See params.yaml rock_sample_depth.")
 
-    plt.tight_layout(rect=(0, 0, 1, 0.93))
+    plt.tight_layout()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(args.output, dpi=150, bbox_inches="tight")
     plt.close(fig)

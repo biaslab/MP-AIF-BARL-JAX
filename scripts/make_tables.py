@@ -172,7 +172,11 @@ PLANNER_LABELS = {
 }
 
 # Learning agents: the rows bold competes over.
-LEARNING_SLATE = ("aif", "psrl", "bamcp", "boss", "ids", "factored_bamcp")
+# VBP sits second: it is the matched comparison, so it belongs in the
+# main table next to AIF-MP (TMLR R2-review follow-up).
+LEARNING_SLATE = (
+    "aif", "vbp", "psrl", "bamcp", "boss", "ids", "factored_bamcp",
+)
 # Reference bounds, emitted but excluded from bold (reviewer item 5).
 # rock_sample-only, so the loader warns and skips them on the other three
 # benchmarks (which have no episodic theta, where they would equal
@@ -183,7 +187,7 @@ REFERENCE_SLATE = (
     "persistent_oracle", "persistent_oracle_vbp", "oracle", "random",
 )
 # Ablation baselines the paper defers to its appendix.
-DEFERRED_SLATE = ("vbp", "belief_q", "pomcp")
+DEFERRED_SLATE = ("belief_q", "pomcp")
 # Timing table row order (matches the paper's Table 7 ordering).
 TIMING_ORDER = (
     "aif", "vbp", "psrl", "oracle", "persistent_oracle",
@@ -1030,7 +1034,7 @@ def pairing_block(all_runs: dict[str, dict[str, dict]]) -> str:
     caption = (
         "Per-block paired differences of the window means, AIF-MP minus "
         "each other method, with 95\\% confidence intervals of the paired "
-        "mean. ``Shared $\\theta^\\star$'' counts seed indices at which "
+        "mean. ``Shared $\\theta^\\star$'' counts block indices at which "
         "the two runs drew the same true parameter; a paired difference is "
         "reported only where every index matches, and pairs on "
         "$\\theta^\\star$ alone, since environment noise is not step-matched. "
