@@ -165,7 +165,7 @@ def main() -> None:
 
     panels = (
         (ax_reward, "reward_normalised", False,
-         "normalized reward", "Normalized reward"),
+         "normalized return", "Normalized return"),
         (ax_sense, "n_senses", False,
          "sense actions per episode", "Sensing effort"),
         (ax_entropy, "posterior_entropy_persistent", True,

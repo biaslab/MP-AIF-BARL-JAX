@@ -120,7 +120,7 @@ def _curve_with_band(
         mean = np.array(curve["mean"])
         p05 = np.array(curve["p05"])
         p95 = np.array(curve["p95"])
-    eps = np.arange(len(mean))
+    eps = np.arange(1, len(mean) + 1)  # episodes are 1-indexed in the paper
     # Sparse markers double as a non-color encoding (CVD / greyscale print).
     ax.plot(eps, mean, color=color, label=label, lw=2, linestyle=linestyle,
             marker=marker, markevery=max(len(mean) // 10, 1), ms=4)
@@ -228,7 +228,7 @@ def main() -> None:
     ax_regret, ax_ptime, ax_brier, ax_identify = axes[1]
 
     oracle_run = runs.get("oracle")
-    eps_axis = np.arange(n_episodes)
+    eps_axis = np.arange(1, n_episodes + 1)
 
     # Oracle is excluded from the identification panels (mass, Brier,
     # episodes-to-identify): it plans on a one-hot at theta-star, so the

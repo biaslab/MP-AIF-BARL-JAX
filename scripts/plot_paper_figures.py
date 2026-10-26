@@ -7,7 +7,7 @@ subfigures:
                          across seeds (from the raw per_episode arrays)
   <env>_mass.pdf         posterior mass on the true (persistent) theta
   results_legend.pdf     standalone horizontal legend shared by the panels
-  results_kscaling.pdf   final-episode normalised reward vs K on the
+  results_kscaling.pdf   final-episode normalized return vs K on the
                          RockSample K-scaling sweep
 
 Panels carry no titles; environment names go in LaTeX subcaptions.
@@ -200,7 +200,7 @@ def plot_kscaling(input_root: Path, output: Path) -> None:
                     label=PLANNER_LABELS[name])
     ax.set_xticks(ks)
     ax.set_xlabel(r"number of parameter components $K$")
-    ax.set_ylabel("final-episode normalised reward")
+    ax.set_ylabel("final-episode normalized return")
     ax.grid(True, alpha=0.25, lw=0.4)
     ax.legend(frameon=False, ncol=2)
     fig.tight_layout()

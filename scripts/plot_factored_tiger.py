@@ -123,7 +123,7 @@ def _curve_with_band(
         mean = np.array(curve["mean"])
         p05 = np.array(curve["p05"])
         p95 = np.array(curve["p95"])
-    eps = np.arange(len(mean))
+    eps = np.arange(1, len(mean) + 1)  # episodes are 1-indexed in the paper
     # Sparse markers double as a non-color encoding (CVD / greyscale print).
     ax.plot(eps, mean, color=color, label=label, lw=2, linestyle=linestyle,
             marker=marker, markevery=max(len(mean) // 10, 1), ms=4)
@@ -197,7 +197,7 @@ def main() -> None:
     (ax_regret, ax_ptime, ax_brier) = axes[2]
 
     oracle_run = runs["oracle"]
-    eps_axis = np.arange(n_episodes)
+    eps_axis = np.arange(1, n_episodes + 1)
 
     for name in PLANNER_ORDER:
         if name not in runs:
@@ -247,7 +247,7 @@ def main() -> None:
     ax_reward.grid(True, alpha=0.3)
 
     ax_norm.set_xlabel("episode within block")
-    ax_norm.set_ylabel("normalized reward")
+    ax_norm.set_ylabel("normalized return")
     ax_norm.set_title("Normalized reward (1.0 = optimal play)")
     # Symmetric-log axis: linear on [-1, 1], where the methods are compared,
     # logarithmic below, so large early penalties stay visible unclipped.
