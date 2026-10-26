@@ -20,6 +20,7 @@ dependencies = [
     # scripts read params.yaml / dvc.yaml. It previously resolved only as
     # a transitive dependency of flax.
     "pyyaml>=6.0",
+    "rliable>=1.2.0",
     "tqdm>=4.65.0",
 ]
 

@@ -1437,6 +1437,53 @@ stages:
       - output/exact_reference/factored_tiger/reference.json
 
 
+  # Probability of improvement of AIF-MP over each other method (reviewer
+  # request for rliable-style statistics). Reads the same JSONs, metrics
+  # and report windows as `tables` through make_tables.py, so the figure
+  # and the scalar tables cannot disagree on protocol.
+  improvement:
+    cmd: >-
+      uv run python scripts/plot_improvement.py
+      --input-dir output
+      --output output/improvement/improvement.pdf
+      --json output/improvement/improvement.json
+    deps:
+      - scripts/plot_improvement.py
+      - scripts/make_tables.py
+      - learningpomdp/experiment/report.py
+      - dissertation_theme.py
+      - output/door_code/aif.json
+      - output/door_code/vbp.json
+      - output/door_code/psrl.json
+      - output/door_code/bamcp.json
+      - output/door_code/boss.json
+      - output/door_code/ids.json
+      - output/minigrid_door_code/aif.json
+      - output/minigrid_door_code/vbp.json
+      - output/minigrid_door_code/psrl.json
+      - output/minigrid_door_code/bamcp.json
+      - output/minigrid_door_code/boss.json
+      - output/minigrid_door_code/ids.json
+      - output/factored_tiger/aif.json
+      - output/factored_tiger/vbp.json
+      - output/factored_tiger/psrl.json
+      - output/factored_tiger/bamcp.json
+      - output/factored_tiger/boss.json
+      - output/factored_tiger/ids.json
+      - output/rock_sample/aif.json
+      - output/rock_sample/vbp.json
+      - output/rock_sample/psrl.json
+      - output/rock_sample/bamcp.json
+      - output/rock_sample/boss.json
+      - output/rock_sample/ids.json
+      - output/factored_tiger/factored_bamcp.json
+      - output/rock_sample/factored_bamcp.json
+    params:
+      - report.windows
+    outs:
+      - output/improvement/improvement.pdf
+      - output/improvement/improvement.json
+
   # Paper tables (scalars 1-4, timing, deferred baselines, sims budget,
   # pairing) emitted as .tex from the canonical result JSONs, so no
   # reported number is hand-transcribed. Note: output/tables is a SIBLING
