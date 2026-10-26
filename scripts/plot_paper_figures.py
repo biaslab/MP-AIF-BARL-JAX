@@ -45,7 +45,7 @@ import dissertation_theme as theme  # noqa: E402
 
 PLANNER_LABELS = {
     "aif": "AIF-MP",
-    "psrl": "PSRL",
+    "psrl": "PSRL–VBP",
     "bamcp": "BAMCP",
     "pomcp": "POMCP",
     "boss": "BOSS",

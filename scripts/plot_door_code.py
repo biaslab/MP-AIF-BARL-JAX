@@ -26,6 +26,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.ticker import MaxNLocator
 import numpy as np
 
 # Repo-root dissertation theme (single source of truth for figure colors).
@@ -41,7 +42,7 @@ from _cards import save_legend_card, save_panel_cards  # noqa: E402
 PLANNER_LABELS = {
     "aif": "AIF-MP",
     "vbp": "VBP",
-    "psrl": "PSRL",
+    "psrl": "PSRL–VBP",
     "belief_q": "Belief-Q",
     "boss": "BOSS",
     "bamcp": "BAMCP",
@@ -393,6 +394,10 @@ def main() -> None:
 
     plt.tight_layout(rect=(0, 0, 1, 0.96))
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    # Episodes are discrete: integer ticks only on per-episode axes.
+    for _ax in fig.axes:
+        if _ax.get_xlabel() == "episode within block":
+            _ax.xaxis.set_major_locator(MaxNLocator(integer=True))
     plt.savefig(args.output, dpi=150, bbox_inches="tight")
     print(f"figure saved to {args.output}", flush=True)
 

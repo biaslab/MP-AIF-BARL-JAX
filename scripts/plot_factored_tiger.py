@@ -39,6 +39,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.ticker import MaxNLocator
 import numpy as np
 
 # Repo-root dissertation theme (single source of truth for figure colors).
@@ -54,7 +55,7 @@ from _cards import save_legend_card, save_panel_cards  # noqa: E402
 PLANNER_LABELS = {
     "aif": "AIF-MP",
     "vbp": "VBP",
-    "psrl": "PSRL",
+    "psrl": "PSRL–VBP",
     "bamcp": "BAMCP",
     "boss": "BOSS",
     "factored_bamcp": "Factored BA-POMCP",
@@ -246,9 +247,15 @@ def main() -> None:
     ax_reward.grid(True, alpha=0.3)
 
     ax_norm.set_xlabel("episode within block")
-    ax_norm.set_ylabel("reward / max_possible")
+    ax_norm.set_ylabel("normalized reward")
     ax_norm.set_title("Normalized reward (1.0 = optimal play)")
-    ax_norm.set_ylim(-0.1, 1.1)
+    # Symmetric-log axis: linear on [-1, 1], where the methods are compared,
+    # logarithmic below, so large early penalties stay visible unclipped.
+    ax_norm.set_yscale("symlog", linthresh=1.0, linscale=2.0)
+    ax_norm.set_ylim(min(-0.1, ax_norm.dataLim.y0 * 1.3), 1.1)
+    _ticks = [t for t in (-10, -1, -0.5, 0, 0.5, 1) if t >= ax_norm.get_ylim()[0]]
+    ax_norm.set_yticks(_ticks)
+    ax_norm.set_yticklabels([f"{t:g}" for t in _ticks])
     ax_norm.axhline(1.0, color=theme.PALETTE["ink"], lw=0.5, ls=":", alpha=0.5)
     ax_norm.grid(True, alpha=0.3)
 
@@ -300,6 +307,10 @@ def main() -> None:
 
     plt.tight_layout(rect=(0, 0, 1, 0.97))
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    # Episodes are discrete: integer ticks only on per-episode axes.
+    for _ax in fig.axes:
+        if _ax.get_xlabel() == "episode within block":
+            _ax.xaxis.set_major_locator(MaxNLocator(integer=True))
     plt.savefig(args.output, dpi=150, bbox_inches="tight")
     print(f"figure saved to {args.output}", flush=True)
 

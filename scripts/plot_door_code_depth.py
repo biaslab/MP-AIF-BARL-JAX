@@ -138,7 +138,7 @@ def main() -> None:
         f"Door-code MCTS depth sensitivity — K={cfg['env']['K']}, "
         f"L={cfg['env'].get('lock_length', 1)}, "
         f"probe_noise={cfg['env']['probe_noise']}, "
-        f"n_seeds={cfg['n_seeds']}, n_episodes={cfg['n_episodes']} "
+        f"blocks={cfg['n_seeds']}, n_episodes={cfg['n_episodes']} "
         f"(depth bounds tree + rollout lookahead)",
         fontsize=11,
     )

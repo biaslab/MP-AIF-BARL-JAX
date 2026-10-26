@@ -165,7 +165,7 @@ def main() -> None:
     fig.suptitle(
         f"RockSample MCTS depth sensitivity — K={cfg['env']['K']}, "
         f"grid={cfg['env']['grid_size']}, "
-        f"n_seeds={cfg['n_seeds']}, n_episodes={cfg['n_episodes']} "
+        f"blocks={cfg['n_seeds']}, n_episodes={cfg['n_episodes']} "
         f"(depth bounds tree + rollout lookahead)",
         fontsize=11,
     )
@@ -256,7 +256,7 @@ def main() -> None:
     omitted = [PLANNER_LABELS[p] for p in PLANNERS if p not in planner_depths]
     if omitted:
         notes.append(
-            f"{', '.join(omitted)} not run — per-seed cost ~110x BAMCP's and "
+            f"{', '.join(omitted)} not run — per-block cost ~110x BAMCP's and "
             f"depth-invariant (8.07 h -> 8.18 h across this sweep), so the "
             f"invariance is reported from that timing, not measured here"
         )
